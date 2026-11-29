@@ -4,6 +4,10 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- Session rows, the working-now panel and the session header show the launch reasoning effort next to the model (for example `gpt-6.2-sol · medium`).
+
 ## [0.3.22] - 2026-11-27
 
 ### Changed
