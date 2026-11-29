@@ -38,7 +38,7 @@ test('a working member renders exactly its Sessions row: status, title, model an
   assert.match(html, /href="\/sessions\/ag-20261107-002455-e0caf0d956"/);
   assert.match(html, /web-spin/);
   assert.match(html, />Выполняется · 12 мин/);
-  assert.match(html, /Claude Sonnet 5\.5 · strategy-lab/);
+  assert.match(html, /Claude Sonnet 5\.5 · high · strategy-lab/);
   assert.match(html, /Запущен/);
   assert.doesNotMatch(html, /Подробнее/);
 });
