@@ -109,7 +109,7 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
   const read = useRead(id + ':' + execution, signal => client.get('session', { params: { id }, query: { execution }, signal }), `session:${id}:detail`);
   const session = read.value?.data.session;
   return <>{heading(session && sessionTitle(session), session && <SessionStatus row={session} now={now} />,
-    session && [session.model && modelTitle(session.model), session.runtime].filter(Boolean).join(' · '), { statusFirst: true })}
+    session && [session.model && modelTitle(session.model), session.model && session.effort, session.runtime].filter(Boolean).join(' · '), { statusFirst: true })}
     <ReadState read={read}>{({ data, observations, capabilities }) => {
       const row = data.session;
       return tabs(['history', 'result', 'details'], <>

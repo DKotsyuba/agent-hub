@@ -136,7 +136,7 @@ export function SessionCard({ row, now, selected = false, target, heldMessages =
   return <Row id={row.id + ':' + row.execution} target={target ?? sessionHref(row.id, row.execution)} selected={selected}
     title={sessionTitle(row) ?? label('Session detail')} hint={row.id} status={<SessionStatus row={row} now={now} />}
     heldMessages={sessionPhase(row, now).kind === 'waiting' ? heldMessages : undefined}>
-    <span>{[row.model && modelTitle(row.model), row.workdir?.split('/').filter(Boolean).at(-1)].filter(Boolean).join(' · ')}</span>
+    <span>{[row.model && modelTitle(row.model), row.model && row.effort, row.workdir?.split('/').filter(Boolean).at(-1)].filter(Boolean).join(' · ')}</span>
     <span className="web-record-preview">{row.lastAction ?? (row.name ? row.summary : null)}</span>{row.failureKind && <span className="error-text">{row.failureKind}{row.failureText && ' · ' + row.failureText}</span>}
     <SessionFooter row={row} now={now} />
   </Row>;
