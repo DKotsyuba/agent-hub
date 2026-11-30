@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.25] - 2026-11-30
+
+### Changed
+
+- The undelivered-messages banner is compact: smaller text and icons, tighter padding and a softer background.
+
 ## [0.3.24] - 2026-11-29
 
 ### Fixed
@@ -286,6 +292,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.25
 [0.3.24]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.24
 [0.3.23]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.23
 [0.3.22]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.22

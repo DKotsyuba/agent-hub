@@ -61,7 +61,7 @@ export function HeldAlert({ alarm, stale = 0 }: { alarm: HeldAlarm | null; stale
   };
   const more = alarm.count - alarm.lines.length;
   return <section className="web-held-alert" role="alert" aria-label={label('Held alarm')}>
-    <TriangleAlert size={20} aria-hidden="true" />
+    <TriangleAlert size={14} aria-hidden="true" />
     <div className="web-held-body">
       <strong>{label('Held title').replace('{count}', (alarm.complete ? '' : '≥ ') + n(alarm.count)).replace('{time}', (alarm.partial ? '≥ ' : '') + time(alarm.oldestWaitMs))}</strong>
       <ul>
@@ -77,7 +77,7 @@ export function HeldAlert({ alarm, stale = 0 }: { alarm: HeldAlarm | null; stale
       <Link className="web-held-link" href={href('/incidents')}>{label('Bridge incidents')}</Link>
     </div>
     <button type="button" className="web-held-dismiss" onClick={dismiss} aria-label={label('Held dismiss')} title={label('Held dismiss')}>
-      <X size={18} aria-hidden="true" />
+      <X size={14} aria-hidden="true" />
     </button>
   </section>;
 }
