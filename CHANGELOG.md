@@ -4,6 +4,8 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-03
+
 ### Added
 
 - The agent detail view shows observed background processes and bounded plain-text output tails. Web process reads use the existing session route and the same access checks as transcripts and answers.
@@ -296,6 +298,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.26]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.26
 [0.3.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.25
 [0.3.24]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.24
 [0.3.23]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.23
