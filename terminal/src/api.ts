@@ -2,7 +2,7 @@
 export type Resource =
   | 'run.identity' | 'run.agents' | 'run.status' | 'run.agent_integration' | 'run.transcript' | 'run.transcript_exact' | 'run.answer' | 'run.answer_chunk'
   | 'run.models' | 'run.limits' | 'run.initial_task'
-  | 'quota.status' | 'quota.snapshot'
+  | 'quota.status' | 'quota.snapshot' | 'quota.pace'
   | 'hub.repositories' | 'worktree.identity' | 'worktree.list' | 'worktree.inspect'
   | 'pool.identity' | 'pool.list' | 'pool.get' | 'pool.run_proof' | 'pool.inventory_snapshot' | 'pool.completion_get' | 'pool.enrollment_get'
   | 'bridge.identity' | 'bridge.overview' | 'bridge.deliveries' | 'bridge.incidents';

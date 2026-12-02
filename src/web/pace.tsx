@@ -1,0 +1,136 @@
+/** Pace presentation shared by the Quota cards, the Overview rows and the quota-only order.
+ * The producer owns every state, threshold and score; this module only names and colours what it decided. */
+import { accountTitle, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
+  type PaceWindowView, type Tone } from '../../packages/view-model/src/index';
+import { Panel } from '../components/hub-primitives';
+import { modelTitle } from './model';
+import { StatusBadge, useWebText } from './ui';
+
+type Text = Pick<ReturnType<typeof useWebText>, 'label' | 'percent' | 'n'>;
+
+/** Rounds forecast durations to minutes, hours, or days and hours without changing their underlying estimates. */
+export function forecastDuration(seconds: number, label: (key: string) => string, n: (amount: number) => string) {
+  if (seconds < 3600) return n(Math.max(1, Math.round(seconds / 60))) + ' ' + label('min short');
+  const hours = Math.round(seconds / 3600);
+  if (hours < 24) return n(hours) + ' ' + label('hour short');
+  const days = Math.floor(hours / 24), rest = hours % 24;
+  return n(days) + ' ' + label('day short') + (rest ? ' ' + n(rest) + ' ' + label('hour short') : '');
+}
+
+/** Bar and forecast colour of a pace window; steady and unknown stay neutral. */
+export function paceTone(tone: Tone): 'priority' | 'warn' | 'error' | undefined {
+  return tone === 'priority' || tone === 'warn' || tone === 'error' ? tone : undefined;
+}
+
+const BADGE: Record<PaceState, { label: string; title: string; tone: 'priority' | 'neutral' | 'warning' | 'error' }> = {
+  burn: { label: 'Pace burn', title: 'Pace burn title', tone: 'priority' },
+  steady: { label: 'Pace steady', title: 'Pace steady title', tone: 'neutral' },
+  conserve: { label: 'Pace conserve', title: 'Pace conserve title', tone: 'warning' },
+  exhausted: { label: 'Pace exhausted', title: 'Pace exhausted title', tone: 'error' },
+  unknown: { label: 'Pace unknown', title: 'Pace unknown title', tone: 'neutral' },
+};
+
+/** Full name of a pace state, for tooltips and accessible values. */
+export function paceTitle(state: PaceState, label: (key: string) => string) { return label(BADGE[state].title); }
+
+/** The state badge: its text names the state, so the colour is never the only signal. */
+export function PaceBadge({ state }: { state: PaceState }) {
+  const { label } = useWebText();
+  const badge = BADGE[state];
+  return <StatusBadge state={badge.label} tone={badge.tone} title={label(badge.title)} />;
+}
+
+/** Why a window's state holds, then what its valid reliable projection says; a thin or aged window states only that. */
+export function paceForecast(view: PaceWindowView, text: Text, now: number) {
+  const { label, percent, n } = text;
+  const points = (amount: number) => n(amount) + ' ' + label('pp');
+  const duration = (seconds: number) => forecastDuration(seconds, label, n);
+  const ahead = view.ahead === null ? [] : [label('Pace above even').replace('{amount}', points(view.ahead))];
+  const behind = view.behind === null ? [] : [label('Pace below even').replace('{amount}', points(view.behind))];
+  // Only a still-valid reliable projection may claim a leftover, a run-out or lasting until the reset.
+  const projection = !view.reliable ? [] : view.runsOut
+    ? [label(view.runsOutAt !== null && view.runsOutAt > now ? 'Runs out in' : 'Pace runs out before reset')
+      .replace('{time}', duration(Math.max(0, (view.runsOutAt ?? now) - now)))]
+    : [...(view.state === 'burn' && view.leftover !== null ? [label('Pace leftover').replace('{amount}', percent(view.leftover))] : []),
+      label('Lasts until reset')];
+  const thin = view.known && !view.reliable ? [label('Pace insufficient history')] : [];
+  const reset = view.toReset === null ? [] : [label('Time until reset').replace('{time}', duration(view.toReset))];
+  // Unknown evidence keeps its age: a reset that passed waits for a new sample, never a kept state.
+  const evidence = view.age === null ? label('Pace no evidence')
+    : view.window.resetAt !== null && view.toReset === null ? label('Pace awaiting sample')
+    : label('Pace evidence age').replace('{time}', duration(view.age));
+  const parts = view.state === 'burn' ? [label('Burn priority'), ...ahead, ...projection, ...thin]
+    : view.state === 'conserve' ? [...projection, ...behind, ...thin]
+    : view.state === 'steady' ? [...projection, ...thin]
+    : view.state === 'exhausted' ? [label('Exhausted'), ...reset]
+    : [label('Quota pace unknown'), evidence];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** The owner reserve of an account as one independent label: pace never changes it, and only a blocked or unverified reserve warns.
+ * Aged evidence keeps the owner's threshold, withdraws the "clear" it no longer proves and never lifts a block. */
+export function PaceReserveLine({ reserve, fresh }: { reserve: PaceReserveView; fresh: boolean }) {
+  const { label, percent, n } = useWebText();
+  const points = (amount: number) => n(Math.abs(amount)) + ' ' + label('pp');
+  // Whole points decide whether the balance is above or below the reserve, or within half a point of it.
+  const side = reserve.headroom === null ? 0 : Math.sign(Math.round(reserve.headroom));
+  const projected = reserve.reserve.projectedHeadroom ?? 0;
+  let key = 'Owner reserve threshold', tone: 'warning' | undefined, amount: number | null = null;
+  if (reserve.status === 'unverified') { key = 'Owner reserve unverified'; tone = 'warning'; }
+  else if (reserve.status === 'blocked') {
+    key = side < 0 ? 'Owner reserve blocked' : 'Owner reserve at threshold'; tone = 'warning'; amount = side < 0 ? reserve.headroom ?? 0 : null;
+  } else if (fresh && reserve.headroom !== null) {
+    // The headroom held today; a projection that dips below the reserve by the reset adds that.
+    key = projected < 0 ? side > 0 ? 'Owner reserve projected' : 'Owner reserve near projected' : side > 0 ? 'Owner reserve' : 'Owner reserve near';
+    amount = side > 0 ? reserve.headroom : null;
+  }
+  return <p className="web-quota-reserve" data-tone={tone}>
+    {label(key).replace('{threshold}', () => percent(reserve.reserve.threshold)).replace('{amount}', () => amount ? points(amount) : '')}</p>;
+}
+
+/** Names why an ordered model is not a normal choice; undefined for an eligible one. */
+export function paceExclusion(model: { eligibility: string; reason: string; paceState: string }, label: (key: string) => string) {
+  if (model.eligibility === 'unverified') return label('Fallback unverified');
+  if (model.eligibility !== 'blocked') return undefined;
+  return label(model.reason === 'owner_reserve' ? 'Excluded owner reserve'
+    : model.reason === 'owner_reserve_unverified' ? 'Excluded owner reserve unverified'
+    : model.paceState === 'exhausted' ? 'Excluded exhausted' : 'Excluded');
+}
+
+/** Groups neighbouring models that share one decision, so a group reads as "A · B [badge] [exclusion]". */
+function modelGroups(models: PaceOrderModelView[]) {
+  const groups: { key: string; models: string[]; model: PaceOrderProvider['models'][number]; state: PaceState }[] = [];
+  for (const { model, state } of models) {
+    const key = [state, model.eligibility, model.reason].join('\u0000');
+    const last = groups.at(-1);
+    if (last && last.key === key) last.models.push(model.model);
+    else groups.push({ key, models: [model.model], model, state });
+  }
+  return groups;
+}
+
+/** The quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
+ * and a badge only where its evidence has not expired. Scores are technical details and stay out of the primary view. */
+export function QuotaOrder({ order }: { order: PaceOrderProviderView[] }) {
+  const { label } = useWebText();
+  const badged = (state: PaceState) => state !== 'steady' && state !== 'unknown';
+  return <Panel title={label('Quota order')}>
+    <div className="web-panel-body"><ol className="web-quota-order">{order.map(({ provider, state, models }, index) => {
+      const usable = models.some(({ model }) => model.eligibility === 'eligible');
+      return <li key={provider.provider} data-usable={usable || undefined}>
+        <span className="web-quota-order-rank" aria-hidden="true">{index + 1}</span>
+        <div>
+          <div className="web-quota-order-head"><strong>{label(accountTitle(provider.provider, [provider.provider]))}</strong>
+            {usable && badged(state) && <PaceBadge state={state} />}
+            {!usable && <span className="web-quota-order-excluded">{label('Provider unavailable')}</span>}</div>
+          <ul className="web-quota-order-models">{modelGroups(models).map(group => {
+            const excluded = paceExclusion(group.model, label);
+            return <li key={group.key}>{group.models.map(modelTitle).join(' · ')}
+              {group.model.eligibility === 'eligible' && badged(group.state) && <PaceBadge state={group.state} />}
+              {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
+          })}</ul>
+        </div>
+      </li>;
+    })}</ol></div>
+  </Panel>;
+}

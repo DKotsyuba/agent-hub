@@ -136,10 +136,60 @@ const quotaStatus = object({
   })),
 });
 
-/** Independent views of the Quota producer. */
-export const quota = object({ status: nullable(quotaStatus), snapshot: nullable(quotaSnapshot) });
+/** Pace state of a window, binding or ranked model. The producer owns every threshold behind it. */
+const paceState = oneOf('exhausted', 'unknown', 'conserve', 'burn', 'steady');
+const eligibility = oneOf('eligible', 'unverified', 'blocked');
 
-/** Quota status and snapshot projection. */
+/** Independent owner reserve of a subscription; starts are blocked at or below the threshold. */
+const paceReserve = object({
+  threshold: number, status: oneOf('clear', 'blocked', 'unverified'), remaining: nullable(number),
+  headroom: nullable(number), projectedHeadroom: nullable(number),
+});
+
+/** One physical window with its evidence and pace. Metrics stay null when the producer did not establish them. */
+const paceWindow = object({
+  lane: text, source: text, window: text, label: text, scope: text, models: nullable(array(text)),
+  observedAtMs: nullable(count), validUntilMs: nullable(count), resetAtMs: nullable(count),
+  lastRemaining: nullable(number), latched: bool,
+  paceState, reason: text, remaining: nullable(number), periodSeconds: nullable(number), periodBasis: nullable(text),
+  timeShare: nullable(number), evenRemaining: nullable(number), ratio: nullable(number), surplus: nullable(number),
+  burn: nullable(number), projectedLeft: nullable(number),
+  projection: oneOf('reliable', 'insufficient_history', 'unavailable'), basis: nullable(text),
+  runoutAtMs: nullable(count), score: nullable(number), stateUntilMs: nullable(count),
+});
+
+/** Exact `(lane, source, window)` identity of a window. */
+const paceRef = object({ lane: text, source: text, window: text });
+
+/** Pace decision of one configured binding (provider, account and offered model). */
+const paceBinding = object({
+  provider: text, model: text, nativeModel: text, governingWindows: array(paceRef), bindingWindow: nullable(paceRef),
+  paceState, eligibility, reason: text, score: nullable(number), effectiveScore: nullable(number), validUntilMs: nullable(count),
+  reserve: nullable(paceReserve), evidence: oneOf('fresh', 'stale', 'missing'), newestObservedAtMs: nullable(count),
+});
+
+/**
+ * Agent Quota pace view (`pace_snapshot`, schema 1 and policy 1) with epoch millisecond clocks.
+ * `order` is the producer's account-free quota-only order: eligible models first, then by effective score.
+ * An ordered model's state holds until its `validUntilMs`; an exhaustion latch publishes its reset there.
+ * Absent or null when the service is older or the read failed; the legacy balance forecast is shown then.
+ */
+export const quotaPace = object({
+  evaluatedAtMs: count, reevaluateAtMs: count, coverageState: text,
+  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding) })),
+  order: array(object({
+    provider: text, score: nullable(number), paceState, eligibility,
+    models: array(object({ model: text, paceState, eligibility, reason: text, effectiveScore: nullable(number), validUntilMs: nullable(count) })),
+  })),
+});
+
+/** Quota pace view projection. */
+export type QuotaPace = Decoded<typeof quotaPace>;
+
+/** Independent views of the Quota producer. */
+export const quota = object({ status: nullable(quotaStatus), snapshot: nullable(quotaSnapshot), pace: optional(nullable(quotaPace)) });
+
+/** Quota status, snapshot and pace projection. */
 export type Quota = Decoded<typeof quota>;
 
 /** A probe carries its own value and quality even when a sibling probe is unavailable. */

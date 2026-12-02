@@ -265,8 +265,8 @@ export function quotaSummary(snapshot: QuotaSnapshot): QuotaSummary {
   return { accounts: snapshot.accounts.length, known, unknown, exhausted, stale, lowest, coverage: snapshot.coverage.state };
 }
 
-/** Display tone mapped by the renderer to its palette. */
-export type Tone = 'text' | 'muted' | 'good' | 'warn' | 'error' | 'accent';
+/** Display tone mapped by the renderer to its palette. `priority` is the distinct burn-priority colour, never a warning. */
+export type Tone = 'text' | 'muted' | 'good' | 'warn' | 'error' | 'accent' | 'priority';
 /** One rendered line of the Quota view. */
 export interface QuotaLine { text: string; tone: Tone; bold?: boolean }
 
