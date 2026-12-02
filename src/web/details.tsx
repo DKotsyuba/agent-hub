@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button';
 import { Choice } from '../components/hub-primitives';
 import { client, errorCode, LiveContext, usePagedRead, useRead } from './data';
 import { readPoolContent, readPoolExport, readPoolRecord, readSessionText } from './content';
+import { SessionProcesses } from './SessionProcesses';
 import { Discussion, Transcript } from './history';
 import { memberTitle, mergeChat, modelTitle, poolTitle, sessionTitle } from './model';
 import { Row, SessionCard } from './lists';
@@ -112,7 +113,8 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
     session && [session.model && modelTitle(session.model), session.model && session.effort, session.runtime].filter(Boolean).join(' · '), { statusFirst: true })}
     <ReadState read={read}>{({ data, observations, capabilities }) => {
       const row = data.session;
-      return tabs(['history', 'result', 'details'], <>
+      return tabs(['history', 'result', 'details', 'processes'], <>
+        {tab === 'processes' && (row.sequence === null ? <p>{label('unsupported_capability')}</p> : <SessionProcesses id={id} execution={execution ?? row.execution} sequence={row.sequence} />)}
         {tab === 'history' && <Transcript id={id} execution={execution} />}
         {tab === 'result' && (capabilities?.verifiedResult === 'supported' ? <SessionText id={id} execution={execution} initial={false} evidence={[{ title: 'Details', topic: `session:${id}:detail`, items: observations }]} />
           : <p className="web-warning">{label('unsupported_capability')}</p>)}

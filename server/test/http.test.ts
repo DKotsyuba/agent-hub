@@ -1074,3 +1074,70 @@ test('Pool custody reaches the matching waiting session and Pool member through 
     await http.close();
   }
 });
+
+test('process views share session access, enforce versioned execution fences and distinguish denied and legacy states', async () => {
+  const { default: fixture } = await import('../../packages/client/fixtures/run-processes-v1.json');
+  const { agent_id: id, sequence, execution_ref: ref } = fixture.snapshot;
+  const agent = { agent_id: id, sequence, status: 'running', observed_at: now / 1000 };
+  const fact = { sequence, raw_status: agent.status, execution_ref: ref };
+  let mode = 'supported', listReads = 0, tailReads = 0;
+  let observedStore = store;
+  const http = handler({
+    async close() {},
+    async read(resource, params) {
+      switch (resource) {
+        case 'run.agents': return envelope(resource, {
+          items: [agent], offset: 0, limit: 200, total: 1, next_offset: null, complete: true, revision: 1, observed_at: agent.observed_at,
+        });
+        case 'run.status': {
+          const [selector] = params!.targets as Record<string, unknown>[];
+          const match = selector.execution_ref ? 'verified' : 'unverified';
+          return envelope(resource, {
+            version: 1, store_id: observedStore, observed_at: agent.observed_at,
+            items: [{ selector, canonical_agent_id: id, match, pin_id: null, pin_state: 'missing',
+              selected: fact, retained_latest: fact, coverage: 'unknown', restart_resume: 'unknown',
+              lineage_terminal: null, terminal_outcome: null, success_commit: 'unknown',
+              cleanup: { scope: 'lineage', state: 'unknown' } }],
+            view: { selector_index: 0, match, status_scope: 'selected_execution_raw', sampled_at: agent.observed_at, agent },
+          });
+        }
+        case 'run.processes':
+          listReads++;
+          assert.deepEqual(params, { agent_id: id, sequence, limit: 64, expected_store_id: store, expected_execution_ref: ref });
+          return mode === 'supported' ? envelope(resource, fixture.snapshot)
+            : envelope(resource, null, 'incompatible', mode === 'legacy' ? 'run_process_unsupported' : 'run_process_denied');
+        case 'run.process_output':
+          tailReads++;
+          assert.deepEqual(params, { agent_id: id, sequence, expected_store_id: store, expected_execution_ref: ref,
+            process_id: fixture.tail.process_id, source_id: fixture.tail.source_id, lines: 80 });
+          return envelope(resource, fixture.tail);
+        default: throw new Error('unexpected observation: ' + resource);
+      }
+    },
+  });
+  const path = '/sessions/' + id;
+  const snapshot = path + '?view=processes&sequence=' + sequence;
+  try {
+    assert.equal((await http.fetch(request(mount + snapshot, { headers: { origin: 'https://wrong.example' } }))).status, 400);
+    assert.equal(listReads, 0);
+    const result = await get(http, 'sessionProcesses', snapshot);
+    assert.deepEqual(result.data.coverage, fixture.snapshot.coverage);
+    assert.equal(Object.hasOwn(result.data, 'store_id'), false);
+    const tailPath = path + '?view=process_output&sequence=' + sequence + '&boundary=' + result.data.boundary
+      + '&process=' + fixture.tail.process_id + '&source=' + fixture.tail.source_id;
+    const tail = await get(http, 'sessionProcessOutput', tailPath);
+    assert.equal(tail.data.text, fixture.tail.text);
+    assert.equal((await http.fetch(request(mount + tailPath + '&lines=201'))).status, 400);
+    assert.equal((await http.fetch(request(mount + tailPath + '&path=%2Fetc%2Fhosts'))).status, 400);
+    assert.equal((await http.fetch(request(mount + snapshot.replace('sequence=2', 'sequence=3')))).status, 409);
+    observedStore = 'store_' + '2'.repeat(32);
+    assert.equal((await http.fetch(request(mount + tailPath))).status, 409);
+    assert.equal(tailReads, 1);
+    observedStore = store;
+    mode = 'denied';
+    assert.equal((await http.fetch(request(mount + snapshot))).status, 403);
+    mode = 'legacy';
+    const legacy = await http.fetch(request(mount + snapshot));
+    assert.equal(apiError(await legacy.json()).error.code, 'unsupported_capability');
+  } finally { await http.close(); }
+});

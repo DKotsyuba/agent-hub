@@ -4,6 +4,10 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- The agent detail view shows observed background processes and bounded plain-text output tails. Web process reads use the existing session route and the same access checks as transcripts and answers.
+
 ## [0.3.25] - 2026-11-30
 
 ### Changed

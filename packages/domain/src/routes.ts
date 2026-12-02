@@ -5,6 +5,7 @@ import { modelSeries, modelStats, speedBucket, speedGrouping, speedWindow, stats
 import { bridgeIncident, heldMessages, overview, quota, worktreeDetail, worktrees } from './observations.ts';
 import { POOL_SECTIONS, poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from './pools.ts';
 import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionHistory, sessionResult } from './sessions.ts';
+import { processBoundary, processId, processSourceId, sessionProcesses, sessionProcessOutput } from './processes.ts';
 import { type Decoded, array, invalid, nullable, object, oneOf, text } from './schema.ts';
 
 /** Process readiness and fixture/live mode are independent of source availability. */
@@ -13,9 +14,10 @@ export const health = object({ ready: oneOf(true, false), apiVersion: oneOf(API_
 /** Process and release metadata. */
 export type Health = Decoded<typeof health>;
 
-/** Exact path templates from the v1 design. */
+/** Exact v1 paths. The two process views share the session path and are selected by its view query. */
 export const API_ROUTES = {
   health: '/health', overview: '/overview', sessions: '/sessions', session: '/sessions/:id',
+  sessionProcesses: '/sessions/:id', sessionProcessOutput: '/sessions/:id',
   sessionHistory: '/sessions/:id/history', initialTask: '/sessions/:id/initial-task',
   sessionResult: '/sessions/:id/result', sessionExport: '/sessions/:id/export',
   pools: '/pools', pool: '/pools/:id', poolSection: '/pools/:id/sections/:section',
@@ -31,7 +33,7 @@ export type RouteName = keyof typeof API_ROUTES;
 /** Successful JSON response validators. Events have their own decoder in events.ts. */
 export const API_RESPONSES = {
   health, overview: response(overview), sessions: pagedResponse(object({ items: array(session) })),
-  session: response(sessionDetail), sessionHistory: pagedResponse(sessionHistory),
+  session: response(sessionDetail), sessionProcesses: response(sessionProcesses), sessionProcessOutput: response(sessionProcessOutput), sessionHistory: pagedResponse(sessionHistory),
   initialTask: pagedResponse(initialTask), sessionResult: pagedResponse(sessionResult), sessionExport: pagedResponse(sessionExport),
   pools: pagedResponse(pools), pool: response(poolDetail), poolSection: pagedResponse(poolSection),
   poolHistory: pagedResponse(poolHistory), poolContent: pagedResponse(poolContent), poolRecord: pagedResponse(poolRecord),
@@ -114,7 +116,26 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
         ? oneOf('active', 'finished', 'all')(value) : runStatus(value)) ?? 'all',
       project: project(), q: get('q', search) ?? '', ...period(), ...pagination(),
     });
-    case 'session': return done(route, { id: id(), execution: execution() });
+    case 'session': {
+      const view = get('view', oneOf('processes', 'process_output'));
+      /** Preserves the execution sequence already displayed in the detail view. */
+      const sequence = () => get('sequence', value => {
+        const parsed = integer(value);
+        return parsed >= 1 && parsed <= 0xffff_ffff ? parsed : invalid('sequence', 'positive u32');
+      }) ?? invalid('sequence', 'execution sequence');
+      if (view === 'processes') return done('sessionProcesses', { id: id(), execution: execution(), sequence: sequence() });
+      if (view === 'process_output') {
+        const lines = get('lines', integer) ?? 80;
+        if (lines < 1 || lines > 200) invalid('lines', '1 to 200');
+        return done('sessionProcessOutput', {
+          id: id(), execution: execution(), sequence: sequence(), lines,
+          boundary: get('boundary', processBoundary) ?? invalid('boundary', 'process execution boundary'),
+          process: get('process', processId) ?? invalid('process', 'process ID'),
+          source: get('source', processSourceId) ?? invalid('source', 'process source ID'),
+        });
+      }
+      return done(route, { id: id(), execution: execution() });
+    }
     case 'sessionHistory': return done(route, { id: id(), execution: execution(), ...history() });
     case 'initialTask': return done(route, { id: id(), execution: execution(), ...cursor() });
     case 'sessionResult': return done(route, { id: id(), execution: execution(), ...cursor() });

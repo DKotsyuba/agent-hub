@@ -1,4 +1,5 @@
 /** Run inventory, transcript windows and proof-checked content. */
+import { runProcesses, runProcessOutput } from '../../packages/domain/src/processes.ts';
 import { session, type Capabilities, type Session, type SessionHistory } from '@agent-hub/domain';
 import { activeStatus, answerText, collectPages, integer, object, runAgent, runPage, sha256, supportsChunks, text, transcriptPage, type RunAgent, type TranscriptBlock } from '../../src/live/protocol.ts';
 import { groupTranscript } from '../../terminal/src/transcript.ts';
@@ -408,4 +409,54 @@ export async function sessionExport(ctx: ReadContext, query: Input<'sessionExpor
   const boundary = digest([result.evidence?.storeId, result.execution, result.agent.sequence, upper, await sha256(value)]);
   const slice = ctx.textPage(query, value, boundary, position ?? { at: 0, fence: boundary, direction: 'newer', through: upper });
   return { data: { mode: query.mode, content: slice.content, boundary, coverage: coverage('lineage', false, 'offset_unfenced') }, page: slice.page, observations: [result.observation] };
+}
+
+
+/** Classifies fixed native errors without forwarding producer text. */
+function processReadError(envelope: Awaited<ReturnType<ReadContext['read']>>) {
+  if (envelope.error?.code === 'run_process_denied') throw new HubError('forbidden');
+  if (envelope.error?.code === 'run_process_stale') throw new HubError('stale_boundary');
+}
+
+/** Binds a web tail to the exact snapshot execution without exposing its store ID. */
+function processBoundary(fence: { store_id: string; agent_id: string; sequence: number; execution_ref: string }) {
+  return digest([fence.store_id, fence.agent_id, fence.sequence, fence.execution_ref]);
+}
+
+/** Reads one observed process snapshot using the session's transcript access and selector. */
+export async function sessionProcesses(ctx: ReadContext, query: Input<'sessionProcesses'>) {
+  const result = await selected(ctx, query);
+  if (result.agent.sequence !== query.sequence) throw new HubError('stale_boundary');
+  const ref = result.evidence?.selected?.executionRef;
+  const envelope = await ctx.read('run.processes', {
+    agent_id: query.id, sequence: result.agent.sequence, limit: 64,
+    ...(ref && result.evidence ? { expected_store_id: result.evidence.storeId, expected_execution_ref: ref } : {}),
+  });
+  processReadError(envelope);
+  const value = ctx.project(envelope, runProcesses);
+  if (value.agent_id !== query.id || value.sequence !== result.agent.sequence ||
+      ref && (value.execution_ref !== ref || value.store_id !== result.evidence?.storeId)) throw new HubError('stale_boundary');
+  const { sampled_at_ms, items } = value;
+  return {
+    data: { sampled_at_ms, coverage: value.coverage, items, boundary: processBoundary(value) },
+    observations: [observed(envelope, sampled_at_ms, coverage('execution', value.coverage.complete, 'snapshot'))],
+  };
+}
+
+/** Rechecks the snapshot boundary before requesting one bounded observed source tail. */
+export async function sessionProcessOutput(ctx: ReadContext, query: Input<'sessionProcessOutput'>) {
+  const result = await selected(ctx, query);
+  if (result.agent.sequence !== query.sequence) throw new HubError('stale_boundary');
+  const store_id = result.evidence?.storeId, execution_ref = result.evidence?.selected?.executionRef;
+  const fence = { agent_id: query.id, sequence: result.agent.sequence };
+  if (!store_id || !execution_ref || query.boundary !== processBoundary({ ...fence, store_id, execution_ref })) throw new HubError('stale_boundary');
+  const envelope = await ctx.read('run.process_output', {
+    ...fence, expected_store_id: store_id, expected_execution_ref: execution_ref,
+    process_id: query.process, source_id: query.source, lines: query.lines,
+  });
+  processReadError(envelope);
+  const value = ctx.project(envelope, runProcessOutput);
+  if (processBoundary(value) !== query.boundary || value.process_id !== query.process || value.source_id !== query.source) throw new HubError('stale_boundary');
+  const { process_id, source_id, kind, availability, text, reason, truncated } = value;
+  return { data: { process_id, source_id, kind, availability, text, reason, truncated }, observations: [observed(envelope, value.sampled_at_ms)] };
 }

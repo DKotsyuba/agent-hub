@@ -23,6 +23,12 @@ pub enum Resource {
     /// One source-reported agent snapshot, addressed by its exact identity.
     #[serde(rename = "run.status")]
     RunStatus,
+    /// Fenced process observation for one Run execution.
+    #[serde(rename = "run.processes")]
+    RunProcesses,
+    /// Fenced tail of an observed process output source.
+    #[serde(rename = "run.process_output")]
+    RunProcessOutput,
     /// A single current agent view from the Run integration read.
     #[serde(rename = "run.agent_integration")]
     RunAgentIntegration,
@@ -125,6 +131,8 @@ impl Resource {
             Self::RunIdentity
             | Self::RunAgents
             | Self::RunStatus
+            | Self::RunProcesses
+            | Self::RunProcessOutput
             | Self::RunAgentIntegration
             | Self::RunTranscript
             | Self::RunTranscriptExact
@@ -160,6 +168,8 @@ impl Resource {
             Self::RunIdentity => "ping",
             Self::RunAgents => "list_agents",
             Self::RunStatus => "status",
+            Self::RunProcesses => "agent_processes",
+            Self::RunProcessOutput => "agent_process_output",
             Self::RunAgentIntegration => "agent_integration",
             Self::RunTranscript => "transcript",
             Self::RunTranscriptExact => "transcript_exact",

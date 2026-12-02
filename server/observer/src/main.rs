@@ -28,6 +28,8 @@ mod quota;
 #[cfg(unix)]
 #[path = "../../../src-tauri/src/run.rs"]
 mod run;
+#[cfg(unix)]
+mod run_processes;
 
 use config::Connections;
 use contract::{FRAME_LIMIT, READ_TIMEOUT, ReadError, ReadRequest, ReadResponse, Resource};
@@ -170,6 +172,8 @@ async fn observe(
         Resource::RunIdentity
             | Resource::RunAgents
             | Resource::RunStatus
+            | Resource::RunProcesses
+            | Resource::RunProcessOutput
             | Resource::RunAgentIntegration
             | Resource::RunTranscript
             | Resource::RunTranscriptExact
@@ -385,6 +389,12 @@ async fn read_run(
         return Err(ReadError::invalid("run_agent_integration_params"));
     }
     let operation = async {
+        if matches!(
+            request.resource,
+            Resource::RunProcesses | Resource::RunProcessOutput
+        ) {
+            return run_processes::process_read(&config.socket, config.broker_uid, request).await;
+        }
         if request.resource == Resource::RunAnswerChunk {
             let tools = run::call(&config.socket, config.broker_uid, "tools", json!({})).await?;
             if !advertises(&tools, "answer_chunk") {

@@ -496,3 +496,37 @@ html {
   .speed-range { min-width: 0; }
   .speed-trend-row, .speed-trend-row td { display: block; }
 }
+
+.web-session-tabs { flex-wrap: wrap; }
+
+.process-panel, .process-tail { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: .75rem; overflow-wrap: anywhere; }
+.process-list { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 0; }
+.process-row { min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: .5rem; }
+.process-row .process-trigger { display: flex; width: 100%; height: auto; min-height: 2.5rem; justify-content: flex-start; text-align: start; white-space: normal; gap: .75rem; cursor: pointer; }
+.process-row .process-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--accent); }
+.process-row .process-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.process-trigger strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.process-trigger span { flex: none; color: var(--muted-foreground); }
+.process-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+.process-command { display: block; margin: .25rem 0 .75rem; }
+.process-row .process-facts { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .5rem; }
+.process-facts dt { color: var(--muted-foreground); font-size: .8125rem; }
+.process-facts dd { margin: 0; }
+.process-tail { margin-top: .75rem; align-items: start; }
+.process-tail-controls, .process-tail-field { display: flex; flex-wrap: wrap; align-items: center; }
+.process-tail-controls { gap: .75rem 1.5rem; justify-content: flex-start; }
+.process-tail-field { gap: .375rem .625rem; max-width: 100%; }
+.process-tail-field .choice-trigger { width: auto; max-width: 100%; min-width: 11rem; white-space: nowrap; justify-content: space-between; gap: .5rem; }
+.process-tail-field .choice-trigger > svg { flex: none; }
+.process-tail .process-output {
+  min-width: 0;
+  max-block-size: 60dvh;
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  padding: .75rem;
+  border-radius: .375rem;
+}

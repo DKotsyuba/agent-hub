@@ -3,6 +3,7 @@ import {
   API_RESPONSES, API_VERSION, type ApiRequest, type Capabilities, type HubEvent,
   matchesPoolState, type Observation, type Page, type RouteName, type Topic, parseApiRequest, textChunk,
 } from '../../domain/src/index.ts';
+import processFixtures from './run-processes-v1.json';
 import metadata from '../../../package.json' with { type: 'json' };
 import { type FixtureCatalog, type FixtureScenario, loadCatalog } from './catalog.ts';
 import { fixtureModelSpeed } from './model-speed.ts';
@@ -15,7 +16,7 @@ const headers = { 'Cache-Control': 'no-store' };
 
 /** Supported source of each detail or list route. */
 const ROUTE_SOURCE = {
-  sessions: 'run', session: 'run', sessionHistory: 'run', initialTask: 'run', sessionResult: 'run', sessionExport: 'run',
+  sessions: 'run', session: 'run', sessionProcesses: 'run', sessionProcessOutput: 'run', sessionHistory: 'run', initialTask: 'run', sessionResult: 'run', sessionExport: 'run',
   pools: 'pool', pool: 'pool', poolSection: 'pool', poolHistory: 'pool', poolContent: 'pool', poolRecord: 'pool',
   quota: 'quota', worktrees: 'worktree', worktree: 'worktree', incidents: 'bridge', held: 'bridge',
 } as const;
@@ -185,6 +186,18 @@ function handleFixture(catalog: FixtureCatalog, scenario: FixtureScenario, query
       return json({ items }, page);
     }
     case 'session': return json(selectedSession(query).detail);
+    case 'sessionProcesses':
+    case 'sessionProcessOutput': {
+      const row = selectedSession(query).detail.session;
+      if (row.sequence !== query.sequence) throw new FixtureError('stale_boundary');
+      const boundary = 'p'.repeat(43);
+      const { coverage, items } = processFixtures.snapshot;
+      if (route === 'sessionProcesses') return json({ sampled_at_ms: catalog.clockMs, coverage, items, boundary });
+      if (query.boundary !== boundary) throw new FixtureError('stale_boundary');
+      const source = items.find(item => item.process_id === query.process)?.sources.find(item => item.source_id === query.source);
+      if (!source) throw new FixtureError('not_found');
+      return json({ ...processFixtures.tail, kind: source.kind, source_id: source.source_id });
+    }
     case 'sessionHistory': {
       const history = selectedSession(query).history;
       const { items, page } = paginator({ ...query, edge: query.edge ?? 'start' }, history.entries, history.coverage.boundary ?? 'history', history.format === 'legacy_raw');
