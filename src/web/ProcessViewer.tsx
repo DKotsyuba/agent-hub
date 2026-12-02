@@ -146,36 +146,58 @@ function ProcessRows({ snapshot, tail, selected, select }: {
   const { l, datetime, duration, n, size } = useProcessText();
   const { coverage, items } = snapshot;
   const missing = '—';
+  const reasons = coverage.reasons.map(reason => l(reasonLabels[reason] ?? 'Metrics unavailable')).join(' · ');
   return <div className="process-panel">
-    <p className="muted">{l(coverage.complete ? 'Observed process coverage is complete.' : 'Process coverage is partial.')}
-      {coverage.truncated && <> {l('The process list is truncated.')}</>}
-      {coverage.reasons.length > 0 && <> {coverage.reasons.map(reason => l(reasonLabels[reason] ?? 'Metrics unavailable')).join(' · ')}</>}
+    <p className="process-coverage" title={reasons || undefined}>
+      {l(coverage.complete ? 'Process coverage complete' : 'Partial process coverage')}
+      {coverage.truncated && <> · {l('Process list truncated')}</>}
     </p>
-    {items.length === 0 && <p>{l('No processes were observed.')}</p>}
-    <ul className="process-list">{items.map(row => {
-      const open = selected === row.process_id;
-      const title = row.label || row.program || l('Unnamed process');
-      const command = row.command_line !== title && row.command_line !== row.program ? row.command_line : null;
-      const start = row.started_at_ms === null ? null : new Date(row.started_at_ms);
-      const exit = row.exit;
-      return <li key={row.process_id} className="process-row">
-        <Button type="button" variant="ghost" className="process-trigger" aria-expanded={open} onClick={() => select(open ? null : row.process_id)}>
-          <strong>{title}</strong><span>PID {row.pid}</span><ChevronDown aria-hidden="true" />
-        </Button>
-        {row.program && row.program !== title && <span>{row.program}</span>}
-        {command && <code className="process-command">{command}</code>}
-        <dl className="process-facts">
-          <div><dt>{l('Attribution')}</dt><dd>{l(attributionLabels[row.attribution])}</dd></div>
-          <div><dt>{l('Process state')}</dt><dd>{l(stateLabels[row.state])}</dd></div>
-          <div><dt>{l('Process start')}</dt><dd>{start && Number.isFinite(start.getTime()) ? datetime(start.toISOString()) : missing}</dd></div>
-          <div><dt>{l('Process elapsed')}</dt><dd>{row.elapsed_ms === null ? missing : duration(row.elapsed_ms)}</dd></div>
-          <div><dt>CPU</dt><dd>{row.cpu_percent === null ? missing : n(row.cpu_percent) + '%'}</dd></div>
-          <div><dt>RSS</dt><dd>{row.rss_bytes === null ? missing : size(row.rss_bytes)}</dd></div>
-          {exit && <div><dt>{l('Exit outcome')}</dt><dd>{exit.code != null ? l('Exit code') + ' ' + exit.code : l(exit.kind === 'host_reboot' ? 'Host reboot' : 'Exit observed')}</dd></div>}
-        </dl>
-        {open && <Tail row={row} boundary={snapshot.boundary} subscribe={tail} />}
-      </li>;
-    })}</ul>
+    {items.length === 0 ? <p>{l('No processes were observed.')}</p> : <div className="process-table">
+      <div className="process-columns" aria-hidden="true">
+        <span>{l('Process column')}</span><span>{l('Process time column')}</span><span>CPU</span><span>{l('Process memory column')}</span>
+      </div>
+      <ul className="process-list">{items.map(row => {
+        const open = selected === row.process_id;
+        const title = row.program || row.label || l('Unnamed process');
+        const command = row.command_line !== title ? row.command_line : null;
+        const start = row.started_at_ms === null ? null : new Date(row.started_at_ms);
+        const state = l(stateLabels[row.state]);
+        const elapsed = row.elapsed_ms === null ? missing : duration(row.elapsed_ms);
+        const cpu = row.cpu_percent === null ? missing : n(row.cpu_percent) + '%';
+        const memory = row.rss_bytes === null ? missing : row.rss_bytes >= 1_073_741_824
+          ? n(row.rss_bytes / 1_073_741_824) + ' ' + l('GiB') : size(row.rss_bytes);
+        const exit = row.exit?.code != null ? l('Process exit code short') + ' ' + row.exit.code
+          : row.exit?.kind === 'host_reboot' ? l('Host reboot') : null;
+        const summary = row.state === 'exited' ? [state, exit].filter(Boolean).join(', ')
+          : [elapsed, 'CPU ' + cpu, memory].join(' · ');
+        return <li key={row.process_id} className="process-row">
+          <Button type="button" variant="ghost" className="process-trigger" aria-expanded={open} onClick={() => select(open ? null : row.process_id)}>
+            <span className="process-identity">
+              <span className="process-state-dot" data-state={row.state} title={state} aria-hidden="true" />
+              {row.state !== 'exited' && <span className="sr-only">{state}</span>}
+              <strong title={title}>{title}</strong>
+              {command && <code className="process-command" title={command}>{command}</code>}
+            </span>
+            <span className="process-metric"><span className="sr-only">{l('Process time column')} </span>{elapsed}</span>
+            <span className="process-metric"><span className="sr-only">CPU </span>{cpu}</span>
+            <span className="process-metric"><span className="sr-only">{l('Process memory column')} </span>{memory}</span>
+            <span className="process-metric">{row.state === 'exited' && <><span className="sr-only">{state} </span>{exit}</>}</span>
+            <ChevronDown className="process-chevron" aria-hidden="true" />
+            <span className="process-mobile-summary">{summary}</span>
+          </Button>
+          {open && <div className="process-expanded">
+            <dl className="process-details">
+              {row.label && row.label !== title && <div><dt>{l('Process column')} </dt><dd>{row.label}</dd></div>}
+              <div><dt>{l('Attribution')} </dt><dd>{l(attributionLabels[row.attribution])}</dd></div>
+              <div><dt>{l('Process start')} </dt><dd>{start && Number.isFinite(start.getTime()) ? datetime(start.toISOString()) : missing}</dd></div>
+              <div><dt>PID </dt><dd>{row.pid}</dd></div>
+            </dl>
+            {row.command_line && <code className="process-command-full">{row.command_line}</code>}
+            <Tail row={row} boundary={snapshot.boundary} subscribe={tail} />
+          </div>}
+        </li>;
+      })}</ul>
+    </div>}
     {selected && !items.some(row => row.process_id === selected) && <p role="status">{l('The selected process is outside this observation window.')}</p>}
   </div>;
 }
