@@ -2,11 +2,12 @@
 import { event, type HubEvent, type Topic } from '@agent-hub/domain';
 import { bridgeData, poolDetail, poolPage, runPage, worktreePage } from '../../src/live/protocol.ts';
 import { quotaSnapshot, quotaStatus } from '../../terminal/src/quota.ts';
+import { quotaPace } from '../../packages/view-model/src/index.ts';
 import { digest } from './cursor.ts';
 import { HubError, logSourceFailure } from './errors.ts';
 import { observed } from './projection.ts';
 import type { ObserverResource } from './observer.ts';
-import type { SharedReads } from './reads.ts';
+import { ADDITIVE_READS, type SharedReads } from './reads.ts';
 
 /** One bounded poll independent of expensive page, transcript and inspect work. */
 type Probe = [ObserverResource, Record<string, unknown>?];
@@ -18,10 +19,10 @@ function probes(topic: Topic): Probe[] {
   if (topic.startsWith('pool:')) return [['pool.get', { pool_id: id, section: 'proposal', after: 0 }]];
   if (topic.startsWith('worktree:')) return [['worktree.list', { limit: 1, discovery: false }]];
   switch (topic) {
-    case 'overview': return [['run.agents', { limit: 1, offset: 0 }], ['bridge.overview'], ['quota.snapshot']];
+    case 'overview': return [['run.agents', { limit: 1, offset: 0 }], ['bridge.overview'], ['quota.snapshot'], ['quota.pace']];
     case 'sessions': return [['run.agents', { limit: 1, offset: 0 }]];
     case 'pools': return [['pool.list']];
-    case 'quota': return [['quota.snapshot'], ['quota.status']];
+    case 'quota': return [['quota.snapshot'], ['quota.status'], ['quota.pace']];
     case 'worktrees': return [['worktree.list', { limit: 1, discovery: false }]];
     case 'incidents': return [['bridge.incidents', { limit: 1, after_seq: 0, include_closed: true }]];
   }
@@ -36,16 +37,23 @@ function validateProbe(resource: ObserverResource, data: unknown): void {
     case 'pool.get': poolDetail(data); break;
     case 'quota.snapshot': quotaSnapshot(data); break;
     case 'quota.status': quotaStatus(data); break;
+    case 'quota.pace': quotaPace(data); break;
     case 'bridge.overview': bridgeData(data, 'bridge_overview'); break;
     case 'bridge.incidents': bridgeData(data, 'incident_page'); break;
     case 'worktree.list': worktreePage(data); break;
   }
 }
 
+/** Pace figures that drift with the page clock between two samples. A state, balance, reset, latch or run-out change stays
+ * in the boundary, so a window that crosses a threshold without a new sample still invalidates. */
+const PACE_VOLATILE = ['reevaluate_at', 'valid_until', 'newest_observed_at', 'state_until', 'time_share', 'even_remaining_percent',
+  'pace_ratio', 'surplus_pp', 'projected_left_pp', 'base_score', 'effective_score', 'score', 'projected_headroom_pp'];
+
 /** Removes volatile receipt/sample clocks so identical source facts do not trigger invalidations. */
-function sourceBoundary(data: unknown): string {
+function sourceBoundary(data: unknown, omit: readonly string[] = []): string {
   return digest(JSON.stringify(data, (key, value: unknown) =>
-    ['observed_at', 'observed_at_unix_ms', 'observed_at_ms', 'evaluated_at', 'elapsed_seconds', 'silence_seconds'].includes(key) ? undefined : value));
+    omit.includes(key) || ['observed_at', 'observed_at_unix_ms', 'observed_at_ms', 'evaluated_at', 'elapsed_seconds', 'silence_seconds'].includes(key)
+      ? undefined : value));
 }
 
 /** Active subscribers and schedule for a single distinct topic. */
@@ -159,7 +167,8 @@ export class Events {
     try {
       const reads = probes(topic);
       const results = await Promise.allSettled(reads.map(([resource, params]) => this.client.read(resource, params, controller.signal,
-        (resource, failure) => logSourceFailure('events', requestId, resource, failure))));
+        // An unreadable additive read is logged below when its outcome changes, not on every poll.
+        (resource, failure) => { if (typeof failure === 'string' || !ADDITIVE_READS.has(resource)) logSourceFailure('events', requestId, resource, failure); })));
       if (controller.signal.aborted) return;
       const boundaries: string[] = [];
       let failed = false;
@@ -169,21 +178,25 @@ export class Events {
           source: resource.split('.')[0] as 'run' | 'pool' | 'worktree' | 'quota' | 'bridge', resource,
           outcome: 'unavailable' as const, observedAtMs: Date.now(), producerAtMs: null,
         };
+        // An additive read only adds to its page: a service without it is incompatible by contract and stays silent, and a
+        // fault of its own is shown and logged once without slowing the probes the page depends on.
+        const additive = ADDITIVE_READS.has(resource);
+        if (additive && !(result.status === 'fulfilled' && ['ok', 'partial', 'invalid'].includes(observation.outcome))) continue;
         if (result.status === 'fulfilled' && ['ok', 'partial'].includes(observation.outcome)) {
           try {
             validateProbe(resource, result.value.data);
-            boundaries.push(sourceBoundary(result.value.data));
+            boundaries.push(sourceBoundary(result.value.data, additive ? PACE_VOLATILE : []));
           } catch {
             observation.outcome = 'invalid';
-            failed = true;
-            this.client.projectionFailure(result.value);
+            if (!additive) { failed = true; this.client.projectionFailure(result.value); }
           }
-        } else {
+        } else if (!additive) {
           failed = true;
         }
         const prior = state.outcomes.get(resource);
         if (prior !== observation.outcome) {
           state.outcomes.set(resource, observation.outcome);
+          if (additive && result.status === 'fulfilled' && result.value.outcome === 'invalid') logSourceFailure('events', requestId, resource, result.value);
           for (const subscriber of state.subscribers) subscriber.emit({ type: 'source-state', topic, observation });
         }
       }

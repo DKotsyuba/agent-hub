@@ -1,0 +1,264 @@
+/** Renders the Quota pace view over the documented producer fixture in both interface languages. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReactElement } from 'react';
+import type { Overview } from '@agent-hub/domain';
+import { LocaleProvider } from '../../i18n';
+import { createLocaleTools } from '../../locales';
+import { paceAccount, paceDto, paceForSnapshot, paceOrderView, paceReserveView, paceWindowView, quotaPace, quotaSnapshot,
+  type PaceBinding, type QuotaPace } from '../../../packages/view-model/src/index';
+import { pace, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
+
+// The shared web client binds a same-origin base URL at module load; the renderer needs no network.
+Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
+const { OverviewQuota, QuotaCard } = await import('../catalog');
+const { paceForecast, PaceReserveLine, QuotaOrder } = await import('../pace');
+const { english, translations } = await import('../strings');
+
+/** The producer evaluated the fixture at this second; every window's evidence is valid for 900 s more. */
+const now = pace.evaluatedAt * 1000;
+
+/** Renders in Russian by default and in English when the local preference says so. */
+function render(element: ReactElement, locale: 'ru' | 'en' = 'ru') {
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => locale, setItem() {} }, configurable: true });
+  return renderToStaticMarkup(<LocaleProvider>{element}</LocaleProvider>);
+}
+
+/** The primary display: everything outside the closed technical evidence disclosure. */
+function primary(html: string) { return html.replace(/<details[\s\S]*?<\/details>/g, ''); }
+
+/** Renders one account card; `withPace` null is a service without the pace view. */
+function card(account: string, at = now, withPace: QuotaPace | null = pace, locale: 'ru' | 'en' = 'ru') {
+  const snapshot = quotaSnapshot(snapshotOf(pace));
+  return render(<QuotaCard account={snapshot.accounts.find(item => item.account === account)!} title={account} now={at}
+    pace={paceAccount(withPace, account)} />, locale);
+}
+
+/** Colour tone of the badge whose text is `text`; fails when no badge carries that text. */
+function tone(html: string, text: string) {
+  const match = new RegExp(`data-tone="([a-z]+)"[^>]*>${text}<`).exec(html);
+  assert.ok(match, `no badge reads "${text}"`);
+  return match[1]!;
+}
+
+test('the 13% / 9 h Claude window is a burn priority, never an orange "Средний"', () => {
+  const body = primary(card('acct-claude'));
+  assert.match(body, /data-tone="priority"[^>]*>Дожечь</);
+  assert.match(body, /title="Приоритет расхода: лимит сгорит при сбросе"/);
+  assert.match(body, /приоритет расхода · на ~8 п\. п\. выше равномерного · сгорит при сбросе: ~10,3\s% · хватит до сброса/);
+  assert.match(body, /Запас владельца 10\s% · выше на 3 п\. п\./);
+  assert.doesNotMatch(body, /Средний/);
+  assert.doesNotMatch(body, /data-tone="warning"/);
+  assert.doesNotMatch(body, /Сократите частоту/);
+  // The five-hour window on pace keeps its neutral state; the weekly balance stays 13 %.
+  assert.equal(tone(body, 'Ровно'), 'neutral');
+  assert.match(body, /web-quota-value">13\s%</);
+  // The accessible value names the state and the even-pace point; colour is never the only signal.
+  assert.match(body, /aria-valuetext="13\s% · Приоритет расхода: лимит сгорит при сбросе · Остаток при равномерном расходе [\d,]+\s%"/);
+});
+
+test('the same window reads "Burn first" in English', () => {
+  const body = primary(card('acct-claude', now, pace, 'en'));
+  assert.match(body, /data-tone="priority"[^>]*>Burn first</);
+  assert.match(body, /title="Spending priority: the limit would expire unused at reset"/);
+  // British English sets no space before the percent sign; Russian sets a narrow one.
+  assert.match(body, /burn priority · ~8 pp above even pace · ~10\.3\s?% expires at reset · lasts until reset/);
+  assert.match(body, /Owner reserve 10\s?% · 3 pp above/);
+  assert.equal(tone(body, 'Even pace'), 'neutral');
+  assert.doesNotMatch(body, /Medium/);
+  assert.doesNotMatch(body, /data-tone="warning"/);
+  assert.doesNotMatch(body, /Pace new requests/);
+});
+
+test('every state has its own label and colour, and each coloured badge carries its text', () => {
+  const expect = (account: string, label: string, color: string, line: RegExp) => {
+    const body = primary(card(account));
+    assert.equal(tone(body, label), color, account);
+    assert.match(body, line);
+    // Every badge in that colour carries its text: one badge, one label.
+    assert.equal((body.match(new RegExp(`web-status[^\\"]*" data-tone="${color}"`, 'g')) ?? []).length, body.split(`>${label}<`).length - 1,
+      `${account}: ${color} badges`);
+    return body;
+  };
+  expect('acct-claude', 'Дожечь', 'priority', /приоритет расхода · на ~8 п\. п\./);
+  // Thin history keeps the priority and states that there is no forecast.
+  expect('acct-glm', 'Дожечь', 'priority', /приоритет расхода · на ~24 п\. п\. выше равномерного · прогноз пока неизвестен: мало истории/);
+  expect('acct-opencode', 'Беречь', 'warning', /на ~67 п\. п\. ниже равномерного · прогноз пока неизвестен: мало истории/);
+  expect('acct-codex-done', 'Исчерпано', 'error', /Исчерпано · до сброса 1 ч/);
+  expect('acct-codex', 'Ровно', 'neutral', /хватит до сброса/);
+  // Unknown evidence is neutral and keeps its age. Its block is the producer's standing decision, not aged evidence.
+  const unknown = expect('acct-claude-stale', 'Нет данных', 'neutral', /темп неизвестен · замер 4 ч назад/);
+  assert.match(unknown, /Запас владельца не подтверждён: нет свежего остатка — новые запуски заблокированы/);
+  assert.match(unknown, /web-quota-reserve" data-tone="warning"/);
+});
+
+test('the owner reserve is an independent label with its own exclusions', () => {
+  const html = card('acct-claude-low'), body = primary(html);
+  // The weekly window is still a burn priority while every start is blocked by the reserve.
+  assert.equal(tone(body, 'Дожечь'), 'priority');
+  assert.match(body, /Запас владельца 10\s%: ниже на 1 п\. п\. — новые запуски заблокированы/);
+  assert.match(body, /web-quota-reserve" data-tone="warning"/);
+  // The model disclosure names the exclusion in text ahead of the priority the window would otherwise have.
+  assert.match(html, /исключён: запас владельца · приоритет расхода/);
+  assert.doesNotMatch(body, /Средний/);
+});
+
+test('aged evidence becomes unknown, a latched exhaustion holds until its reset, and a run-out stays one', () => {
+  const later = (seconds: number) => now + seconds * 1000;
+  const aged = primary(card('acct-claude', later(960)));
+  assert.doesNotMatch(aged, /Дожечь/);
+  assert.doesNotMatch(aged, /data-tone="(priority|warning)"/);
+  assert.match(aged, />Нет данных</);
+  assert.match(aged, /темп неизвестен · замер 17 мин назад/);
+  // The owner's threshold survives; the "clear" the aged evidence no longer proves does not.
+  assert.match(aged, /Запас владельца 10\s%/);
+  assert.doesNotMatch(aged, /выше на/);
+  assert.doesNotMatch(aged, /web-quota-reserve" data-tone/);
+  // The producer's reset clock outlives the evidence: it needs no balance and keeps counting.
+  assert.match(aged, /web-quota-value">13\s%<\/span>[\s\S]*Сброс · через 9 часов/);
+  assert.match(aged, /web-quota-value">38\s%<\/span>[\s\S]*Сброс · через 2 часа/);
+  assert.doesNotMatch(aged, /Сброс неизвестен|выше равномерного|сгорит при сброса|хватит до сброса/, 'no pace or forecast survives its evidence');
+  // A latch outlives its evidence validity (900 s) until the reset an hour after evaluation, in the row and the card header.
+  const latched = card('acct-codex-done', later(1000));
+  assert.equal(tone(primary(latched), 'Исчерпано'), 'error');
+  assert.match(latched, /web-panel-actions"><div[^>]*data-tone="error">Исчерпано</);
+  const reset = primary(card('acct-codex-done', (pace.evaluatedAt + 3660) * 1000));
+  assert.doesNotMatch(reset, /Исчерпано/);
+  assert.match(reset, />Нет данных</);
+  assert.match(reset, /темп неизвестен · ждём замер после сброса/);
+
+  const text = { ...createLocaleTools('ru'), label: (key: string) => translations[key] ?? key };
+  const window = paceAccount(pace, 'acct-opencode')!.windows[0]!;
+  const runningOut = { ...window, paceState: 'conserve' as const, reason: 'projected_runout', projection: 'reliable' as const, projectedLeft: -5, surplus: -9 };
+  // A run-out keeps the warning colour and names how far behind even pace the window is.
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · на ~9 п. п. ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · на ~9 п. п. ниже равномерного');
+  // A reliable projection that lasts and a thin one differ only by the forecast they may claim.
+  const steady = { ...window, paceState: 'steady' as const, projection: 'reliable' as const, projectedLeft: 4, surplus: 1 };
+  assert.equal(paceForecast(paceWindowView(steady, pace.evaluatedAt), text, pace.evaluatedAt), 'хватит до сброса');
+});
+
+test('the Overview orders accounts by what needs attention and shows the Claude account as a burn priority', () => {
+  const summary: NonNullable<Overview['quota']> = { accounts: 7, known: 6, unknown: 1, exhausted: 1, stale: 1, lowest: null };
+  const html = render(<OverviewQuota summary={summary} snapshot={quotaSnapshot(snapshotOf(pace))} pace={pace} now={now} />);
+  const row = (account: string) => new RegExp(`<a [^>]*href="/quota\\?account=${account}"[\\s\\S]*?</a>`).exec(html)?.[0] ?? assert.fail(account);
+  // Exhausted, then conserve, then burn by score, steady, and unknown evidence last.
+  assert.deepEqual([...html.matchAll(/href="\/quota\?account=([^"]+)"/g)].map(match => match[1]),
+    ['acct-codex-done', 'acct-opencode', 'acct-claude-low', 'acct-claude', 'acct-glm', 'acct-codex', 'acct-claude-stale']);
+  // The weekly window, not the steady five-hour one, represents the Claude account.
+  const claude = row('acct-claude');
+  assert.match(claude, /Окно 7 дн\./);
+  assert.doesNotMatch(claude, /Окно 5 ч/);
+  assert.equal(tone(claude, 'Дожечь'), 'priority');
+  assert.match(claude, /до сброса 9 ч/);
+  assert.doesNotMatch(claude, /data-tone="warning"/);
+  // Conserve warns; without a reliable run-out it stays short of the run-out colour.
+  assert.equal(tone(row('acct-opencode'), 'Беречь'), 'warning');
+  assert.match(row('acct-opencode'), /web-quota-bar" data-tone="warn"/);
+  assert.doesNotMatch(row('acct-opencode'), /data-tone="error"/);
+  assert.match(row('acct-codex-done'), /Исчерпано · до сброса 1 ч/);
+  // Unknown evidence is neutral, says so with its age, and keeps the producer's reset clock.
+  const stale = row('acct-claude-stale');
+  assert.equal(tone(stale, 'Нет данных'), 'neutral');
+  assert.match(stale, /data-stale/);
+  assert.match(stale, /title="Сброс[^"]*">темп неизвестен · до сброса 10 ч<\/span>/);
+  assert.equal(stale.split('web-status').length - 1, 1, 'one badge per row');
+  assert.doesNotMatch(row('acct-codex'), /web-status/);
+  assert.doesNotMatch(html, /Средний/);
+  // The same clock move as in the cards: every state but the latched exhaustion is unknown, which reorders the card.
+  const late = (seconds: number) => render(<OverviewQuota summary={summary} snapshot={quotaSnapshot(snapshotOf(pace))} pace={pace} now={now + seconds * 1000} />);
+  const aged = late(960);
+  assert.deepEqual([...aged.matchAll(/href="\/quota\?account=([^"]+)"/g)].map(match => match[1]), ['acct-codex-done', 'acct-claude', 'acct-claude-low', 'acct-claude-stale', 'acct-glm', 'acct-codex', 'acct-opencode']);
+  assert.match(aged, /data-tone="error"[^>]*>Исчерпано · до сброса 44 мин/);
+  assert.equal(aged.split('data-tone="neutral" title="Темп расхода неизвестен">Нет данных').length - 1, 6);
+  assert.doesNotMatch(aged, /data-tone="(priority|warning)"/);
+  assert.match(new RegExp('<a [^>]*href="/quota\\?account=acct-claude"[\\s\\S]*?</a>').exec(aged)![0], /темп неизвестен · до сброса 2 ч/);
+  // A reset that passed is no countdown: the row waits for a sample.
+  const passed = late(3660);
+  assert.match(new RegExp('<a [^>]*href="/quota\\?account=acct-codex-done"[\\s\\S]*?</a>').exec(passed)![0], /title="Темп расхода неизвестен">Нет данных[\s\S]*темп неизвестен<\/span>/, 'the same short unknown text as the terminal');
+});
+
+test('the owner reserve line states the headroom held today, and a projection below it by the reset', () => {
+  const base = paceAccount(pace, 'acct-claude')!.bindings[0]!;
+  const line = (binding: Partial<PaceBinding>, fresh = true, locale: 'ru' | 'en' = 'ru') =>
+    render(<PaceReserveLine fresh={fresh} reserve={paceReserveView({ ...paceAccount(pace, 'acct-claude')!, bindings: [{ ...base, ...binding }] })!} />, locale);
+  const cleared = (headroom: number, projected: number) => ({ reserve: { threshold: 10, status: 'clear' as const, remaining: 10 + headroom, headroom, projectedHeadroom: projected } });
+  assert.match(line(cleared(3, 0.3)), /^<p class="web-quota-reserve">Запас владельца 10\s% · выше на 3 п\. п\.<\/p>$/);
+  // The amount is the headroom now; the projection only says that it dips below the reserve by the reset.
+  assert.match(line(cleared(3, -2)), /Запас владельца 10\s% · выше на 3 п\. п\., к сбросу будет ниже/);
+  assert.doesNotMatch(line(cleared(3, -2)), /data-tone/);
+  assert.match(line(cleared(3, -2), true, 'en'), /Owner reserve 10\s?% · 3 pp above, below by reset/);
+  assert.match(line(cleared(0.4, -2)), /Запас владельца 10\s% · на границе, к сбросу будет ниже/);
+  assert.match(line(cleared(0.4, -2), true, 'en'), /Owner reserve 10\s?% · at the threshold, below by reset/);
+  assert.match(line(cleared(0.4, 1)), /Запас владельца 10\s% · на границе<\/p>/);
+  // Aged evidence proves no headroom: the owner's threshold stays, muted.
+  assert.match(line(cleared(3, 0.3), false), /^<p class="web-quota-reserve">Запас владельца 10\s%<\/p>$/);
+  // A block is never lifted by age and warns with its side of the threshold.
+  // The producer's binding decides: a block is read from the bindings it blocked, never from the counter alone.
+  const blocked = (headroom: number | null, reason: 'owner_reserve' | 'owner_reserve_unverified' = 'owner_reserve') => ({ eligibility: 'blocked' as const, reason,
+    reserve: { threshold: 10, status: reason === 'owner_reserve' ? 'blocked' as const : 'unverified' as const, remaining: headroom === null ? null : 10 + headroom, headroom, projectedHeadroom: -1 } });
+  assert.match(line(blocked(-1)), /data-tone="warning">Запас владельца 10\s%: ниже на 1 п\. п\. — новые запуски заблокированы/);
+  assert.match(line(blocked(0)), /data-tone="warning">Запас владельца 10\s%: на границе — новые запуски заблокированы/);
+  assert.match(line(blocked(0), false, 'en'), /data-tone="warning">Owner reserve 10\s?%: at the threshold — new starts are blocked/);
+  assert.match(line(blocked(null, 'owner_reserve_unverified'), false, 'en'), /data-tone="warning">Owner reserve unverified: no fresh balance — new starts are blocked/);
+});
+
+test('the Overview repeats the run-out forecast only for a row that does not already announce it', () => {
+  const summaryFor = (account: string, window: string): NonNullable<Overview['quota']> => ({ accounts: 7, known: 6, unknown: 1, exhausted: 1, stale: 1, lowest: null,
+    exhaustion: { account, window, lane: 'primary', atMs: now + 3_600_000, resetAtMs: now + 7_200_000, validUntilMs: now + 900_000 } });
+  const page = (summary: NonNullable<Overview['quota']>) => render(<OverviewQuota summary={summary} snapshot={quotaSnapshot(snapshotOf(pace))} pace={pace} now={now} />);
+  // A conserve row without a reliable projection does not cover the forecast.
+  assert.match(page(summaryFor('acct-opencode', 'monthly')), /web-quota-overview-forecast[\s\S]*Прогноз исчерпания/);
+  // An exhausted row already says it.
+  assert.doesNotMatch(page(summaryFor('acct-codex-done', 'five_hour')), /web-quota-overview-forecast/);
+});
+
+test('the quota-only order leads with usable models and names every exclusion', () => {
+  const html = render(<QuotaOrder order={paceOrderView(pace, pace.evaluatedAt)} />);
+  assert.match(html, /Порядок по квоте/);
+  assert.deepEqual([...html.matchAll(/web-quota-order-head"><strong>([^<]+)<\/strong>/g)].map(match => match[1]),
+    ['Подписка Claude', 'Z.AI GLM', 'Codex (ChatGPT)', 'OpenCode Go']);
+  assert.match(html, /data-tone="priority"[^>]*>Дожечь</);
+  assert.match(html, /Claude Opus 5\.5 · Claude Sonnet 5\.5/);
+  assert.match(html, /GLM-5\.4/);
+  assert.match(html, /исключён: исчерпано/);
+  assert.doesNotMatch(html, /Medium|Средний/);
+  assert.equal(tone(html, 'Дожечь'), 'priority');
+  assert.equal(tone(html, 'Беречь'), 'warning');
+  assert.equal(html.split('data-tone="priority"').length - 1, 4, 'provider and model badges: Claude ×2, GLM ×2; the two Claude models share one');
+  // The order ages with the window evidence: badges go, rank, scores and exclusions stay.
+  const aged = render(<QuotaOrder order={paceOrderView(pace, pace.evaluatedAt + 900)} />);
+  assert.doesNotMatch(aged, /data-tone|Дожечь|Беречь|Исчерпано<\/div>/);
+  assert.match(aged, /исключён: исчерпано/);
+  assert.deepEqual([...aged.matchAll(/web-quota-order-head"><strong>([^<]+)<\/strong>/g)].map(match => match[1]),
+    ['Подписка Claude', 'Z.AI GLM', 'Codex (ChatGPT)', 'OpenCode Go']);
+  // The producer's scores are technical details: a row names its rank, state and exclusions only.
+  const heads = (page: string) => [...page.matchAll(/web-quota-order-head"><strong>[^<]+<\/strong>([\s\S]*?)<\/div>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ''));
+  assert.deepEqual(heads(html), ['Дожечь', 'Дожечь', '', 'Беречь']);
+  assert.deepEqual(heads(aged), ['', '', '', '']);
+});
+
+test('without pace the card keeps today\'s display, and pace older than its snapshot is not used', () => {
+  const legacy = primary(card('acct-claude', now, null));
+  assert.match(legacy, /data-tone="warning"[^>]*>Средний</);
+  assert.match(legacy, /Сократите частоту/);
+  assert.doesNotMatch(legacy, /Дожечь/);
+  assert.doesNotMatch(legacy, /web-quota-reserve/);
+  const dto = paceDto(pace);
+  assert.ok(paceForSnapshot(dto, { evaluatedAtMs: now + 300_000 }));
+  assert.equal(paceForSnapshot(dto, { evaluatedAtMs: now + 301_000 }), null);
+  assert.ok(paceForSnapshot(dto, { evaluatedAtMs: null }));
+  assert.ok(paceForSnapshot(dto, null));
+  assert.equal(paceForSnapshot(null, { evaluatedAtMs: now }), null);
+});
+
+test('every pace string exists in both catalogs with the same placeholders', () => {
+  const placeholders = (text: string) => [...text.matchAll(/\{[a-z]+\}/g)].map(match => match[0]).sort();
+  const keys = Object.keys(translations).filter(key => /^(Pace |Owner reserve|Burn priority|Excluded|Fallback |quota\.pace$|Quota order|Provider unavailable)/.test(key));
+  assert.ok(keys.length > 30);
+  for (const key of keys) {
+    assert.ok(Object.hasOwn(english, key), `missing English: ${key}`);
+    assert.deepEqual(placeholders(english[key]!), placeholders(translations[key]!), key);
+  }
+});

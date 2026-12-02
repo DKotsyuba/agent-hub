@@ -183,9 +183,10 @@ export function createHttpClient(server?: URL, injected?: ReturnType<typeof crea
           },
         }));
       }
-      if (resource === 'quota.status' || resource === 'quota.snapshot') {
+      // The pace view shares the route; a Quota without one publishes null, which reads as unavailable and changes nothing else.
+      if (resource === 'quota.status' || resource === 'quota.snapshot' || resource === 'quota.pace') {
         const response = await http.get('quota', { signal });
-        const data = resource === 'quota.status' ? response.data.status : response.data.snapshot;
+        const data = resource === 'quota.status' ? response.data.status : resource === 'quota.pace' ? response.data.pace : response.data.snapshot;
         const receipt = wrap(response, data);
         if (data === null && (receipt.outcome === 'ok' || receipt.outcome === 'partial')) {
           return { ...receipt, outcome: 'unavailable' };

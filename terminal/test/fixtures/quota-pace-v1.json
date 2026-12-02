@@ -1,0 +1,1074 @@
+{
+  "version": 1,
+  "result": {
+    "schema_version": 1,
+    "pace_policy_version": 1,
+    "source_epoch": "00000000000000000000000000000000",
+    "revision": 7,
+    "config_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "priority_revision": 0,
+    "evaluated_at": 1796212800.0,
+    "reevaluate_at": 1796213100.0,
+    "coverage": {
+      "state": "complete",
+      "unobserved": [],
+      "last_collection": {
+        "observed_at": 1796212740.0,
+        "ok": true,
+        "error": null,
+        "config_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sources": [
+          {
+            "account": "acct-claude",
+            "provider": "claude",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 2,
+            "issues": []
+          },
+          {
+            "account": "acct-claude-low",
+            "provider": "claude",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 2,
+            "issues": []
+          },
+          {
+            "account": "acct-claude-stale",
+            "provider": "claude",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 1,
+            "issues": []
+          },
+          {
+            "account": "acct-glm",
+            "provider": "glm",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 1,
+            "issues": []
+          },
+          {
+            "account": "acct-codex",
+            "provider": "codex",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 1,
+            "issues": []
+          },
+          {
+            "account": "acct-opencode",
+            "provider": "opencode-go",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 1,
+            "issues": []
+          },
+          {
+            "account": "acct-codex-done",
+            "provider": "codex",
+            "source": "fixture-source",
+            "status": "collected",
+            "windows": 1,
+            "issues": []
+          }
+        ]
+      }
+    },
+    "accounts": [
+      {
+        "account": "acct-claude",
+        "windows": [
+          {
+            "lane": "primary",
+            "source": "fixture-source",
+            "window": "five_hour",
+            "label": "5h",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796220000.0,
+            "last_remaining_percent": 38.0,
+            "latched": false,
+            "pace_state": "steady",
+            "reason_code": "on_pace",
+            "remaining_percent": 38.0,
+            "period_seconds": 18000.0,
+            "period_basis": "standard",
+            "time_share": 0.4,
+            "even_remaining_percent": 40.0,
+            "pace_ratio": 0.95,
+            "surplus_pp": -2.0,
+            "burn_percent_per_hour": 12.0,
+            "projected_left_pp": 14.0,
+            "projection_status": "reliable",
+            "decision_basis": "projection",
+            "runout_at": 1796224200.0,
+            "base_score": 1.0,
+            "state_until": 1796213700.0
+          },
+          {
+            "lane": "secondary",
+            "source": "fixture-source",
+            "window": "seven_day",
+            "label": "7d",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796245200.0,
+            "last_remaining_percent": 13.0,
+            "latched": false,
+            "pace_state": "burn",
+            "reason_code": "surplus_before_reset",
+            "remaining_percent": 13.0,
+            "period_seconds": 604800.0,
+            "period_basis": "standard",
+            "time_share": 0.0536,
+            "even_remaining_percent": 5.357,
+            "pace_ratio": 2.427,
+            "surplus_pp": 7.643,
+            "burn_percent_per_hour": 0.3,
+            "projected_left_pp": 10.3,
+            "projection_status": "reliable",
+            "decision_basis": "projection",
+            "runout_at": 1796368800.0,
+            "base_score": 2.3502,
+            "state_until": 1796213700.0
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "claude",
+            "model": "claude-opus-5-5",
+            "native_model": "claude-opus-5-5",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "five_hour"
+              },
+              {
+                "lane": "secondary",
+                "source": "fixture-source",
+                "window": "seven_day"
+              }
+            ],
+            "binding_window": {
+              "lane": "secondary",
+              "source": "fixture-source",
+              "window": "seven_day"
+            },
+            "pace_state": "burn",
+            "eligibility": "eligible",
+            "reason_code": "surplus_before_reset",
+            "base_score": 2.3502,
+            "effective_multiplier": 1.0,
+            "effective_score": 2.35,
+            "valid_until": 1796213700.0,
+            "reserve": {
+              "threshold_percent": 10.0,
+              "status": "clear",
+              "remaining_percent": 13.0,
+              "headroom_pp": 3.0,
+              "projected_headroom_pp": 0.3
+            },
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          },
+          {
+            "provider": "claude",
+            "model": "claude-sonnet-5-5",
+            "native_model": "claude-sonnet-5-5",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "five_hour"
+              },
+              {
+                "lane": "secondary",
+                "source": "fixture-source",
+                "window": "seven_day"
+              }
+            ],
+            "binding_window": {
+              "lane": "secondary",
+              "source": "fixture-source",
+              "window": "seven_day"
+            },
+            "pace_state": "burn",
+            "eligibility": "eligible",
+            "reason_code": "surplus_before_reset",
+            "base_score": 2.3502,
+            "effective_multiplier": 1.0,
+            "effective_score": 2.35,
+            "valid_until": 1796213700.0,
+            "reserve": {
+              "threshold_percent": 10.0,
+              "status": "clear",
+              "remaining_percent": 13.0,
+              "headroom_pp": 3.0,
+              "projected_headroom_pp": 0.3
+            },
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          }
+        ]
+      },
+      {
+        "account": "acct-claude-low",
+        "windows": [
+          {
+            "lane": "primary",
+            "source": "fixture-source",
+            "window": "five_hour",
+            "label": "5h",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796221800.0,
+            "last_remaining_percent": 70.0,
+            "latched": false,
+            "pace_state": "burn",
+            "reason_code": "surplus_before_reset",
+            "remaining_percent": 70.0,
+            "period_seconds": 18000.0,
+            "period_basis": "standard",
+            "time_share": 0.5,
+            "even_remaining_percent": 50.0,
+            "pace_ratio": 1.4,
+            "surplus_pp": 20.0,
+            "burn_percent_per_hour": 8.0,
+            "projected_left_pp": 50.0,
+            "projection_status": "reliable",
+            "decision_basis": "projection",
+            "runout_at": 1796244300.0,
+            "base_score": 1.2,
+            "state_until": 1796213700.0
+          },
+          {
+            "lane": "secondary",
+            "source": "fixture-source",
+            "window": "seven_day",
+            "label": "7d",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796227200.0,
+            "last_remaining_percent": 9.0,
+            "latched": false,
+            "pace_state": "burn",
+            "reason_code": "surplus_before_reset",
+            "remaining_percent": 9.0,
+            "period_seconds": 604800.0,
+            "period_basis": "standard",
+            "time_share": 0.0238,
+            "even_remaining_percent": 2.381,
+            "pace_ratio": 3.78,
+            "surplus_pp": 6.619,
+            "burn_percent_per_hour": 0.3,
+            "projected_left_pp": 7.8,
+            "projection_status": "reliable",
+            "decision_basis": "projection",
+            "runout_at": 1796320800.0,
+            "base_score": 3.714,
+            "state_until": 1796213700.0
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "claude",
+            "model": "claude-opus-5-5",
+            "native_model": "claude-opus-5-5",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "five_hour"
+              },
+              {
+                "lane": "secondary",
+                "source": "fixture-source",
+                "window": "seven_day"
+              }
+            ],
+            "binding_window": {
+              "lane": "secondary",
+              "source": "fixture-source",
+              "window": "seven_day"
+            },
+            "pace_state": "burn",
+            "eligibility": "blocked",
+            "reason_code": "owner_reserve",
+            "base_score": 3.714,
+            "effective_multiplier": 1.0,
+            "effective_score": null,
+            "valid_until": 1796213700.0,
+            "reserve": {
+              "threshold_percent": 10.0,
+              "status": "blocked",
+              "remaining_percent": 9.0,
+              "headroom_pp": -1.0,
+              "projected_headroom_pp": -2.2
+            },
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          }
+        ]
+      },
+      {
+        "account": "acct-claude-stale",
+        "windows": [
+          {
+            "lane": "secondary",
+            "source": "fixture-source",
+            "window": "seven_day",
+            "label": "7d",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796200000.0,
+            "valid_until": 1796200900.0,
+            "reset_at": 1796250000.0,
+            "last_remaining_percent": 41.5,
+            "latched": false,
+            "pace_state": "unknown",
+            "reason_code": "stale_observation",
+            "remaining_percent": null,
+            "period_seconds": null,
+            "period_basis": null,
+            "time_share": null,
+            "even_remaining_percent": null,
+            "pace_ratio": null,
+            "surplus_pp": null,
+            "burn_percent_per_hour": null,
+            "projected_left_pp": null,
+            "projection_status": "unavailable",
+            "decision_basis": null,
+            "runout_at": null,
+            "base_score": null,
+            "state_until": null
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "claude",
+            "model": "claude-opus-5-5",
+            "native_model": "claude-opus-5-5",
+            "governing_windows": [
+              {
+                "lane": "secondary",
+                "source": "fixture-source",
+                "window": "seven_day"
+              }
+            ],
+            "binding_window": {
+              "lane": "secondary",
+              "source": "fixture-source",
+              "window": "seven_day"
+            },
+            "pace_state": "unknown",
+            "eligibility": "blocked",
+            "reason_code": "owner_reserve_unverified",
+            "base_score": null,
+            "effective_multiplier": 1.0,
+            "effective_score": null,
+            "valid_until": null,
+            "reserve": {
+              "threshold_percent": 10.0,
+              "status": "unverified",
+              "remaining_percent": null,
+              "headroom_pp": null,
+              "projected_headroom_pp": null
+            },
+            "priority_expires_at": null,
+            "evidence": "stale",
+            "newest_observed_at": 1796200000.0
+          }
+        ]
+      },
+      {
+        "account": "acct-glm",
+        "windows": [
+          {
+            "lane": "primary",
+            "source": "fixture-source",
+            "window": "seven_day",
+            "label": "7d",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796515200.0,
+            "last_remaining_percent": 74.0,
+            "latched": false,
+            "pace_state": "burn",
+            "reason_code": "surplus_before_reset",
+            "remaining_percent": 74.0,
+            "period_seconds": 604800.0,
+            "period_basis": "standard",
+            "time_share": 0.5,
+            "even_remaining_percent": 50.0,
+            "pace_ratio": 1.48,
+            "surplus_pp": 24.0,
+            "burn_percent_per_hour": null,
+            "projected_left_pp": null,
+            "projection_status": "insufficient_history",
+            "decision_basis": "balance_only",
+            "runout_at": null,
+            "base_score": 1.24,
+            "state_until": 1796213700.0
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "glm",
+            "model": "glm-5.4",
+            "native_model": "glm-5.4",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "seven_day"
+              }
+            ],
+            "binding_window": {
+              "lane": "primary",
+              "source": "fixture-source",
+              "window": "seven_day"
+            },
+            "pace_state": "burn",
+            "eligibility": "eligible",
+            "reason_code": "surplus_before_reset",
+            "base_score": 1.24,
+            "effective_multiplier": 1.0,
+            "effective_score": 1.24,
+            "valid_until": 1796213700.0,
+            "reserve": null,
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          }
+        ]
+      },
+      {
+        "account": "acct-codex",
+        "windows": [
+          {
+            "lane": "primary",
+            "source": "fixture-source",
+            "window": "five_hour",
+            "label": "5h",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796229000.0,
+            "last_remaining_percent": 100.0,
+            "latched": false,
+            "pace_state": "steady",
+            "reason_code": "on_pace",
+            "remaining_percent": 100.0,
+            "period_seconds": 18000.0,
+            "period_basis": "standard",
+            "time_share": 0.9,
+            "even_remaining_percent": 90.0,
+            "pace_ratio": 1.111,
+            "surplus_pp": 10.0,
+            "burn_percent_per_hour": 4.0,
+            "projected_left_pp": 82.0,
+            "projection_status": "reliable",
+            "decision_basis": "projection",
+            "runout_at": 1796302800.0,
+            "base_score": 1.0,
+            "state_until": 1796213700.0
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "codex",
+            "model": "gpt-5.5-mini",
+            "native_model": "gpt-5.5-mini",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "five_hour"
+              }
+            ],
+            "binding_window": {
+              "lane": "primary",
+              "source": "fixture-source",
+              "window": "five_hour"
+            },
+            "pace_state": "steady",
+            "eligibility": "eligible",
+            "reason_code": "on_pace",
+            "base_score": 1.0,
+            "effective_multiplier": 1.0,
+            "effective_score": 1.0,
+            "valid_until": 1796213700.0,
+            "reserve": null,
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          }
+        ]
+      },
+      {
+        "account": "acct-opencode",
+        "windows": [
+          {
+            "lane": "primary",
+            "source": "fixture-source",
+            "window": "monthly",
+            "label": "monthly",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1798027200.0,
+            "last_remaining_percent": 3.0,
+            "latched": false,
+            "pace_state": "conserve",
+            "reason_code": "behind_even_pace",
+            "remaining_percent": 3.0,
+            "period_seconds": 2592000.0,
+            "period_basis": "estimated_30d",
+            "time_share": 0.7,
+            "even_remaining_percent": 70.0,
+            "pace_ratio": 0.043,
+            "surplus_pp": -67.0,
+            "burn_percent_per_hour": 0.05,
+            "projected_left_pp": -22.2,
+            "projection_status": "insufficient_history",
+            "decision_basis": "balance_only",
+            "runout_at": 1796428800.0,
+            "base_score": 0.5107,
+            "state_until": 1796213700.0
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "opencode-go",
+            "model": "kimi",
+            "native_model": "kimi",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "monthly"
+              }
+            ],
+            "binding_window": {
+              "lane": "primary",
+              "source": "fixture-source",
+              "window": "monthly"
+            },
+            "pace_state": "conserve",
+            "eligibility": "eligible",
+            "reason_code": "behind_even_pace",
+            "base_score": 0.5107,
+            "effective_multiplier": 1.0,
+            "effective_score": 0.511,
+            "valid_until": 1796213700.0,
+            "reserve": null,
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          }
+        ]
+      },
+      {
+        "account": "acct-codex-done",
+        "windows": [
+          {
+            "lane": "primary",
+            "source": "fixture-source",
+            "window": "five_hour",
+            "label": "5h",
+            "scope": "shared",
+            "models": null,
+            "observed_at": 1796212740.0,
+            "valid_until": 1796213700.0,
+            "reset_at": 1796216400.0,
+            "last_remaining_percent": 0.0,
+            "latched": true,
+            "pace_state": "exhausted",
+            "reason_code": "exhaustion_latched",
+            "remaining_percent": 0.0,
+            "period_seconds": null,
+            "period_basis": null,
+            "time_share": null,
+            "even_remaining_percent": null,
+            "pace_ratio": null,
+            "surplus_pp": null,
+            "burn_percent_per_hour": null,
+            "projected_left_pp": null,
+            "projection_status": "unavailable",
+            "decision_basis": null,
+            "runout_at": null,
+            "base_score": null,
+            "state_until": 1796216400.0
+          }
+        ],
+        "bindings": [
+          {
+            "provider": "codex",
+            "model": "gpt-5.5",
+            "native_model": "gpt-5.5",
+            "governing_windows": [
+              {
+                "lane": "primary",
+                "source": "fixture-source",
+                "window": "five_hour"
+              }
+            ],
+            "binding_window": {
+              "lane": "primary",
+              "source": "fixture-source",
+              "window": "five_hour"
+            },
+            "pace_state": "exhausted",
+            "eligibility": "blocked",
+            "reason_code": "exhaustion_latched",
+            "base_score": null,
+            "effective_multiplier": 1.0,
+            "effective_score": null,
+            "valid_until": 1796216400.0,
+            "reserve": null,
+            "priority_expires_at": null,
+            "evidence": "fresh",
+            "newest_observed_at": 1796212740.0
+          }
+        ]
+      }
+    ],
+    "capacity": {
+      "coverage": {
+        "state": "complete",
+        "incomplete": false
+      },
+      "providers": [
+        {
+          "provider": "claude",
+          "score": 2.35,
+          "pace_state": "burn",
+          "eligibility": "eligible",
+          "models": [
+            {
+              "model": "claude-opus-5-5",
+              "native_model": "claude-opus-5-5",
+              "pace_state": "burn",
+              "eligibility": "eligible",
+              "reason_code": "surplus_before_reset",
+              "base_score": 2.3502,
+              "effective_multiplier": 1.0,
+              "effective_score": 2.35,
+              "binding_window": {
+                "window": "seven_day",
+                "label": "7d",
+                "scope": "shared",
+                "observed_at": 1796212740.0,
+                "valid_until": 1796213700.0,
+                "reset_at": 1796245200.0,
+                "last_remaining_percent": 13.0,
+                "pace_state": "burn",
+                "reason_code": "surplus_before_reset",
+                "remaining_percent": 13.0,
+                "period_seconds": 604800.0,
+                "period_basis": "standard",
+                "time_share": 0.0536,
+                "even_remaining_percent": 5.357,
+                "pace_ratio": 2.427,
+                "surplus_pp": 7.643,
+                "burn_percent_per_hour": 0.3,
+                "projected_left_pp": 10.3,
+                "projection_status": "reliable",
+                "decision_basis": "projection",
+                "runout_at": 1796368800.0,
+                "base_score": 2.3502
+              },
+              "valid_until": 1796213700.0,
+              "reserve": {
+                "threshold_percent": 10.0,
+                "status": "clear",
+                "remaining_percent": 13.0,
+                "headroom_pp": 3.0,
+                "projected_headroom_pp": 0.3
+              },
+              "priority_expires_at": null,
+              "evidence": "fresh",
+              "newest_observed_at": 1796212740.0,
+              "windows": [
+                {
+                  "window": "seven_day",
+                  "label": "7d",
+                  "scope": "shared",
+                  "observed_at": 1796212740.0,
+                  "valid_until": 1796213700.0,
+                  "reset_at": 1796245200.0,
+                  "last_remaining_percent": 13.0,
+                  "pace_state": "burn",
+                  "reason_code": "surplus_before_reset",
+                  "remaining_percent": 13.0,
+                  "period_seconds": 604800.0,
+                  "period_basis": "standard",
+                  "time_share": 0.0536,
+                  "even_remaining_percent": 5.357,
+                  "pace_ratio": 2.427,
+                  "surplus_pp": 7.643,
+                  "burn_percent_per_hour": 0.3,
+                  "projected_left_pp": 10.3,
+                  "projection_status": "reliable",
+                  "decision_basis": "projection",
+                  "runout_at": 1796368800.0,
+                  "base_score": 2.3502
+                },
+                {
+                  "window": "five_hour",
+                  "label": "5h",
+                  "scope": "shared",
+                  "observed_at": 1796212740.0,
+                  "valid_until": 1796213700.0,
+                  "reset_at": 1796220000.0,
+                  "last_remaining_percent": 38.0,
+                  "pace_state": "steady",
+                  "reason_code": "on_pace",
+                  "remaining_percent": 38.0,
+                  "period_seconds": 18000.0,
+                  "period_basis": "standard",
+                  "time_share": 0.4,
+                  "even_remaining_percent": 40.0,
+                  "pace_ratio": 0.95,
+                  "surplus_pp": -2.0,
+                  "burn_percent_per_hour": 12.0,
+                  "projected_left_pp": 14.0,
+                  "projection_status": "reliable",
+                  "decision_basis": "projection",
+                  "runout_at": 1796224200.0,
+                  "base_score": 1.0
+                }
+              ]
+            },
+            {
+              "model": "claude-sonnet-5-5",
+              "native_model": "claude-sonnet-5-5",
+              "pace_state": "burn",
+              "eligibility": "eligible",
+              "reason_code": "surplus_before_reset",
+              "base_score": 2.3502,
+              "effective_multiplier": 1.0,
+              "effective_score": 2.35,
+              "valid_until": 1796213700.0,
+              "reserve": {
+                "threshold_percent": 10.0,
+                "status": "clear",
+                "remaining_percent": 13.0,
+                "headroom_pp": 3.0,
+                "projected_headroom_pp": 0.3
+              },
+              "priority_expires_at": null,
+              "evidence": "fresh",
+              "newest_observed_at": 1796212740.0,
+              "binding_window": null,
+              "windows": []
+            }
+          ]
+        },
+        {
+          "provider": "glm",
+          "score": 1.24,
+          "pace_state": "burn",
+          "eligibility": "eligible",
+          "models": [
+            {
+              "model": "glm-5.4",
+              "native_model": "glm-5.4",
+              "pace_state": "burn",
+              "eligibility": "eligible",
+              "reason_code": "surplus_before_reset",
+              "base_score": 1.24,
+              "effective_multiplier": 1.0,
+              "effective_score": 1.24,
+              "binding_window": {
+                "window": "seven_day",
+                "label": "7d",
+                "scope": "shared",
+                "observed_at": 1796212740.0,
+                "valid_until": 1796213700.0,
+                "reset_at": 1796515200.0,
+                "last_remaining_percent": 74.0,
+                "pace_state": "burn",
+                "reason_code": "surplus_before_reset",
+                "remaining_percent": 74.0,
+                "period_seconds": 604800.0,
+                "period_basis": "standard",
+                "time_share": 0.5,
+                "even_remaining_percent": 50.0,
+                "pace_ratio": 1.48,
+                "surplus_pp": 24.0,
+                "burn_percent_per_hour": null,
+                "projected_left_pp": null,
+                "projection_status": "insufficient_history",
+                "decision_basis": "balance_only",
+                "runout_at": null,
+                "base_score": 1.24
+              },
+              "valid_until": 1796213700.0,
+              "reserve": null,
+              "priority_expires_at": null,
+              "evidence": "fresh",
+              "newest_observed_at": 1796212740.0,
+              "windows": [
+                {
+                  "window": "seven_day",
+                  "label": "7d",
+                  "scope": "shared",
+                  "observed_at": 1796212740.0,
+                  "valid_until": 1796213700.0,
+                  "reset_at": 1796515200.0,
+                  "last_remaining_percent": 74.0,
+                  "pace_state": "burn",
+                  "reason_code": "surplus_before_reset",
+                  "remaining_percent": 74.0,
+                  "period_seconds": 604800.0,
+                  "period_basis": "standard",
+                  "time_share": 0.5,
+                  "even_remaining_percent": 50.0,
+                  "pace_ratio": 1.48,
+                  "surplus_pp": 24.0,
+                  "burn_percent_per_hour": null,
+                  "projected_left_pp": null,
+                  "projection_status": "insufficient_history",
+                  "decision_basis": "balance_only",
+                  "runout_at": null,
+                  "base_score": 1.24
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "provider": "codex",
+          "score": 1.0,
+          "pace_state": "steady",
+          "eligibility": "eligible",
+          "models": [
+            {
+              "model": "gpt-5.5-mini",
+              "native_model": "gpt-5.5-mini",
+              "pace_state": "steady",
+              "eligibility": "eligible",
+              "reason_code": "on_pace",
+              "base_score": 1.0,
+              "effective_multiplier": 1.0,
+              "effective_score": 1.0,
+              "binding_window": {
+                "window": "five_hour",
+                "label": "5h",
+                "scope": "shared",
+                "observed_at": 1796212740.0,
+                "valid_until": 1796213700.0,
+                "reset_at": 1796229000.0,
+                "last_remaining_percent": 100.0,
+                "pace_state": "steady",
+                "reason_code": "on_pace",
+                "remaining_percent": 100.0,
+                "period_seconds": 18000.0,
+                "period_basis": "standard",
+                "time_share": 0.9,
+                "even_remaining_percent": 90.0,
+                "pace_ratio": 1.111,
+                "surplus_pp": 10.0,
+                "burn_percent_per_hour": 4.0,
+                "projected_left_pp": 82.0,
+                "projection_status": "reliable",
+                "decision_basis": "projection",
+                "runout_at": 1796302800.0,
+                "base_score": 1.0
+              },
+              "valid_until": 1796213700.0,
+              "reserve": null,
+              "priority_expires_at": null,
+              "evidence": "fresh",
+              "newest_observed_at": 1796212740.0,
+              "windows": [
+                {
+                  "window": "five_hour",
+                  "label": "5h",
+                  "scope": "shared",
+                  "observed_at": 1796212740.0,
+                  "valid_until": 1796213700.0,
+                  "reset_at": 1796229000.0,
+                  "last_remaining_percent": 100.0,
+                  "pace_state": "steady",
+                  "reason_code": "on_pace",
+                  "remaining_percent": 100.0,
+                  "period_seconds": 18000.0,
+                  "period_basis": "standard",
+                  "time_share": 0.9,
+                  "even_remaining_percent": 90.0,
+                  "pace_ratio": 1.111,
+                  "surplus_pp": 10.0,
+                  "burn_percent_per_hour": 4.0,
+                  "projected_left_pp": 82.0,
+                  "projection_status": "reliable",
+                  "decision_basis": "projection",
+                  "runout_at": 1796302800.0,
+                  "base_score": 1.0
+                }
+              ]
+            },
+            {
+              "model": "gpt-5.5",
+              "native_model": "gpt-5.5",
+              "pace_state": "exhausted",
+              "eligibility": "blocked",
+              "reason_code": "exhaustion_latched",
+              "base_score": null,
+              "effective_multiplier": 1.0,
+              "effective_score": null,
+              "binding_window": {
+                "window": "five_hour",
+                "label": "5h",
+                "scope": "shared",
+                "observed_at": 1796212740.0,
+                "valid_until": 1796213700.0,
+                "reset_at": 1796216400.0,
+                "last_remaining_percent": 0.0,
+                "pace_state": "exhausted",
+                "reason_code": "exhaustion_latched",
+                "remaining_percent": 0.0,
+                "period_seconds": null,
+                "period_basis": null,
+                "time_share": null,
+                "even_remaining_percent": null,
+                "pace_ratio": null,
+                "surplus_pp": null,
+                "burn_percent_per_hour": null,
+                "projected_left_pp": null,
+                "projection_status": "unavailable",
+                "decision_basis": null,
+                "runout_at": null,
+                "base_score": null
+              },
+              "valid_until": 1796216400.0,
+              "reserve": null,
+              "priority_expires_at": null,
+              "evidence": "fresh",
+              "newest_observed_at": 1796212740.0,
+              "windows": [
+                {
+                  "window": "five_hour",
+                  "label": "5h",
+                  "scope": "shared",
+                  "observed_at": 1796212740.0,
+                  "valid_until": 1796213700.0,
+                  "reset_at": 1796216400.0,
+                  "last_remaining_percent": 0.0,
+                  "pace_state": "exhausted",
+                  "reason_code": "exhaustion_latched",
+                  "remaining_percent": 0.0,
+                  "period_seconds": null,
+                  "period_basis": null,
+                  "time_share": null,
+                  "even_remaining_percent": null,
+                  "pace_ratio": null,
+                  "surplus_pp": null,
+                  "burn_percent_per_hour": null,
+                  "projected_left_pp": null,
+                  "projection_status": "unavailable",
+                  "decision_basis": null,
+                  "runout_at": null,
+                  "base_score": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "provider": "opencode-go",
+          "score": 0.511,
+          "pace_state": "conserve",
+          "eligibility": "eligible",
+          "models": [
+            {
+              "model": "kimi",
+              "native_model": "kimi",
+              "pace_state": "conserve",
+              "eligibility": "eligible",
+              "reason_code": "behind_even_pace",
+              "base_score": 0.5107,
+              "effective_multiplier": 1.0,
+              "effective_score": 0.511,
+              "binding_window": {
+                "window": "monthly",
+                "label": "monthly",
+                "scope": "shared",
+                "observed_at": 1796212740.0,
+                "valid_until": 1796213700.0,
+                "reset_at": 1798027200.0,
+                "last_remaining_percent": 3.0,
+                "pace_state": "conserve",
+                "reason_code": "behind_even_pace",
+                "remaining_percent": 3.0,
+                "period_seconds": 2592000.0,
+                "period_basis": "estimated_30d",
+                "time_share": 0.7,
+                "even_remaining_percent": 70.0,
+                "pace_ratio": 0.043,
+                "surplus_pp": -67.0,
+                "burn_percent_per_hour": 0.05,
+                "projected_left_pp": -22.2,
+                "projection_status": "insufficient_history",
+                "decision_basis": "balance_only",
+                "runout_at": 1796428800.0,
+                "base_score": 0.5107
+              },
+              "valid_until": 1796213700.0,
+              "reserve": null,
+              "priority_expires_at": null,
+              "evidence": "fresh",
+              "newest_observed_at": 1796212740.0,
+              "windows": [
+                {
+                  "window": "monthly",
+                  "label": "monthly",
+                  "scope": "shared",
+                  "observed_at": 1796212740.0,
+                  "valid_until": 1796213700.0,
+                  "reset_at": 1798027200.0,
+                  "last_remaining_percent": 3.0,
+                  "pace_state": "conserve",
+                  "reason_code": "behind_even_pace",
+                  "remaining_percent": 3.0,
+                  "period_seconds": 2592000.0,
+                  "period_basis": "estimated_30d",
+                  "time_share": 0.7,
+                  "even_remaining_percent": 70.0,
+                  "pace_ratio": 0.043,
+                  "surplus_pp": -67.0,
+                  "burn_percent_per_hour": 0.05,
+                  "projected_left_pp": -22.2,
+                  "projection_status": "insufficient_history",
+                  "decision_basis": "balance_only",
+                  "runout_at": 1796428800.0,
+                  "base_score": 0.5107
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

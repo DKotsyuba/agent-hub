@@ -1,8 +1,8 @@
 /** Independent Quota, Bridge, Overview and Worktree projections. */
-import { worktreeDetail as decodeWorktreeDetail, type Coverage, type Observation, type Overview, type Quota, type Worktree, type WorktreeDetail } from '@agent-hub/domain';
+import { quotaPace as decodeQuotaPace, worktreeDetail as decodeWorktreeDetail, type Coverage, type Observation, type Overview, type Quota, type Worktree, type WorktreeDetail } from '@agent-hub/domain';
 import { activeStatus, basename, bridgeData, heldRow, integer, longestWorktree, object, pendingCount, scanDeliveriesNewestFirst, text, usable, type LiveWorktree } from '../../src/live/protocol.ts';
 import { quotaSnapshot, quotaStatus } from '../../terminal/src/quota.ts';
-import { projectQuotaSnapshot, quotaWindowForecast } from '../../packages/view-model/src/index.ts';
+import { paceDto, paceForSnapshot, paceRunOut, projectQuotaPace, projectQuotaSnapshot, quotaPace, quotaWindowForecast } from '../../packages/view-model/src/index.ts';
 import { repositoriesData, worktreeDetail, worktreeFacts, worktreePage } from '../../terminal/src/worktree.ts';
 import { digest, type Position } from './cursor.ts';
 import { HubError } from './errors.ts';
@@ -29,8 +29,16 @@ function snapshot(value: unknown): NonNullable<Quota['snapshot']> {
   };
 }
 
-/** Selects the earliest fresh window that is behind even pace and will run out before reset. */
-function earliestExhaustion(snapshot: NonNullable<Quota['snapshot']>, now: number): NonNullable<Overview['quota']>['exhaustion'] {
+/** Selects the earliest window that will run out before reset: the producer's reliable projection when a current pace
+ * view is available, otherwise the legacy balance forecast behind even pace. */
+function earliestExhaustion(snapshot: NonNullable<Quota['snapshot']>, pace: Quota['pace'], now: number): NonNullable<Overview['quota']>['exhaustion'] {
+  // The same rule the page applies: pace older than its snapshot yields to the snapshot's own forecast.
+  if (paceForSnapshot(pace, snapshot)) {
+    const runOut = paceRunOut(projectQuotaPace(pace!), now / 1000);
+    if (!runOut) return undefined;
+    return { account: runOut.account, ...(runOut.provider === null ? {} : { provider: runOut.provider }), window: runOut.window.window,
+      lane: runOut.window.lane, atMs: Math.round(runOut.at * 1000), resetAtMs: Math.round(now + runOut.toReset * 1000), validUntilMs: ms(runOut.window.validUntil) };
+  }
   let earliest: NonNullable<Overview['quota']>['exhaustion'];
   for (const account of projectQuotaSnapshot(snapshot).accounts) {
     for (const window of account.windows) {
@@ -47,11 +55,14 @@ function earliestExhaustion(snapshot: NonNullable<Quota['snapshot']>, now: numbe
   return earliest;
 }
 
-/** Reads status and snapshot independently and keeps a useful sibling after a failure. */
+/** Reads status, snapshot and pace independently and keeps a useful sibling after a failure. Pace only adds: a
+ * service without the read, an unknown policy or an unreadable view leaves it null and the legacy forecast. */
 export async function quota(ctx: ReadContext) {
-  const [statusRead, snapshotRead] = await Promise.all([ctx.read('quota.status'), ctx.read('quota.snapshot')]);
+  const [statusRead, snapshotRead, paceRead] = await Promise.all([ctx.read('quota.status'), ctx.read('quota.snapshot'),
+    // A failed pace read never fails the page: the legacy forecast is shown instead.
+    ctx.read('quota.pace').catch(() => null)]);
   const observations = [observed(statusRead), observed(snapshotRead)];
-  let status: Quota['status'] = null, data: Quota['snapshot'] = null;
+  let status: Quota['status'] = null, data: Quota['snapshot'] = null, pace: Quota['pace'] = null;
   if (usable(statusRead)) {
     try {
       const { startedAt, lastCollectionAt, external, ...parsed } = ctx.project(statusRead, quotaStatus);
@@ -66,11 +77,21 @@ export async function quota(ctx: ReadContext) {
       observations[1] = observed(snapshotRead, data.evaluatedAtMs, coverage('source_snapshot', data.coverage.state === 'complete', 'snapshot'));
     } catch { observations[1].outcome = 'invalid'; }
   }
+  // An older service answers `unsupported_method`, which is an expected incompatible read and never a page failure.
+  if (paceRead && usable(paceRead)) {
+    try {
+      // The result is decoded again as the DTO clients receive, so a value they would reject never leaves the server.
+      pace = ctx.project(paceRead, value => decodeQuotaPace(paceDto(quotaPace(value))));
+      observations.push(observed(paceRead, pace.evaluatedAtMs, coverage('source_snapshot', pace.coverageState === 'complete', 'snapshot')));
+    } catch { observations.push({ ...observed(paceRead), outcome: 'invalid' }); }
+  }
+  // A view the observer could not read is a source fault worth showing; an unsupported or unavailable one is not.
+  else if (paceRead?.outcome === 'invalid') observations.push(observed(paceRead));
   if (!status && !data) {
     if (observations.some(value => value.outcome === 'invalid')) throw new HubError('invalid_projection');
     requireData(snapshotRead);
   }
-  return { data: { status, snapshot: data }, observations };
+  return { data: { status, snapshot: data, pace }, observations };
 }
 
 /** Reads a fixed Bridge watermark, validates ordering and caps filtered scans. */
@@ -233,7 +254,7 @@ export async function overview(ctx: ReadContext, query: Input<'overview'>) {
         .sort((a, b) => Number(a.stale) - Number(b.stale) || a.remaining! - b.remaining!)[0];
       data.quota = { accounts: snapshot.accounts.length, known: models.filter(model => model.state === 'known').length,
         unknown: models.filter(model => model.state === 'unknown').length, exhausted: models.filter(model => model.state === 'exhausted').length,
-        stale: models.filter(model => model.stale).length, exhaustion: earliestExhaustion(snapshot, now),
+        stale: models.filter(model => model.stale).length, exhaustion: earliestExhaustion(snapshot, quotaResult.value.data.pace, now),
         lowest: lowest ? { account: lowest.account, model: lowest.model, remaining: lowest.remaining!, provider: lowest.provider, ...(lowest.stale ? { stale: true } : {}) } : null };
     }
   } else observations.push(failed('quota', quotaResult.reason));

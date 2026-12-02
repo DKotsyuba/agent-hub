@@ -148,11 +148,15 @@ html {
 .web-quota-bar[data-tone=good] [role=progressbar] > div { background: var(--success); }
 .web-quota-bar[data-tone=warn] [role=progressbar] > div { background: var(--warning); }
 .web-quota-bar[data-tone=error] [role=progressbar] > div { background: var(--danger); }
+/* Burn is a spending priority, not a risk: its bar, forecast and badge share one distinct colour. */
+.web-quota-bar[data-tone=priority] [role=progressbar] > div { background: var(--priority); }
 .web-quota-legend { margin-block: 4px 0; }
+.web-quota-legacy { margin-block: 0; font-size: .813rem; }
 .web-quota-forecast { margin: 0; color: var(--muted); font-size: .813rem; }
 .web-quota-forecast[data-tone=good] { color: var(--success); }
 .web-quota-forecast[data-tone=warn] { color: var(--warning); }
 .web-quota-forecast[data-tone=error], .web-quota-overview-forecast time { color: var(--danger); }
+.web-quota-forecast[data-tone=priority] { color: var(--priority); }
 .web-quota-overview-forecast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-block: 10px; font-size: .875rem; }
 .web-quota-overview-forecast .web-muted { flex-basis: 100%; }
 .web-quota-track { height: 8px; border-radius: 999px; background: var(--secondary); }
@@ -163,6 +167,7 @@ html {
 .web-status[data-tone=active] { --status-color: var(--primary); }
 .web-status[data-tone=warning] { --status-color: var(--warning); }
 .web-status[data-tone=error] { --status-color: var(--danger); }
+.web-status[data-tone=priority] { --status-color: var(--priority); }
 .web-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 9px 14px; margin: 12px 0; }
 .web-facts dt, .web-muted { color: var(--muted); font-size: .875rem; }
 .web-facts dd { margin: 0; min-width: 0; white-space: pre-wrap; }
@@ -201,6 +206,17 @@ html {
 .web-quota-brief-foot .web-status { margin-inline-start: 8px; }
 .web-quota-brief-foot p.web-muted { font-size: .813rem; }
 .web-quota-selected { outline: 2px solid var(--primary); outline-offset: 1px; scroll-margin-top: 12px; }
+/* The owner reserve is an independent label: only a blocked or unverified reserve takes the warning colour. */
+.web-quota-reserve { margin: 0; font-size: .813rem; }
+.web-quota-reserve[data-tone=warning] { color: var(--warning); }
+.web-quota-brief-meta [data-tone=priority] { color: var(--priority); }
+.web-quota-order { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
+.web-quota-order > li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); gap: 2px 6px; align-items: baseline; }
+.web-quota-order > li + li { border-top: 1px solid var(--border); padding-top: 6px; }
+.web-quota-order-rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+.web-quota-order-head, .web-quota-order-models { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.web-quota-order-models { font-size: .813rem; }
+.web-quota-order-excluded { color: var(--muted); }
 .web-more-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .web-footer { display: flex; gap: 2px 7px; flex-wrap: wrap; color: var(--muted); font-size: .75rem; margin-top: 20px; padding-block: 10px 2px; border-top: 1px solid var(--border); }
 .web-footer span + span::before { content: '·'; margin-inline-end: 7px; }

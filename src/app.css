@@ -51,6 +51,7 @@
   --warning: #916326;
   --warning-bg: #fffaf0;
   --success: #34755b;
+  --priority: #7a3fd0;
 }
 :root.dark {
   color: #e1e8f3;
@@ -69,6 +70,7 @@
   --warning: #e0bc7f;
   --warning-bg: #302d28;
   --success: #93d5b7;
+  --priority: #c9a0ff;
 }
 * { box-sizing: border-box; border-color: var(--border); }
 body { margin: 0; min-width: 320px; font-size: 0.9375rem; line-height: 1.5; }

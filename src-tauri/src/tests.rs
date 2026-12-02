@@ -133,6 +133,62 @@ fn exact_closed_read_allowlist() {
     );
 }
 
+/// The pace read is one fixed Quota method with the snapshot's closed scope; a renderer never selects the method.
+#[test]
+fn quota_pace_is_a_closed_read() {
+    let pace = |params: Value| ReadRequest {
+        resource: Resource::QuotaPace,
+        params,
+    };
+    let request = pace(json!({}));
+    request.validate().expect("all accounts");
+    assert_eq!(request.resource.method(), "pace_snapshot");
+    assert_eq!(request.resource.source(), "quota");
+    assert_eq!(request.resource.kind(), None);
+    assert_eq!(request.resource.interval(), Duration::from_secs(15));
+    pace(json!({"accounts":["account"],"model":"model"}))
+        .validate()
+        .expect("scope is forwarded unchanged");
+    assert_eq!(
+        serde_json::from_value::<ReadRequest>(json!({"resource":"quota.pace"}))
+            .expect("documented resource")
+            .resource
+            .method(),
+        "pace_snapshot"
+    );
+    // A renderer can never select the producer method.
+    assert_eq!(
+        pace(json!({"method":"snapshot"}))
+            .validate()
+            .expect_err("authority")
+            .code,
+        "authority_denied"
+    );
+    for invalid in [
+        json!({"accounts":"account"}),
+        json!({"accounts":[""]}),
+        json!({"accounts":[1]}),
+        json!({"model":""}),
+        json!({"model":2}),
+    ] {
+        assert_eq!(
+            pace(invalid).validate().expect_err("closed shape").code,
+            "quota_params"
+        );
+    }
+    // Status still takes no scope.
+    assert_eq!(
+        ReadRequest {
+            resource: Resource::QuotaStatus,
+            params: json!({"accounts":["account"]}),
+        }
+        .validate()
+        .expect_err("status scope")
+        .code,
+        "quota_params"
+    );
+}
+
 /// Rejects renderer authority and nonobject/oversized params, including encoded Unicode byte size.
 #[test]
 fn renderer_params_and_authority_are_bounded() {

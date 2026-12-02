@@ -65,6 +65,9 @@ pub enum Resource {
     /// Quota snapshot for all configured accounts, or a closed account/model scope.
     #[serde(rename = "quota.snapshot")]
     QuotaSnapshot,
+    /// Versioned pace view for all configured accounts, or the same closed scope.
+    #[serde(rename = "quota.pace")]
+    QuotaPace,
     /// App-configured known repository paths; read from Hub config, never a source.
     #[serde(rename = "hub.repositories")]
     HubRepositories,
@@ -143,7 +146,7 @@ impl Resource {
             | Self::RunLimits
             | Self::RunPools
             | Self::RunPool => "run",
-            Self::QuotaStatus | Self::QuotaSnapshot => "quota",
+            Self::QuotaStatus | Self::QuotaSnapshot | Self::QuotaPace => "quota",
             Self::HubRepositories => "hub",
             Self::WorktreeIdentity | Self::WorktreeList | Self::WorktreeInspect => "worktree",
             Self::TasksIdentity | Self::TasksPeek => "tasks",
@@ -182,6 +185,7 @@ impl Resource {
             Self::RunPool => "pool",
             Self::QuotaStatus => "status",
             Self::QuotaSnapshot => "snapshot",
+            Self::QuotaPace => "pace_snapshot",
             Self::HubRepositories => "repositories",
             Self::WorktreeIdentity | Self::TasksIdentity => "get_status",
             Self::WorktreeList => "list_worktrees",
@@ -229,7 +233,7 @@ impl Resource {
     pub(crate) fn interval(self) -> Duration {
         Duration::from_secs(match self {
             Self::RunModels | Self::RunLimits => 60,
-            Self::QuotaStatus | Self::QuotaSnapshot => 15,
+            Self::QuotaStatus | Self::QuotaSnapshot | Self::QuotaPace => 15,
             Self::PoolGet | Self::PoolRunProof => 2,
             Self::WorktreeIdentity
             | Self::WorktreeList
@@ -337,14 +341,14 @@ impl ReadRequest {
         }
         if matches!(
             self.resource,
-            Resource::QuotaStatus | Resource::QuotaSnapshot
+            Resource::QuotaStatus | Resource::QuotaSnapshot | Resource::QuotaPace
         ) {
             let params = self
                 .params
                 .as_object()
                 .ok_or_else(|| ReadError::invalid("params_object"))?;
-            // Status takes no scope; a snapshot scope is a bounded account list and model name.
-            let scoped = self.resource == Resource::QuotaSnapshot;
+            // Status takes no scope; a snapshot or pace scope is a bounded account list and model name.
+            let scoped = self.resource != Resource::QuotaStatus;
             if params
                 .keys()
                 .any(|key| !scoped || !matches!(key.as_str(), "accounts" | "model"))

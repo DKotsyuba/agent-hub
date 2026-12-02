@@ -33,8 +33,10 @@ import {
 } from '../../src/live/protocol.ts';
 import type { Cursor, Page, RunAgent, TranscriptBlock } from '../../src/live/protocol.ts';
 import type { AppMode, ObservationClient, ReadResponse, Resource } from './api.ts';
+import { paceForView, projectQuotaPace, quotaPace, type QuotaPace } from '../../packages/view-model/src/index.ts';
 import { quotaLines, quotaSnapshot, quotaStatus } from './quota.ts';
 import { barSpans, overviewRows, quotaRows } from './quota-view.ts';
+import { paceLines } from './pace-view.ts';
 import type { QuotaSnapshot, QuotaStatus, Tone } from './quota.ts';
 import { detailLines, linkedSessions, repositoriesData, worktreeDetail as parseWorktreeDetail, worktreeFacts as parseWorktreeFacts, worktreePage } from './worktree.ts';
 import { orderedWorktrees, projectViews, sizeSummary, tabSummary, tabSummaryText, technicalLines, worktreeBody } from './worktree-view.ts';
@@ -94,8 +96,8 @@ type Period = 'Today' | 'Yesterday' | 'Last 7 days' | 'Last 30 days';
 /** Local picker or text edit that temporarily owns keyboard input. */
 interface Overlay { kind: 'help' | 'commands' | 'period' | 'folder' | 'status' | 'search' | 'theme'; query: string; index: number; original: string }
 
-const darkColors = { bg: '#0a0a0a', header: '#141414', sidebar: '#141414', panel: '#141414', cell: '#202020', text: '#eeeeee', muted: '#a4a4a4', accent: '#5c9cf5', good: '#7fd88f', warn: '#e5c07b', error: '#e06c75', selected: '#242424', hover: '#202020', hoverSelected: '#343434', danger: '#211719', dangerSelected: '#302026' };
-const lightColors = { bg: '#ffffff', header: '#f2f2f2', sidebar: '#f4f4f4', panel: '#fafafa', cell: '#ededed', text: '#1a1a1a', muted: '#595959', accent: '#2459a6', good: '#226d37', warn: '#8a5a00', error: '#a12932', selected: '#e1e1e1', hover: '#e8e8e8', hoverSelected: '#cecece', danger: '#fff0f0', dangerSelected: '#ffdede' };
+const darkColors = { bg: '#0a0a0a', header: '#141414', sidebar: '#141414', panel: '#141414', cell: '#202020', text: '#eeeeee', muted: '#a4a4a4', accent: '#5c9cf5', priority: '#b48cff', good: '#7fd88f', warn: '#e5c07b', error: '#e06c75', selected: '#242424', hover: '#202020', hoverSelected: '#343434', danger: '#211719', dangerSelected: '#302026' };
+const lightColors = { bg: '#ffffff', header: '#f2f2f2', sidebar: '#f4f4f4', panel: '#fafafa', cell: '#ededed', text: '#1a1a1a', muted: '#595959', accent: '#2459a6', priority: '#6a2fc0', good: '#226d37', warn: '#8a5a00', error: '#a12932', selected: '#e1e1e1', hover: '#e8e8e8', hoverSelected: '#cecece', danger: '#fff0f0', dangerSelected: '#ffdede' };
 const themes: Theme[] = ['system', 'dark', 'light'];
 const periods: Period[] = ['Today', 'Yesterday', 'Last 7 days', 'Last 30 days'];
 const sessionTabs: SessionTab[] = ['history', 'result', 'details'];
@@ -418,7 +420,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
   const poolIdentity = slot<Record<string, unknown>>();
   const poolTotals = slot<InventoryPage>();
   const bridge = slot<Record<string, unknown>>(), deliveries = slot<Record<string, unknown>>(), incidentMetric = slot<Record<string, unknown>>(), incidents = slot<Record<string, unknown>>();
-  const quota = slot<QuotaSnapshot>(), quotaService = slot<QuotaStatus>();
+  const quota = slot<QuotaSnapshot>(), quotaService = slot<QuotaStatus>(), quotaPaceView = slot<QuotaPace>();
   const repositories = slot<string[]>(), worktreeInspect = slot<Record<string, unknown>>();
   let worktreeGroups: WorktreeGroup[] = [], worktreesBusy = false, worktreesLoadedAt = 0, worktreeGeneration = 0, worktreeIndex = 0, worktreeScroll = 0;
   let worktreeOpen: { row: WorktreeRow; repo: string } | null = null, worktreeSessionIndex = 0, worktreeInspectKey = '', worktreeInspectAt = 0;
@@ -1499,7 +1501,11 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
         }
       }
     }
-    if (route === 'overview' || route === 'quota') void observe(quota, 'quota.snapshot', {}, value => client.http ? projectQuotaSnapshot(value as NonNullable<ApiResponse<'quota'>['data']['snapshot']>) : quotaSnapshot(value));
+    if (route === 'overview' || route === 'quota') {
+      void observe(quota, 'quota.snapshot', {}, value => client.http ? projectQuotaSnapshot(value as NonNullable<ApiResponse<'quota'>['data']['snapshot']>) : quotaSnapshot(value));
+      // Pace only adds to the page: a Quota without it answers unavailable, and the snapshot keeps today's display.
+      void observe(quotaPaceView, 'quota.pace', {}, value => client.http ? projectQuotaPace(value as NonNullable<ApiResponse<'quota'>['data']['pace']>) : quotaPace(value));
+    }
     if (route === 'worktree') {
       void inventory(agents, 'run.agents', agentPages, runPage, agent => agent.id); void inventoryActiveAgents();
       if (Date.now() - worktreesLoadedAt >= WORKTREE_REFRESH_MS) void loadWorktrees(); else void loadWorktreeFacts();
@@ -2018,7 +2024,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     lineViewport(parent, 2, 4, width, height, lines, worktreeScroll, delta => { worktreeScroll = Math.max(0, Math.min(Math.max(0, lines.length - height), worktreeScroll + delta)); render(); });
   }
   /** Maps a display tone to the active palette. */
-  function toneColor(value: Tone): string { return value === 'muted' ? C.muted : value === 'good' ? C.good : value === 'warn' ? C.warn : value === 'error' ? C.error : value === 'accent' ? C.accent : C.text; }
+  function toneColor(value: Tone): string { return value === 'muted' ? C.muted : value === 'good' ? C.good : value === 'warn' ? C.warn : value === 'error' ? C.error : value === 'accent' ? C.accent : value === 'priority' ? C.priority : C.text; }
   /** Number of account lines the Overview Quota card shows (at least one). */
   function quotaCardAccounts(): number { return Math.max(1, Math.min(4, quota.value?.accounts.length ?? 1)); }
   /** Height of the Overview Quota card: title, account lines and a coverage footer. */
@@ -2029,7 +2035,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     const box = panel(parent, left, y, width, quotaCardHeight(), ''), inner = width - 4;
     textAt(box, 2, 0, Math.max(1, width - 30), 'Agent Quota', { color: C.text, bg: C.panel, bold: true });
     textAt(box, Math.max(0, width - 25), 0, 21, 'Open quota →', { color: C.accent, bg: C.panel, click: () => navigate('quota') });
-    const barWidth = Math.max(6, Math.min(20, Math.floor(inner / 6))), rows = overviewRows(quota.value, Date.now() / 1000, barWidth);
+    const barWidth = Math.max(6, Math.min(20, Math.floor(inner / 6))), rows = overviewRows(quota.value, Date.now() / 1000, barWidth, quotaPaceView.value);
     const nameWidth = Math.min(Math.max(8, ...rows.map(row => stringWidth(row.account))), Math.max(8, Math.floor(inner / 4)));
     rows.slice(0, quotaCardAccounts()).forEach((row, index) => {
       const line = 1 + index, badge = `[${row.badge}]`, badgeX = width - 2 - badge.length, barX = 2 + nameWidth + 2, textX = barX + barWidth + 2;
@@ -2050,13 +2056,28 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     textAt(parent, 2, 2, Math.max(1, width - toggle.length - 2), 'Agent Quota · accounts and windows', { bold: true });
     textAt(parent, 2 + Math.max(0, width - toggle.length), 2, toggle.length, toggle, { color: C.accent, click: () => { quotaDetails = !quotaDetails; render(); } });
     lines.push({ text: `Snapshot: ${notice(quota)}`, color: C.muted }, { text: '' });
-    for (const row of quotaRows(quota.value, Date.now() / 1000, width)) lines.push({ text: row.spans.map(item => item.text).join(''), bg: row.card ? C.panel : undefined, spans: row.spans.map(item => ({ text: item.text, color: toneColor(item.tone), bold: item.bold })) });
+    const paceNotice = missingPaceNotice();
+    if (paceNotice) lines.push({ text: paceNotice, color: C.muted }, { text: '' });
+    for (const row of quotaRows(quota.value, Date.now() / 1000, width, quotaPaceView.value)) lines.push({ text: row.spans.map(item => item.text).join(''), bg: row.card ? C.panel : undefined, spans: row.spans.map(item => ({ text: item.text, color: toneColor(item.tone), bold: item.bold })) });
     if (quotaDetails) {
       lines.push({ text: '' }, { text: 'Technical details', bold: true }, { text: `Service: ${notice(quotaService)}`, color: C.muted }, { text: '' });
       for (const line of quotaLines(quota.value, quotaService.value, Date.now() / 1000)) addWrapped(lines, line.text, width, { color: toneColor(line.tone), bold: line.bold });
+      if (quotaPaceView.value) {
+        lines.push({ text: '' }, { text: `Pace: ${notice(quotaPaceView)}`, color: C.muted }, { text: '' });
+        for (const line of paceLines(quotaPaceView.value, Date.now() / 1000)) addWrapped(lines, line.text, width, { color: toneColor(line.tone) });
+      }
     }
     quotaScroll = Math.max(0, Math.min(quotaScroll, Math.max(0, lines.length - height)));
     lineViewport(parent, 2, 4, width, height, lines, quotaScroll, delta => { quotaScroll = Math.max(0, Math.min(Math.max(0, lines.length - height), quotaScroll + delta)); render(); });
+  }
+  /** Explains a missing pace display once its read has settled. A Quota without the pace view is the expected case for an
+   * older service, so it reads as a note; an unreadable one names its fault. */
+  function missingPaceNotice(): string | null {
+    if (!quotaPaceView.response || quotaPaceView.busy && !quotaPaceView.good) return null;
+    if (quotaPaceView.value) return quota.value && !paceForView(quotaPaceView.value, quota.value) ? 'Pace view is older than the snapshot; the balance forecast is shown.' : null;
+    const outcome = quotaPaceView.response.outcome;
+    return outcome === 'invalid' ? `Pace view unreadable: ${notice(quotaPaceView)}`
+      : outcome === 'ok' || outcome === 'partial' ? null : 'Pace view not provided by this Quota; the balance forecast is shown.';
   }
   /** Reports whether the latest Run inventory read failed, so its diagnosis leads the card. */
   function runFailed(): boolean { return !!agents.response && agents.response.outcome !== 'ok' && agents.response.outcome !== 'partial'; }

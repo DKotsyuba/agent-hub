@@ -1,9 +1,13 @@
 /** Presentation model of the Quota tab and Overview card: per-account blocks, per-window bars and pace.
  * Pure and renderer-independent: it maps the already validated snapshot to rows of toned spans.
- * Unknown stays Unknown (dim, empty bar) and is never converted to zero capacity. */
-import { accountTitle, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds } from '../../packages/view-model/src/index.ts';
+ * Unknown stays Unknown (dim, empty bar) and is never converted to zero capacity.
+ * Where the producer's pace view judges a window, its state replaces the legacy risk reading; without one the
+ * snapshot keeps the balance forecast of an older service. */
+import { accountTitle, paceAccount, paceAccountFocus, paceBinding, paceForView, paceOrderView, paceWindow, paceWindowView, quotaModelRemaining, quotaResetCredits,
+  quotaWindowForecast, windowSeconds, type PaceAccount, type PaceBinding, type PaceOrderProviderView, type PaceState, type PaceWindowView, type QuotaPace } from '../../packages/view-model/src/index.ts';
 import stringWidth from 'string-width';
 import { span } from './quota.ts';
+import { PACE_BADGE, exclusion, paceForecast, paceTextTone, reserveLine, type PaceBadge, type PaceText } from './pace-view.ts';
 import type { QuotaAccount, QuotaModel, QuotaSnapshot, QuotaSource, QuotaWindow, Tone } from './quota.ts';
 export { accountTitle, exhaustion, paceNote, paceRemaining, windowSeconds } from '../../packages/view-model/src/index.ts';
 
@@ -11,8 +15,14 @@ export { accountTitle, exhaustion, paceNote, paceRemaining, windowSeconds } from
 export interface Span { text: string; tone: Tone; bold?: boolean }
 /** One rendered terminal row; card rows sit on the raised surface, other rows on the page. */
 export interface Row { spans: Span[]; card: boolean }
-/** Overall account state shown as a badge. */
-export type Badge = 'OK' | 'AT RISK' | 'EXHAUSTED' | 'UNKNOWN';
+/** Overall account state shown as a badge: the legacy reading, or the pace state of the window that represents the account. */
+export type Badge = 'OK' | 'AT RISK' | PaceBadge;
+/** Colour of each badge. The legacy `OK` and `AT RISK` keep theirs; burn is the distinct priority colour. */
+export const BADGE_TONE: Record<Badge, Tone> = { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' };
+/** Badge of an account's urgency rank: 0 exhausted · 1 conserve or at risk · 2 burn priority · 3 even pace or fine · 4 unknown. */
+function rankBadge(rank: number, paced: boolean): Badge {
+  return rank === 0 ? 'EXHAUSTED' : rank === 1 ? paced ? 'CONSERVE' : 'AT RISK' : rank === 2 ? 'BURN FIRST' : rank === 3 ? paced ? 'EVEN PACE' : 'OK' : 'UNKNOWN';
+}
 
 /** Filled, empty and marker glyphs of a progress bar. */
 export const BAR_FILLED = '█', BAR_EMPTY = '░', BAR_PACE = '┃';
@@ -77,22 +87,30 @@ export function percentLeft(value: number | null): string {
   return `${Math.min(99, Math.round(value))}%`;
 }
 
-/** Per-model row, shown only when a model's value differs from the window it is listed under. */
-export interface ModelRowView { model: string; text: string; tone: Tone }
+/** Per-model row, shown only when a model's value differs from the window it is listed under or its binding is excluded. */
+export interface ModelRowView { model: string; text: string; tone: Tone; note?: string }
 /** One provider window prepared for display. */
 export interface WindowView {
   id: string; title: string; known: boolean; remaining: number | null; pace: number | null; stale: boolean;
   tone: Tone; leftText: string; resetText: string; sub: Span[]; models: string[]; divergent: ModelRowView[]; resetAt: number | null;
+  /** The producer's pace decision, aged to now; null for a window it did not judge. */
+  judged: PaceWindowView | null;
 }
 /** One account prepared for display. */
 export interface AccountView {
   account: string; provider: string; sources: string[]; badge: Badge; badgeTone: Tone; updatedAt: number | null; stale: boolean;
   resets: ReturnType<typeof quotaResetCredits>;
   windows: WindowView[]; orphans: ModelRowView[]; warnings: { text: string; tone: Tone }[]; constraining: WindowView | null;
+  /** Urgency rank of the account (0 exhausted · 1 conserve or at risk · 2 burn priority · 3 fine · 4 unknown) and the producer's order inside it. */
+  rank: number; urgency: number;
+  /** The owner reserve of the account's bindings, independent of pace. */
+  reserve: PaceText | null;
+  /** The producer's pace view ranks this account; without it the account keeps the legacy reading and its warnings. */
+  paced: boolean;
 }
 
-/** Tone severity used to pick the most constraining window. */
-const SEVERITY: Record<Tone, number> = { error: 3, warn: 2, accent: 1, text: 1, good: 0, muted: -1 };
+/** Tone severity used to pick the most constraining window of a legacy snapshot. */
+const SEVERITY: Record<Tone, number> = { error: 3, warn: 2, accent: 1, text: 1, priority: 1, good: 0, muted: -1 };
 
 /** True when the model row repeats the window's own numbers. */
 function sameAsWindow(model: QuotaModel, window: QuotaWindow, known: boolean): boolean {
@@ -100,36 +118,59 @@ function sameAsWindow(model: QuotaModel, window: QuotaWindow, known: boolean): b
   if (!known) return model.state === 'unknown' && model.remaining === null;
   return model.state === 'known' && model.remaining !== null && window.lastRemaining !== null && Math.abs(model.remaining - window.lastRemaining) <= 0.05;
 }
-/** Describes one model's own state for a divergent row. */
-function modelRow(model: QuotaModel, now: number): ModelRowView {
-  if (model.state === 'exhausted') return { model: model.model, text: `exhausted${model.exhaustedUntil !== null && model.exhaustedUntil > now ? ` · resets in ${span(model.exhaustedUntil - now)}` : ''}`, tone: 'error' };
+/** Describes one model's own state for a divergent row. Given its pace binding, the row also names why the model is not
+ * a normal choice and takes its colour from the binding's governing window instead of the legacy risk. */
+function modelRow(model: QuotaModel, now: number, binding?: PaceBinding, judged?: PaceWindowView | null): ModelRowView {
+  const note = binding ? exclusion(binding) : undefined;
+  const row = (text: string, tone: Tone): ModelRowView => note ? { model: model.model, text, tone, note } : { model: model.model, text, tone };
+  if (model.state === 'exhausted') return row(`exhausted${model.exhaustedUntil !== null && model.exhaustedUntil > now ? ` · resets in ${span(model.exhaustedUntil - now)}` : ''}`, 'error');
   const remaining = quotaModelRemaining(model);
-  if (remaining === null) return { model: model.model, text: 'Unknown', tone: 'muted' };
+  if (remaining === null) return row('Unknown', 'muted');
   const reset = model.resetAt !== null && model.resetAt > now ? ` · resets in ${span(model.resetAt - now)}` : '';
-  return { model: model.model, text: `${percentLeft(remaining)} left${reset}`, tone: model.risk === 'high' ? 'error' : model.risk === 'medium' ? 'warn' : 'good' };
+  return row(`${percentLeft(remaining)} left${reset}`, judged ? paceTextTone(judged.tone) : model.risk === 'high' ? 'error' : model.risk === 'medium' ? 'warn' : 'good');
 }
 /** True when the model's limiting window is this window. */
 function limitedBy(model: QuotaModel, window: QuotaWindow): boolean {
   return !!model.window && model.window.pool === window.pool && model.window.source === window.source && model.window.window === window.window;
 }
+/** The model's pace binding when this window is the one that governs it and the binding is not a normal choice;
+ * an exclusion gets its row and is named there, nowhere else. */
+function excludedBinding(model: QuotaModel, window: QuotaWindow, pace: PaceAccount | null): PaceBinding | undefined {
+  const binding = pace ? paceBinding(pace, model) : undefined, ref = binding?.bindingWindow;
+  return binding && ref && ref.lane === window.lane && ref.source === window.source && ref.window === window.window && exclusion(binding) ? binding : undefined;
+}
 
-/** Prepares one window; `models` are the account's models for divergence checks. */
-function windowView(window: QuotaWindow, models: QuotaModel[], now: number): WindowView {
-  const { known, remaining, resetAt, passed, stale, pace, note, exhaust, tone } = quotaWindowForecast(window, now);
-  const resetText = !known ? 'no usable sample' : resetAt === null ? 'no reset clock' : passed ? `reset passed ${span(now - resetAt!)} ago` : `Resets in ${span(resetAt - now)}`;
+/** Prepares one window; `models` are the account's models for divergence checks and `pace` its account's pace view. */
+function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace: PaceAccount | null = null): WindowView {
+  const legacy = quotaWindowForecast(window, now);
+  // The producer's pace twin replaces the legacy reading: it supplies the balance, the even-pace point, the colour and the note.
+  const twin = pace ? paceWindow(pace, window) : undefined, judged = twin ? paceWindowView(twin, now) : null;
+  const known = judged ? judged.known : legacy.known;
+  const remaining = known ? (judged ? judged.window.remaining : legacy.remaining) : null;
+  // Under pace the producer's reset clock stands on its own: it outlives the evidence and needs no balance.
+  const resetAt = judged ? judged.window.resetAt : legacy.resetAt;
+  const passed = resetAt !== null && resetAt <= now, stale = judged ? !judged.fresh : legacy.stale;
+  const pacePoint = known ? (judged ? judged.window.evenRemaining : legacy.pace) : null;
+  const resetText = resetAt === null ? known ? 'no reset clock' : 'no usable sample' : passed ? `reset passed ${span(now - resetAt)} ago` : `Resets in ${span(resetAt - now)}`;
   const sub: Span[] = [];
-  if (!known) sub.push({ text: window.observedAt === null ? 'never sampled' : `last sample ${span(Math.max(0, now - window.observedAt))} ago`, tone: 'muted' });
+  if (judged) sub.push(...paceForecast(judged, now).map(item => ({ text: item.text, tone: item.tone })));
+  else if (!known) sub.push({ text: window.observedAt === null ? 'never sampled' : `last sample ${span(Math.max(0, now - window.observedAt))} ago`, tone: 'muted' });
   else {
-    sub.push({ text: note.text, tone: note.kind === 'reserve' || note.kind === 'even' ? 'good' : note.kind === 'deficit' ? tone === 'error' ? 'error' : 'warn' : 'muted' });
-    if (exhaust.text && exhaust.kind !== 'exhausted') sub.push({ text: ' · ', tone: 'muted' }, { text: exhaust.text, tone: exhaust.kind === 'runs_out' ? 'error' : 'good' });
-    else if (exhaust.kind === 'exhausted') sub.push({ text: ' · ', tone: 'muted' }, { text: 'exhausted until reset', tone: 'error' });
+    sub.push({ text: legacy.note.text, tone: legacy.note.kind === 'reserve' || legacy.note.kind === 'even' ? 'good' : legacy.note.kind === 'deficit' ? legacy.tone === 'error' ? 'error' : 'warn' : 'muted' });
+    if (legacy.exhaust.text && legacy.exhaust.kind !== 'exhausted') sub.push({ text: ' · ', tone: 'muted' }, { text: legacy.exhaust.text, tone: legacy.exhaust.kind === 'runs_out' ? 'error' : 'good' });
+    else if (legacy.exhaust.kind === 'exhausted') sub.push({ text: ' · ', tone: 'muted' }, { text: 'exhausted until reset', tone: 'error' });
     if (stale) sub.push({ text: ' · ', tone: 'muted' }, { text: 'sample is stale', tone: 'error' });
   }
-  const divergent = models.filter(model => window.models.includes(model.model) && limitedBy(model, window) && !sameAsWindow(model, window, known)).map(model => modelRow(model, now));
+  // A model that is not a normal choice gets its row even when its numbers repeat the window's.
+  const excluded = (model: QuotaModel) => excludedBinding(model, window, pace);
+  const divergent = models.filter(model => window.models.includes(model.model) && limitedBy(model, window)
+    && (!sameAsWindow(model, window, known) || excluded(model) !== undefined))
+    .map(model => modelRow(model, now, excluded(model), judged));
   const names = new Set(divergent.map(row => row.model));
   return {
-    id: `${window.pool}/${window.source}/${window.window}`, title: windowTitle(window.window, window.lane), known, remaining, pace, stale, tone,
-    leftText: known ? `${percentLeft(remaining)} left` : 'Unknown', resetText, sub, resetAt,
+    id: `${window.pool}/${window.source}/${window.window}`, title: windowTitle(window.window, window.lane), known, remaining, pace: pacePoint, stale,
+    tone: judged ? judged.tone : legacy.tone,
+    leftText: known ? `${percentLeft(remaining)} left` : 'Unknown', resetText, sub, resetAt, judged,
     models: window.models.filter(name => !names.has(name)), divergent,
   };
 }
@@ -141,16 +182,17 @@ function windowOrder(a: QuotaWindow, b: QuotaWindow): number {
 /** Unique, order-preserving values. */
 function unique(values: string[]): string[] { return [...new Set(values)]; }
 
-/** Prepares one account: its windows, badge, freshness and warnings. */
-export function accountView(account: QuotaAccount, sources: QuotaSource[], now: number): AccountView {
+/** Prepares one account: its windows, badge, freshness and warnings. `pace` is the producer's view of this account. */
+export function accountView(account: QuotaAccount, sources: QuotaSource[], now: number, pace: PaceAccount | null = null): AccountView {
   const own = sources.filter(source => source.account === account.account);
   const ordered = [...account.windows].sort(windowOrder);
-  const windows = ordered.map(window => windowView(window, account.models, now));
+  const windows = ordered.map(window => windowView(window, account.models, now, pace));
   const titles = new Map<string, number>();
   for (const view of windows) titles.set(view.title, (titles.get(view.title) ?? 0) + 1);
   windows.forEach((view, index) => { if ((titles.get(view.title) ?? 0) > 1) view.title = `${view.title} · ${ordered[index]!.lane}`; });
   const claimed = new Set(ordered.flatMap(window => window.models));
-  const orphans = account.models.filter(model => !claimed.has(model.model) && !ordered.some(window => limitedBy(model, window))).map(model => modelRow(model, now));
+  const orphans = account.models.filter(model => !claimed.has(model.model) && !ordered.some(window => limitedBy(model, window)))
+    .map(model => modelRow(model, now, pace ? paceBinding(pace, model) : undefined));
   const providers = unique(account.models.map(model => model.provider).filter(value => value !== 'Unknown'));
   if (!providers.length) providers.push(...unique(own.map(source => source.provider).filter(value => value !== 'Unknown')));
   const sourceNames = unique([...ordered.map(window => window.source), ...own.map(source => source.source)].filter(value => value !== 'Unknown'));
@@ -162,15 +204,28 @@ export function accountView(account: QuotaAccount, sources: QuotaSource[], now: 
   const exhausted = latches.length > 0 || account.models.some(model => model.state === 'exhausted') || knownWindows.some(view => view.remaining! <= 0);
   const risky = knownWindows.some(view => view.tone === 'error' || view.tone === 'warn') || account.models.some(model => model.risk === 'high' || model.risk === 'medium');
   const anyKnown = knownWindows.length > 0 || account.models.some(model => model.state === 'known');
-  const badge: Badge = exhausted ? 'EXHAUSTED' : risky ? 'AT RISK' : anyKnown ? 'OK' : 'UNKNOWN';
+  // Pace ranks by producer state: the window that represents the account decides. A window the producer did not judge keeps
+  // the legacy reading, so an exhaustion it still shows is never hidden.
+  const focus = pace ? paceAccountFocus(pace, now) : null;
+  const unjudged = windows.filter(view => !view.judged);
+  const rank = focus ? unjudged.length && exhausted ? 0 : focus.rank : exhausted ? 0 : risky ? 1 : anyKnown ? 3 : 4;
+  const badge = rankBadge(rank, focus !== null);
   const warnings: AccountView['warnings'] = [];
-  for (const latch of latches) warnings.push({ text: `Latched: ${latch.window}${latch.models.length ? ` (${latch.models.join(', ')})` : ''} · ${latch.resetAt !== null && latch.resetAt > now ? `resets in ${span(latch.resetAt - now)}` : 'no reset clock'}`, tone: 'error' });
+  const judgedIds = new Set(windows.filter(view => view.judged).map(view => view.id));
+  for (const latch of latches) {
+    if (judgedIds.has(`${latch.pool}/${latch.source}/${latch.window}`)) continue;
+    warnings.push({ text: `Latched: ${latch.window}${latch.models.length ? ` (${latch.models.join(', ')})` : ''} · ${latch.resetAt !== null && latch.resetAt > now ? `resets in ${span(latch.resetAt - now)}` : 'no reset clock'}`, tone: 'error' });
+  }
   for (const source of own) if (source.issues.length || source.status === 'failed') warnings.push({ text: `Source ${source.source} ${source.status}${source.issues.length ? `: ${source.issues.join(', ')}` : ''}`, tone: 'error' });
-  for (const advice of unique(account.advice)) warnings.push({ text: advice, tone: 'warn' });
-  const constraining = [...knownWindows].sort((a, b) => SEVERITY[b.tone] - SEVERITY[a.tone] || a.remaining! - b.remaining! || (a.resetAt ?? Infinity) - (b.resetAt ?? Infinity))[0] ?? null;
+  // The producer's risk advice restates the legacy forecast; pace already says whether to burn or to conserve.
+  if (!focus) for (const advice of unique(account.advice)) warnings.push({ text: advice, tone: 'warn' });
+  const focusIndex = focus && pace ? ordered.findIndex(window => paceWindow(pace, window) === focus.window) : -1;
+  const constraining = focusIndex >= 0 ? windows[focusIndex]!
+    : [...knownWindows].sort((a, b) => SEVERITY[b.tone] - SEVERITY[a.tone] || a.remaining! - b.remaining! || (a.resetAt ?? Infinity) - (b.resetAt ?? Infinity))[0] ?? null;
   return {
     account: account.account, resets: quotaResetCredits(account.resetCredits), provider: providers.length ? providers.join(', ') : 'Unknown', sources: sourceNames, badge,
-    badgeTone: badge === 'OK' ? 'good' : badge === 'UNKNOWN' ? 'muted' : badge === 'AT RISK' ? 'warn' : 'error', updatedAt, stale, windows, orphans, warnings, constraining,
+    badgeTone: BADGE_TONE[badge], updatedAt, stale, windows, orphans, warnings, constraining,
+    rank, urgency: focus ? focus.urgency : 0, reserve: focus ? reserveLine(pace, windows.some(view => view.judged?.fresh)) : null, paced: focus !== null,
   };
 }
 
@@ -239,26 +294,30 @@ function accountRows(view: AccountView, width: number, now: number): Row[] {
   blank();
   tidy(leftRight(
     [{ text: accountTitle(view.account, view.provider.split(', ')), tone: 'accent', bold: true }, { text: `  ${accountTitle(view.account, view.provider.split(', ')) === view.account ? view.provider : view.account}`, tone: 'muted' }],
-    [{ text: updated, tone: view.stale ? 'error' : 'muted' }, { text: '  ', tone: 'text' }, { text: `[${view.badge}]`, tone: view.badgeTone, bold: true }], inner));
+    // Aged evidence is a neutral state under pace; only the legacy reading reports it as a fault.
+    [{ text: updated, tone: view.stale && !view.paced ? 'error' : 'muted' }, { text: '  ', tone: 'text' }, { text: `[${view.badge}]`, tone: view.badgeTone, bold: true }], inner));
   const { count, soonestExpiryMs } = view.resets;
   const expiry = soonestExpiryMs === null ? '' : soonestExpiryMs / 1000 <= now
     ? ' · expired' : ` · expires in ${span(soonestExpiryMs / 1000 - now)}`;
   card([{ text: `Resets: ${count ?? 'no data'}${expiry}`, tone: count ? 'text' : 'muted' }]);
+  if (view.reserve) card([{ text: '  ', tone: 'text' } as Span, view.reserve]);
   if (!view.windows.length && !view.orphans.length) { blank(); card([{ text: 'No windows reported.', tone: 'muted' }]); }
   for (const window of view.windows) {
     blank();
     tidy(leftRight(
       [{ text: window.title, tone: 'text', bold: true }, { text: '  ', tone: 'text' }, { text: window.leftText, tone: window.tone, bold: true }],
-      [{ text: window.resetText, tone: window.stale ? 'error' : 'muted' }], inner));
+      // A judged window names its state in text beside the colour; its reset clock is no longer painted as a fault.
+      [...(window.judged ? [{ text: `[${PACE_BADGE[window.judged.state]}]`, tone: BADGE_TONE[PACE_BADGE[window.judged.state]], bold: true }, { text: '  ', tone: 'text' as Tone }] : []),
+        { text: window.resetText, tone: window.stale && !window.judged ? 'error' : 'muted' }], inner));
     card(barSpans(barLayout(Math.min(MAX_BAR, inner), window.remaining, window.pace), window.tone));
     card(window.sub);
     if (window.models.length) for (const [index, line] of wrapCells(`models: ${window.models.join(', ')}`, inner, 2).entries()) card([{ text: index ? `        ${line}`.trimEnd() : line, tone: 'muted' }]);
-    for (const row of window.divergent) card([{ text: '  ↳ ', tone: 'muted' }, { text: row.model, tone: 'text' }, { text: `  ${row.text}`, tone: row.tone }]);
+    for (const row of window.divergent) card([{ text: '  ↳ ', tone: 'muted' }, { text: row.model, tone: 'text' }, { text: `  ${row.text}`, tone: row.tone }, ...(row.note ? [{ text: `  · ${row.note}`, tone: 'muted' as Tone }] : [])]);
   }
   if (view.orphans.length) {
     blank();
     card([{ text: 'No window reported for:', tone: 'muted' }]);
-    for (const row of view.orphans) card([{ text: '  ↳ ', tone: 'muted' }, { text: row.model, tone: 'text' }, { text: `  ${row.text}`, tone: row.tone }]);
+    for (const row of view.orphans) card([{ text: '  ↳ ', tone: 'muted' }, { text: row.model, tone: 'text' }, { text: `  ${row.text}`, tone: row.tone }, ...(row.note ? [{ text: `  · ${row.note}`, tone: 'muted' as Tone }] : [])]);
   }
   const shown = view.warnings.slice(0, 2), hidden = view.warnings.length - shown.length;
   if (view.warnings.length) blank();
@@ -280,11 +339,40 @@ export function unobservedLabel(entry: string): string {
   } catch { /* not JSON: show as reported */ }
   return entry;
 }
-/** Builds the Quota tab body (without technical details) for a terminal of `width` cells. */
-export function quotaRows(snapshot: QuotaSnapshot | null, now: number, width: number): Row[] {
+/** Rows of the quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
+ * and a badge only where its evidence has not expired. Scores are technical details and stay out of the primary view. */
+function orderRows(order: PaceOrderProviderView[] | undefined, width: number): Row[] {
+  if (!order?.length) return [];
+  const line = (spans: Span[]): Row => ({ spans: fitSpans(spans, width), card: false });
+  // Even pace and unknown need no badge: the text below already says nothing is asked of the account.
+  const badge = (state: PaceState): Span[] => [{ text: '  ', tone: 'text' }, { text: `[${PACE_BADGE[state]}]`, tone: BADGE_TONE[PACE_BADGE[state]], bold: true }];
+  const badged = (state: PaceState) => state !== 'steady' && state !== 'unknown';
+  const rows: Row[] = [line([{ text: 'Quota-only order', tone: 'text', bold: true }, { text: '   usable models first', tone: 'muted' }])];
+  order.forEach(({ provider, state, models }, index) => {
+    const usable = models.some(({ model }) => model.eligibility === 'eligible');
+    const head: Span[] = [{ text: ` ${index + 1}. `, tone: 'muted' }, { text: accountTitle(provider.provider, [provider.provider]), tone: 'text', bold: true }];
+    if (usable && badged(state)) head.push(...badge(state));
+    if (!usable) head.push({ text: '  all models excluded', tone: 'muted' });
+    rows.push(line(head));
+    for (const { model, state } of models) {
+      const excluded = exclusion(model);
+      const spans: Span[] = [{ text: '       ', tone: 'text' }, { text: model.model, tone: 'text' }];
+      if (model.eligibility === 'eligible' && badged(state)) spans.push(...badge(state));
+      if (excluded) spans.push({ text: `  ${excluded}`, tone: 'muted' });
+      rows.push(line(spans));
+    }
+  });
+  return [...rows, { spans: [], card: false }];
+}
+
+/** Builds the Quota tab body (without technical details) for a terminal of `width` cells. `pace` is the producer's
+ * pace view; it leads the page with the quota-only order and judges every window it knows. */
+export function quotaRows(snapshot: QuotaSnapshot | null, now: number, width: number, pace: QuotaPace | null | undefined = null): Row[] {
   const plain = (text: string, tone: Tone): Row => ({ spans: fitSpans([{ text, tone }], width), card: false });
-  if (!snapshot) return [plain('No Quota snapshot yet. Every value stays Unknown until the service answers.', 'muted')];
-  const rows: Row[] = [plain(`${BAR_FILLED} left   ${BAR_EMPTY} used   ${BAR_PACE} where an even burn would be now`, 'muted')];
+  const view = paceForView(pace, snapshot);
+  if (!snapshot) return [...orderRows(paceOrderView(view, now), width), plain('No Quota snapshot yet. Every value stays Unknown until the service answers.', 'muted')];
+  const rows: Row[] = orderRows(paceOrderView(view, now), width);
+  rows.push(plain(`${BAR_FILLED} left   ${BAR_EMPTY} used   ${BAR_PACE} where an even burn would be now`, 'muted'));
   if (snapshot.coverage.state !== 'complete' || snapshot.coverage.unobserved.length) {
     const missing = snapshot.coverage.unobserved.map(unobservedLabel);
     for (const line of wrapCells(`Coverage ${snapshot.coverage.state}${missing.length ? ` · not yet received: ${missing.join(', ')}` : ''}`, width, 2)) rows.push(plain(line, 'error'));
@@ -292,7 +380,7 @@ export function quotaRows(snapshot: QuotaSnapshot | null, now: number, width: nu
   if (!snapshot.accounts.length) { rows.push(plain('', 'muted'), plain('No accounts reported by Quota.', 'muted')); return rows; }
   for (const account of snapshot.accounts) {
     rows.push(plain('', 'muted'));
-    rows.push(...accountRows(accountView(account, snapshot.coverage.sources, now), width, now));
+    rows.push(...accountRows(accountView(account, snapshot.coverage.sources, now, paceAccount(view, account.account)), width, now));
   }
   rows.push(plain('', 'muted'), plain('Read-only observations. Unknown means no usable sample, never zero; re-read before any decision.', 'muted'));
   return rows;
@@ -300,13 +388,20 @@ export function quotaRows(snapshot: QuotaSnapshot | null, now: number, width: nu
 
 /** One Overview line: an account's most constraining window. */
 export interface OverviewRow { account: string; badge: Badge; badgeTone: Tone; bar: BarLayout; tone: Tone; text: string; window: string | null }
-/** Builds one Overview row per account. `barWidth` is the mini bar length in cells. */
-export function overviewRows(snapshot: QuotaSnapshot | null, now: number, barWidth: number): OverviewRow[] {
+/** Builds one Overview row per account; `barWidth` is the mini bar length in cells. With pace the most urgent account
+ * leads (exhausted, conserve, burn priority, even pace, unknown) and the producer's own order decides inside a rank. */
+export function overviewRows(snapshot: QuotaSnapshot | null, now: number, barWidth: number, pace: QuotaPace | null | undefined = null): OverviewRow[] {
   if (!snapshot) return [];
-  return snapshot.accounts.map(account => {
-    const view = accountView(account, snapshot.coverage.sources, now), window = view.constraining;
-    if (!window) return { account: accountTitle(view.account, view.provider.split(', ')), badge: view.badge, badgeTone: view.badgeTone, bar: barLayout(barWidth, null, null), tone: 'muted' as Tone, text: 'Unknown', window: null };
-    const reset = window.resetAt === null ? 'no reset clock' : window.resetAt <= now ? `reset passed ${span(now - window.resetAt)} ago` : `resets in ${span(window.resetAt - now)}`;
-    return { account: accountTitle(view.account, view.provider.split(', ')), badge: view.badge, badgeTone: view.badgeTone, bar: barLayout(barWidth, window.remaining, window.pace), tone: window.tone, text: `${window.leftText} · ${reset}`, window: window.title };
+  const view = paceForView(pace, snapshot);
+  const rows = snapshot.accounts.map((account): OverviewRow & { rank: number; urgency: number } => {
+    const state = accountView(account, snapshot.coverage.sources, now, paceAccount(view, account.account)), window = state.constraining;
+    const head = { account: accountTitle(state.account, state.provider.split(', ')), badge: state.badge, badgeTone: state.badgeTone, rank: state.rank, urgency: state.urgency };
+    if (!window) return { ...head, bar: barLayout(barWidth, null, null), tone: 'muted', text: 'Unknown', window: null };
+    const ahead = window.resetAt !== null && window.resetAt > now;
+    const reset = window.resetAt === null ? 'no reset clock' : ahead ? `resets in ${span(window.resetAt - now)}` : `reset passed ${span(now - window.resetAt)} ago`;
+    // Aged or missing evidence claims no balance and no countdown to a reset that passed; a reset still ahead stays a fact.
+    const text = window.judged?.state === 'unknown' ? `Unknown · pace unknown${ahead ? ` · ${reset}` : ''}` : `${window.leftText} · ${reset}`;
+    return { ...head, bar: barLayout(barWidth, window.remaining, window.pace), tone: window.tone, text, window: window.title };
   });
+  return (view ? rows.sort((a, b) => a.rank - b.rank || a.urgency - b.urgency) : rows).map(({ rank: _rank, urgency: _urgency, ...row }) => row);
 }

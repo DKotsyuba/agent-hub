@@ -16,6 +16,10 @@ export interface SharedReads extends ObservationClient {
   projectionFailure(envelope: ReadResponse): void;
 }
 
+/** Reads that only add to their page. A service without one answers incompatible by contract, which is an expected
+ * capability answer rather than a source failure, so that outcome is never reported as one. */
+export const ADDITIVE_READS: ReadonlySet<Resource> = new Set<Resource>(['quota.pace']);
+
 /** Shares only identical requests and holds source slots until child cleanup completes. */
 export function shareReads(native: ObservationClient): SharedReads {
   const projectionReports = new WeakMap<ReadResponse, () => void>();
@@ -58,7 +62,7 @@ export function shareReads(native: ObservationClient): SharedReads {
           if (!controller.signal.aborted) {
             if (envelope.outcome === 'ok' || envelope.outcome === 'partial') {
               projectionReports.set(envelope, () => report?.(resource, 'invalid_projection'));
-            } else report?.(resource, envelope);
+            } else if (envelope.outcome === 'invalid' || !ADDITIVE_READS.has(resource)) report?.(resource, envelope);
           }
           return envelope;
         })

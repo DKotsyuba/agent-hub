@@ -4,6 +4,20 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-03
+
+### Added
+
+- Quotas and Overview render Agent Quota's pace view (`pace_snapshot`, pace schema 1 and policy 1) beside the balance snapshot, in the web UI and the terminal. Each window carries its producer state as a badge with text, so the colour is never the only signal: `Burn first` («Дожечь», spending priority), `Even pace` («Ровно»), `Conserve` («Беречь»), `Exhausted` («Исчерпано») and `No data` («Нет данных»). The line under the bar says why: the percentage points above or below an even burn, what expires unused at the reset («сгорит при сбросе: ~N %»), a run-out before the reset, or the age of unknown evidence with its reset countdown. The independent owner reserve is stated per account («Запас владельца …»: the headroom held today, or the shortfall that blocks new starts), and the quota-only order (usable models first, every exclusion named) leads the Quotas section. Technical details keep the scores and validity. An older Agent Quota without the pace view keeps today's balance forecast; the terminal then notes that the pace view was not provided.
+
+### Changed
+
+- A limit that would expire unused at its reset is a spending priority in a distinct priority colour (`--priority`), with the percent, reset countdown, pace marker and forecast. Amber and red stay reserved for a genuine run-out, exhaustion and a blocked or unverified owner reserve; unknown and expired evidence stays neutral with its age, and never shows as a fault. A badge of the quota-only order holds only while the validity published for it lies ahead.
+
+### Fixed
+
+- With the pace view, the Claude weekly limit at 13% with about nine hours to its reset no longer shows the amber "Medium risk" badge («Средний») and "8 % in reserve": it is a `Burn first` priority with what expires at the reset.
+
 ## [0.3.26] - 2026-12-03
 
 ### Added
@@ -298,6 +312,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.27]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.27
 [0.3.26]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.26
 [0.3.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.25
 [0.3.24]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.24
