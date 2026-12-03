@@ -303,3 +303,38 @@ export function SystemMonitor() {
     </>}
   </div>;
 }
+
+/** Overview widget: the System tab's host totals with live sparklines, linking to the full monitor.
+ * It reads one row only, so the poll stays cheap while the Overview is visible. */
+export function SystemOverviewWidget() {
+  const { label } = useWebText();
+  const { visible, refresh } = useContext(LiveContext);
+  const [data, setData] = useState<SystemSnapshot | null>(null);
+  const [history, setHistory] = useState<SystemPoint[]>([]);
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let delay = SYSTEM_POLL_MS;
+    /** Reads once, keeps the last good totals on failure and backs off. */
+    const tick = async () => {
+      try {
+        const value = await client.get('system', { query: { sort: 'cpu', dir: 'desc', filter: 'all', limit: 1 }, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const next = value.data;
+        if (next) { setData(next); setHistory(old => appendPoint(old, next)); }
+        delay = SYSTEM_POLL_MS;
+      } catch {
+        if (controller.signal.aborted) return;
+        delay = Math.min(delay * 2, 30_000);
+      }
+      timer = window.setTimeout(tick, delay);
+    };
+    void tick();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [visible, refresh]);
+  if (!data) return null;
+  return <Panel title={label('System overview')} className="system-panel" extra={<Link className="web-link" href="/system">{label('System monitor')}</Link>}>
+    <div className="web-panel-body"><SystemTotals data={data} history={history} /></div>
+  </Panel>;
+}
