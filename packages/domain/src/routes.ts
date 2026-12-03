@@ -6,6 +6,7 @@ import { bridgeIncident, heldMessages, overview, quota, worktreeDetail, worktree
 import { POOL_SECTIONS, poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from './pools.ts';
 import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionHistory, sessionResult } from './sessions.ts';
 import { processBoundary, processId, processSourceId, sessionProcesses, sessionProcessOutput } from './processes.ts';
+import { SYSTEM_LIMITS, systemDirection, systemFilter, systemSnapshot, systemSort } from './system.ts';
 import { type Decoded, array, invalid, nullable, object, oneOf, text } from './schema.ts';
 
 /** Process readiness and fixture/live mode are independent of source availability. */
@@ -23,7 +24,7 @@ export const API_ROUTES = {
   pools: '/pools', pool: '/pools/:id', poolSection: '/pools/:id/sections/:section',
   poolHistory: '/pools/:id/history', poolContent: '/pools/:id/content/:field',
   poolRecord: '/pools/:id/records/:record', modelSpeed: '/model-speed', modelSpeedSeries: '/model-speed/series',
-  quota: '/quota', worktrees: '/worktrees',
+  quota: '/quota', system: '/system', worktrees: '/worktrees',
   worktree: '/worktrees/:id', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
 } as const;
 
@@ -38,7 +39,7 @@ export const API_RESPONSES = {
   pools: pagedResponse(pools), pool: response(poolDetail), poolSection: pagedResponse(poolSection),
   poolHistory: pagedResponse(poolHistory), poolContent: pagedResponse(poolContent), poolRecord: pagedResponse(poolRecord),
   modelSpeed: response(nullable(modelStats)), modelSpeedSeries: response(nullable(modelSeries)),
-  quota: response(quota), worktrees: pagedResponse(worktrees), worktree: response(worktreeDetail),
+  quota: response(quota), system: response(nullable(systemSnapshot)), worktrees: pagedResponse(worktrees), worktree: response(worktreeDetail),
   incidents: pagedResponse(object({ items: array(bridgeIncident) })), held: response(heldMessages),
 } as const;
 
@@ -168,6 +169,14 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
       return done(route, { model, window, bucket });
     }
     case 'quota': return done(route, {});
+    case 'system': {
+      const limit = get('limit', integer) ?? SYSTEM_LIMITS.default;
+      if (limit === 0) invalid('limit', 'positive row count');
+      return done(route, {
+        sort: get('sort', systemSort) ?? 'cpu', dir: get('dir', systemDirection) ?? 'desc',
+        filter: get('filter', systemFilter) ?? 'all', q: get('q', search) ?? '', limit: Math.min(limit, SYSTEM_LIMITS.max),
+      });
+    }
     case 'worktrees': return done(route, { project: project(), ...pagination(PAGE_LIMITS.worktrees) });
     case 'worktree': return done(route, { id: id() });
     case 'incidents': return done(route, {

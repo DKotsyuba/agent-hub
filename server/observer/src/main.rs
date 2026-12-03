@@ -30,6 +30,7 @@ mod quota;
 mod run;
 #[cfg(unix)]
 mod run_processes;
+mod system;
 
 use config::Connections;
 use contract::{FRAME_LIMIT, READ_TIMEOUT, ReadError, ReadRequest, ReadResponse, Resource};
@@ -200,6 +201,7 @@ async fn observe(
             | Resource::WorktreeIdentity
             | Resource::WorktreeList
             | Resource::WorktreeInspect
+            | Resource::SystemProcesses
     ) {
         return Err(ReadError::invalid("resource_denied"));
     }
@@ -210,6 +212,10 @@ async fn observe(
     worktree_params(request)?;
     if *cancel.borrow() {
         return Err(ReadError::unavailable("cancelled"));
+    }
+    // The host sample needs no source configuration; a broken config must not hide it.
+    if request.resource == Resource::SystemProcesses {
+        return system::read(&request.params, cancel).await;
     }
     let app_config = app_config_dir()?;
     let config = tokio::select! {

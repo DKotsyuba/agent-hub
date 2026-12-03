@@ -16,9 +16,10 @@ export interface SharedReads extends ObservationClient {
   projectionFailure(envelope: ReadResponse): void;
 }
 
-/** Reads that only add to their page. A service without one answers incompatible by contract, which is an expected
- * capability answer rather than a source failure, so that outcome is never reported as one. */
-export const ADDITIVE_READS: ReadonlySet<Resource> = new Set<Resource>(['quota.pace']);
+/** Reads that only add to their page, or that exist only on some platforms (the System sample is Linux-only). A
+ * service or host without one answers incompatible by contract, which is an expected capability answer rather than a
+ * source failure, so that outcome is never reported as one. */
+export const ADDITIVE_READS: ReadonlySet<Resource> = new Set<Resource>(['quota.pace', 'system.processes']);
 
 /** Shares only identical requests and holds source slots until child cleanup completes. */
 export function shareReads(native: ObservationClient): SharedReads {

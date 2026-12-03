@@ -7,6 +7,7 @@ import processFixtures from './run-processes-v1.json' with { type: 'json' };
 import metadata from '../../../package.json' with { type: 'json' };
 import { type FixtureCatalog, type FixtureScenario, loadCatalog } from './catalog.ts';
 import { fixtureModelSpeed } from './model-speed.ts';
+import { fixtureSystem } from './system.ts';
 import { fixtureCursor } from './paging.ts';
 import { FixtureError, errorResponse } from './response.ts';
 export { SCENARIOS, type FixtureScenario } from './catalog.ts';
@@ -120,6 +121,7 @@ function handleFixture(catalog: FixtureCatalog, scenario: FixtureScenario, query
   if (route === 'modelSpeed' || route === 'modelSpeedSeries') {
     return Response.json(API_RESPONSES[route](fixtureModelSpeed(query, scenario, catalog.clockMs)), { headers });
   }
+  if (route === 'system') return Response.json(API_RESPONSES.system(fixtureSystem(query, scenario, catalog.clockMs)), { headers });
 
   const source = route === 'overview' ? null : ROUTE_SOURCE[route];
   const observed = source ? catalog.observations[source] : null;

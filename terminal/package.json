@@ -1,6 +1,6 @@
 {
   "name": "agent-hub-terminal",
-  "version": "0.3.33",
+  "version": "0.3.35",
   "private": true,
   "type": "module",
   "engines": {
