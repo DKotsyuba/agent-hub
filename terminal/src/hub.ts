@@ -1042,7 +1042,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       catch { poolStatus.value = null; poolStatus.good = null; poolStatus.response = failure(resource, 'status_identity') as ReadResponse; }
     } else if (!target.proof && envelope.error?.code === 'run_method_unavailable') {
       poolStatus.value = null; poolStatus.good = null; poolStatusRetryAt = Date.now() + 30000;
-    } else if (envelope.outcome === 'invalid' || envelope.outcome === 'incompatible' || envelope.error?.code === 'run_source_error') {
+    } else if (envelope.outcome === 'invalid' || envelope.outcome === 'incompatible' || (envelope.error?.code === 'run_source_error' || envelope.error?.code === 'run_store_identity_mismatch' || envelope.error?.code === 'run_execution_changed')) {
       poolStatus.value = null; poolStatus.good = null;
     }
     poolStatus.busy = false; render();
@@ -1119,7 +1119,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     relatedAgent.response = envelope;
     if (usable(envelope) && observed.value) { relatedAgent.value = observed.value; relatedAgent.good = envelope; }
     else if (usable(envelope)) { relatedAgent.value = null; relatedAgent.good = null; relatedAgent.response = failure('run.agents', 'bound_agent_missing') as ReadResponse; }
-    else if (envelope.outcome === 'invalid' || envelope.outcome === 'incompatible' || envelope.error?.code === 'run_source_error') { relatedAgent.value = null; relatedAgent.good = null; }
+    else if (envelope.outcome === 'invalid' || envelope.outcome === 'incompatible' || (envelope.error?.code === 'run_source_error' || envelope.error?.code === 'run_store_identity_mismatch' || envelope.error?.code === 'run_execution_changed')) { relatedAgent.value = null; relatedAgent.good = null; }
     if (directStatus === false) relatedNextScan = Date.now() + 30000;
     relatedAgent.busy = false;
     if (previousKey && (!selectedAgent() || executionKey(selectedAgent()!) !== previousKey)) {
