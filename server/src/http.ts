@@ -15,6 +15,7 @@ import { ReadContext } from './projection.ts';
 import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProcesses, sessionProcessOutput, sessionResult, sessions } from './run.ts';
 import { shareReads } from './reads.ts';
 import { readModelSpeed } from './model-speed.ts';
+import { readTasks } from './tasks.ts';
 import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
@@ -24,7 +25,7 @@ const FINITE_LIMIT = 24;
 const RESPONSE_LIMIT = 4 * 1024 * 1024;
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
-const SPA = new RegExp('^/(?:|incidents|quota|model-speed|system|worktrees(?:/' + ID + ')?'
+const SPA = new RegExp('^/(?:|incidents|quota|model-speed|tasks|system|worktrees(?:/' + ID + ')?'
   + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
@@ -232,6 +233,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         case 'poolRecord': result = await poolRecord(ctx, query, position); break;
         case 'modelSpeed':
         case 'modelSpeedSeries': result = await readModelSpeed(query, ctx.signal, options.statsSocket); break;
+      case 'tasks': result = await readTasks(query, ctx.signal, options.statsSocket); break;
         case 'quota': result = await quota(ctx); break;
         case 'system': result = await system(ctx, query, systemState); break;
         case 'worktrees': result = await worktrees(ctx, query, position, worktreeCache); break;

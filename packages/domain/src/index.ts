@@ -1,5 +1,6 @@
 /** Public API v1 DTOs and decoders. */
 export * from './model-speed.ts';
+export * from './tasks.ts';
 export * from './common.ts';
 export * from './events.ts';
 export * from './observations.ts';

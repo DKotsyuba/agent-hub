@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.38] - 2026-12-03
+
+### Added
+
+- «Tasks» tab (`/tasks`) with task-level model statistics from the Agent Stats `task_stats` operation: tasks count, success rate, wall, model and tool time percentiles, output and reasoning tokens, cost per task, quota estimates per reset window, outcome breakdown and work-quality medians over 7 or 30 days, grouped by model, model + tier, model + effort or provider + model. The tab reports «not served yet» while Agent Stats answers `unsupported_method`.
+
 ## [0.3.37] - 2026-12-03
 
 ### Added
@@ -388,6 +394,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.38]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.38
 [0.3.37]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.37
 [0.3.36]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.36
 [0.3.35]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.35

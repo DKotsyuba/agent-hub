@@ -9,7 +9,7 @@ type Query = Extract<NonNullable<ApiRequest>, { route: 'modelSpeed' | 'modelSpee
 const REPLY_LIMIT = 1024 * 1024;
 
 /** Exchanges one bounded UTF-8 JSON line and closes on response, timeout or cancellation. */
-function exchange(path: string, request: object, signal: AbortSignal): Promise<unknown> {
+export function exchange(path: string, request: object, signal: AbortSignal): Promise<unknown> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const socket = createConnection({ path });
