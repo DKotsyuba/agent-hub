@@ -193,7 +193,9 @@ export function paceHeldBy(account: PaceAccount | undefined, window: PaceWindow,
     if (!binding.governingWindows.some(ref => sameWindow(ref, window))) continue;
     if (!sameWindow(binding.suppressedBurnWindow, window) || sameWindow(binding.bindingWindow, window)
         || binding.validUntil === null || binding.validUntil <= now) return null;
-    holder ??= binding.bindingWindow;
+    // Name the shared window when one holds the burn; a model-scoped holder only when no shared one does.
+    const candidate = binding.bindingWindow;
+    if (!holder || (holder.lane.startsWith('model:') && candidate && !candidate.lane.startsWith('model:'))) holder = candidate;
   }
   return holder;
 }
