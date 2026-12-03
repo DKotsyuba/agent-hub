@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useViewportInsets } from './viewport';
-import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, GitBranch, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check, ListChecks } from 'lucide-react';
+import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, GitBranch, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
 import { version as webVersion } from '../../package.json';
 import type { Topic } from '@agent-hub/domain';
 import { Button } from '../components/ui/button';
@@ -17,8 +17,8 @@ import { InventoryList, inventoryHref } from './lists';
 import type { Inventory } from './lists';
 import { Expand, href, Link, Navigation, relativeTime, useWebText } from './ui';
 import { useAppUpdate } from './pwa';
-import { ModelSpeed } from './model-speed';
-import { Tasks } from './tasks';
+import { Statistics } from './statistics';
+import { STATISTICS_PATH, statisticsHref, statisticsRoute, statisticsTitle, type StatisticsTab } from './stats-route';
 import { SystemMonitor } from './system';
 import { HeldAlert, HeldContext } from './held';
 import { heldState } from '../../packages/view-model/src/index';
@@ -28,19 +28,21 @@ const navigation = [
   ['overview', '/', 'Overview', LayoutDashboard], ['sessions', '/sessions', 'Sessions', Bot],
   ['pools', '/pools', 'Pools', Layers3], ['quota', '/quota', 'Quota', Gauge],
   ['worktrees', '/worktrees', 'Worktree', GitBranch],
-  ['model-speed', '/model-speed', 'Model speed', ChartNoAxesCombined],
+  ['stats', STATISTICS_PATH, 'Statistics', ChartNoAxesCombined],
   ['system', '/system', 'System monitor', Cpu],
-  ['tasks', '/tasks', 'Tasks', ListChecks],
 ] as const;
 
 /** URL is the sole source of screen, selection, tab and filter identity. */
 function locationView() {
   const [, base, selected, suffix] = location.pathname.split('/');
-  const kind: typeof navigation[number][0] | 'incidents' = navigation.find(item => item[0] === base)?.[0] ?? (base === 'incidents' ? 'incidents' : 'overview');
+  const stats = statisticsRoute(base, selected);
+  const kind: typeof navigation[number][0] | 'incidents' = stats ? 'stats' : navigation.find(item => item[0] === base)?.[0] ?? (base === 'incidents' ? 'incidents' : 'overview');
   const inventory = kind === 'sessions' || kind === 'pools' || kind === 'worktrees' ? kind : null;
   const id = inventory && selected && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(selected) ? selected : null;
   const options = kind === 'sessions' ? ['history', 'result', 'details', 'processes'] : ['discussion', 'members', 'details', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries', 'record'];
-  return { kind, inventory, id, tab: options.includes(suffix) ? suffix : options[0], query: new URLSearchParams(location.search) };
+  return { kind, inventory, id, tab: options.includes(suffix) ? suffix : options[0], query: new URLSearchParams(location.search),
+    /** Statistics tab of the current address and the address it must show instead (bare, unknown or former page). */
+    stats: stats && { tab: stats.tab, redirect: stats.redirect ? stats.redirect + location.search : null } };
 }
 
 /** Per-entry scroll and focus snapshot, written only at route boundaries. */
@@ -86,7 +88,7 @@ function CopyId({ id }: { id: string }) {
 
 /** Picks only the inventory and visible detail topics, plus its metadata dependencies. */
 function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | null, tab: string): Topic[] {
-  if (kind === 'model-speed' || kind === 'tasks' || kind === 'system') return [];
+  if (kind === 'stats' || kind === 'system') return [];
   if (!id) return [kind];
   if (kind === 'sessions') return [kind, `session:${id}:detail`,
     ...(tab !== 'result' ? [`session:${id}:initial-task` as Topic] : []),
@@ -122,6 +124,7 @@ export default function App() {
   const appUpdate = useAppUpdate();
   const route = locationView();
   const { id, kind, query, tab, inventory } = route;
+  const statsTab = route.stats?.tab ?? null;
   const immersive = !!id && (kind === 'sessions' || kind === 'pools');
   const showHistory = immersive && (tab === 'history' || tab === 'discussion');
   const live = useLive(topicsFor(kind, id, tab), interval);
@@ -140,7 +143,7 @@ export default function App() {
     if (health.value) setServerRelease(health.value.release);
   }, [health.value]);
   const updateAvailable = appUpdate.waiting || (!!serverRelease && serverRelease !== webVersion);
-  const transport = kind === 'model-speed' || kind === 'tasks' || kind === 'system'
+  const transport = kind === 'stats' || kind === 'system'
     ? (health.error ? 'disconnected' : health.value ? 'connected' : 'connecting') : live.connection;
   const unreachable = health.error === 'network_unavailable' && transport !== 'connected';
   const connection = unreachable ? 'Server unreachable' : transport;
@@ -175,6 +178,11 @@ export default function App() {
     fallbackFocus.current = focus;
     setAddress(target);
   }
+
+  /** Bare `/stats`, an unknown tab and the former pages take the address of their tab, keeping filters. */
+  useEffect(() => {
+    if (route.stats?.redirect) go(route.stats.redirect, true, false);
+  }, [address, route.stats?.redirect]);
 
   /** Returns through the actual origin entry or through the standalone parent URL. */
   function back() {
@@ -295,7 +303,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', key);
   }, [address, inventory, settings]);
 
-  const title = kind === 'incidents' ? 'Bridge incidents' : navigation.find(item => item[0] === kind)![2];
+  const title = kind === 'stats' ? statisticsTitle(statsTab) : kind === 'incidents' ? 'Bridge incidents' : navigation.find(item => item[0] === kind)![2];
   const fallbackTitle = label(kind === 'sessions' ? 'Session detail' : kind === 'pools' ? 'Pool detail' : 'Worktree detail');
   const backLink = (id || kind === 'incidents') && <Link href={parent} data-focus-key="back" className="web-back web-link" onClick={event => {
     if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) { event.preventDefault(); back(); }
@@ -416,7 +424,7 @@ export default function App() {
             filter={<div className="web-overview-period"><Expand title={label('Period filter') + (query.has('from') || query.has('to') ? ' · ' + label('Filtered') : '')}>
               <Period query={query} update={update} />
             </Expand></div>} /> : kind === 'incidents'
-            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'model-speed' ? <ModelSpeed /> : kind === 'tasks' ? <Tasks /> : kind === 'system' ? <SystemMonitor /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
+            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}
         </div>
         {!immersive && <footer className="web-footer">

@@ -26,16 +26,35 @@ test('renders task groups in count order with every column, estimates and the ou
   const row = (model: string) => html.indexOf('<strong>' + model + '</strong>');
   assert.ok(row('glm-5.4') < row('claude-sonnet-5-5') && row('claude-sonnet-5-5') < row('gpt-6.2-sol'));
   assert.ok(row('gpt-6.2-sol') < row('claude-haiku-5-5') && row('claude-haiku-5-5') < row('claude-opus-5'));
-  for (const text of ['6:50', '25:20', 'P10–P90 · 2:03–16:24', 'цена есть у 39 из 41', 'цена есть у 0 из 14', 'оценка · погрешность неизвестна',
-    'Оценка 0,69', 'оценено 21 из 33', 'Неявный успех 7', 'Принято сразу 12', 'Принято после доработки 2', 'Без оценки 5', 'оценено 0 из 0']) {
-    assert.ok(html.includes(text), text);
+  /** One cell as a reader sees it: tags dropped, SVG icons dropped. */
+  const text = html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, '¦').replace(/¦+/g, '¦');
+  for (const expected of ['6 мин 50 с', '25 мин 20 с', 'Полное время¦6 мин 50 с¦2 мин 3 с – 16 мин 24 с', 'цена есть у 39 из 41', 'цена есть у 0 из 14',
+    '0,69', 'оценено 21 из 33', 'оценено 0 из 0', 'Задач¦41¦35¦4¦1¦1']) {
+    assert.ok(text.includes(expected), expected);
   }
-  for (const pattern of [/87,5\s*%/, /≈ 1,2\s*%/, /оценка · погрешность ~31\s*%/, /оценка · погрешность ~22\s*% · верхняя граница/, /0,31\s*\$/, /1,84\s*\$/,
-    /в том числе размышления 12\s000/, /7 дн · с [^·]+ · перцентили точные/]) assert.match(html, pattern, String(pattern));
-  assert.ok(html.includes('data-column="wall_s" class="tasks-cell tasks-key-number"><span class="tasks-mobile-label" aria-hidden="true">Полное время</span>'));
-  assert.ok(html.includes('>Итог</span><strong>—</strong><small>оценено 0 из 9'));
+  /** The percent sign follows a locale space. */
+  assert.match(text, /Доля успешных¦87,5\s%/);
+  assert.match(text, /Выход \+ размышления, ток\.¦50\sтыс\.¦размышл\. 12\sтыс\./);
+  for (const pattern of [/87,5\s*%/, /≈ 1,2\s*%/, /погрешность ~31\s*%/, /погрешность ~22\s*% · верхняя граница/, /0,31\s*\$/, /1,84\s*\$/,
+    /7 дн · с [^·]+ · перцентили точные/, /title="успешно 35 · сбой 4 · отменено 1 · потеряно 1"/]) assert.match(html, pattern, String(pattern));
+  /** Desktop: the header names each column once; a cell carries no caption a reader can see, and no range prefix in every row. */
+  assert.equal(html.match(/data-column="wall_s"/g)?.length, fixtureTaskGroups('model').length + 1);
+  assert.equal((html.match(/<th [^>]*data-column="wall_s"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, />P10–P90</);
+  assert.ok(html.includes('data-column="wall_s" class="tasks-cell tasks-num" data-primary="true"><span class="tasks-mobile-label" aria-hidden="true">Полное время</span><strong'));
+  assert.ok(html.includes('>Итог</span><span class="tasks-track" aria-hidden="true"><span style="width:69%"></span></span><strong title="Оценка">0,69</strong>'));
 });
 
+test('folds columns without a sample into one note and keeps the phone card to its key numbers', () => {
+  const html = render(<TaskTable data={taskStats({ window: '7d', group_by: 'model', groups: [] })} />);
+  assert.ok(html.includes('<p class="tasks-notes">Стоимость появится после задания цен · Оценок пока нет</p>'));
+  assert.doesNotMatch(html, /data-column="(cost_usd|mean_score|quota:[^"]+)"/);
+  assert.equal((html.match(/data-primary="true"/g) ?? []).length, 0);
+  const full = render(<TaskTable data={taskStats({ window: '7d', group_by: 'model', groups: fixtureTaskGroups('model') })} />);
+  assert.doesNotMatch(full, /tasks-notes/);
+  assert.equal(full.match(/class="tasks-cell tasks-num" data-primary="true"/g)?.length, fixtureTaskGroups('model').length * 4);
+  assert.equal(full.match(/aria-expanded="false" aria-controls="tasks-more-\d+"/g)?.length, fixtureTaskGroups('model').length);
+});
 test('names the added grouping dimension and the log-bucket percentile method', () => {
   const html = render(<TaskTable data={taskStats({ window: '30d', group_by: 'model+tier', percentile_method: 'log_buckets_1pct',
     window_start_unix_ns: '1760000000000000000', groups: fixtureTaskGroups('model+tier', true) })} />);
