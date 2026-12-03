@@ -236,7 +236,7 @@ test('the quota-only order leads with usable models and names every exclusion', 
   // The producer's scores are technical details: a row names its rank, state and exclusions only.
   // The state badge sits in one fixed column per provider row; model lines carry no badges.
   const states = (page: string) => [...page.matchAll(/web-quota-order-state">([\s\S]*?)<\/span><\/li>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ''));
-  assert.deepEqual(states(html), ['Дожечь· окно 7 дн.', 'Дожечь· окно 7 дн.', '', 'Беречь· месячное окно']);
+  assert.deepEqual(states(html), ['Дожечьокно 7 дн.', 'Дожечьокно 7 дн.', '', 'Беречьмесячное окно']);
   assert.deepEqual(states(aged), ['', '', '', '']);
 });
 
@@ -253,10 +253,10 @@ test('provider badges identify a five-hour or model-scoped binding in both local
   const order = paceOrderView(view, view.evaluatedAt);
   const ru = render(<QuotaOrder order={order} />);
   const en = render(<QuotaOrder order={order} />, 'en');
-  assert.match(ru, /Дожечь<.*?· окно 5 ч</);
-  assert.match(ru, /Дожечь<.*?· Fable · окно 7 дн\.</);
-  assert.match(en, /Burn first<.*?· five-hour window</);
-  assert.match(en, /Burn first<.*?· Fable · weekly window</);
+  assert.match(ru, /Дожечь<.*?>окно 5 ч</);
+  assert.match(ru, /Дожечь<.*?>Fable · окно 7 дн\.</);
+  assert.match(en, /Burn first<.*?>five-hour window</);
+  assert.match(en, /Burn first<.*?>Fable · weekly window</);
 });
 
 test('burn per minute preserves its localized hundredth threshold and shows zero exactly', () => {

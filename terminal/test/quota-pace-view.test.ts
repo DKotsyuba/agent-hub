@@ -315,6 +315,7 @@ test('exclusions and reserve lines name their case in words', () => {
   assert.equal(exclusion({ eligibility: 'blocked', reason: 'owner_reserve_unverified', paceState: 'unknown' }), 'excluded: owner reserve unverified');
   assert.equal(exclusion({ eligibility: 'blocked', reason: 'exhaustion_latched', paceState: 'exhausted' }), 'excluded: exhausted');
   assert.equal(exclusion({ eligibility: 'blocked', reason: 'owner_priority', paceState: 'steady' }), 'excluded');
+  assert.equal(exclusion({ eligibility: 'blocked', reason: 'owner_excluded', paceState: 'burn' }), 'excluded by owner');
   assert.equal(reserveLine(undefined, true), null);
   assert.equal(reserveLine(account('acct-glm'), true), null, 'no reserve is published');
   assert.equal(paceReserveView(account('acct-claude'))!.status, 'clear');

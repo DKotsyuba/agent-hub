@@ -12,7 +12,8 @@ import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, quotaAccountTitle, quotaAdviceKind, worktreeMeasurements, sessionTitle } from './model';
 import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
-import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName, QuotaOrder } from './pace';
+import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
+import { QuotaPriorityOrder } from './priority';
 import { CoverageLine, EmptyRows, Expand, Facts, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, SourceEvidence, Sources, StatusBadge, Text, useEvidence, useWebText } from './ui';
 
 /** URL period bounds are shared with the Bridge and failed execution drill-downs. */
@@ -465,7 +466,7 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
         {label('Last collection')} · {collected == null ? label('Unknown') : relativeTime(collected * 1000, now, tag)}
         {snapshot?.coverage.state === 'partial' && <StatusBadge state="partial" />}
       </p>}
-      {pace ? pace.order.length > 0 && <QuotaOrder order={paceOrderView(pace, now / 1000)} />
+      {pace ? pace.order.length > 0 && <QuotaPriorityOrder order={paceOrderView(pace, now / 1000)} now={now / 1000} />
         : snapshot && <p className="web-muted web-quota-legacy">{label('Pace legacy')}</p>}
       {hasPace && <p className="web-muted web-quota-legend">{label('Pace marker legend')}</p>}
       {snapshot ? <>

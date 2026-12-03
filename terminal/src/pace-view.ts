@@ -67,7 +67,7 @@ export function reserveLine(account: PaceAccount | null | undefined, fresh: bool
 export function exclusion(model: { eligibility: string; reason: string; paceState: string }): string | undefined {
   if (model.eligibility === 'unverified') return 'fallback: pace unverified';
   if (model.eligibility !== 'blocked') return undefined;
-  return model.reason === 'owner_reserve' ? 'excluded: owner reserve'
+  return model.reason === 'owner_excluded' ? 'excluded by owner' : model.reason === 'owner_reserve' ? 'excluded: owner reserve'
     : model.reason === 'owner_reserve_unverified' ? 'excluded: owner reserve unverified'
     : model.paceState === 'exhausted' ? 'excluded: exhausted' : 'excluded';
 }

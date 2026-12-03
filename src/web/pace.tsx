@@ -2,6 +2,7 @@
  * The producer owns every state, threshold and score; this module only names and colours what it decided. */
 import { accountTitle, windowSeconds, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
   type PaceWindowView, type Tone } from '../../packages/view-model/src/index';
+import type { ReactNode } from 'react';
 import { Panel } from '../components/hub-primitives';
 import { modelTitle } from './model';
 import { StatusBadge, useWebText } from './ui';
@@ -101,7 +102,7 @@ export function PaceReserveLine({ reserve, fresh }: { reserve: PaceReserveView; 
 export function paceExclusion(model: { eligibility: string; reason: string; paceState: string }, label: (key: string) => string) {
   if (model.eligibility === 'unverified') return label('Fallback unverified');
   if (model.eligibility !== 'blocked') return undefined;
-  return label(model.reason === 'owner_reserve' ? 'Excluded owner reserve'
+  return label(model.reason === 'owner_excluded' ? 'Excluded by owner' : model.reason === 'owner_reserve' ? 'Excluded owner reserve'
     : model.reason === 'owner_reserve_unverified' ? 'Excluded owner reserve unverified'
     : model.paceState === 'exhausted' ? 'Excluded exhausted' : 'Excluded');
 }
@@ -118,30 +119,38 @@ function modelGroups(models: PaceOrderModelView[]) {
   return groups;
 }
 
+/** Optional per-provider additions to an order row: a chip next to the name, an action after it and content below the models. */
+export interface QuotaOrderRow { chip?: ReactNode; action?: ReactNode; below?: ReactNode }
+
 /** The quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
- * and a badge with its binding window while the evidence holds. Scores are technical details and stay out of the primary view. */
-export function QuotaOrder({ order }: { order: PaceOrderProviderView[] }) {
+ * and a badge with its binding window while the evidence holds. Scores are technical details and stay out of the primary view.
+ * `row` adds the owner priority chip and editor; the badge column keeps its fixed place. */
+export function QuotaOrder({ order, row, notice, footer }: {
+  order: PaceOrderProviderView[]; row?: (provider: string) => QuotaOrderRow; notice?: ReactNode; footer?: ReactNode;
+}) {
   const { label } = useWebText();
   const badged = (state: PaceState) => state !== 'steady' && state !== 'unknown';
   return <Panel title={label('Quota order')}>
-    <div className="web-panel-body"><ol className="web-quota-order">{order.map(({ provider, state, models, bindingWindow }, index) => {
+    <div className="web-panel-body">{notice}<ol className="web-quota-order">{order.map(({ provider, state, models, bindingWindow }, index) => {
       const usable = models.some(({ model }) => model.eligibility === 'eligible');
       const window = bindingWindow && quotaWindowName(bindingWindow,
         key => label(key).toLocaleLowerCase(), false);
+      const extra = row?.(provider.provider);
       return <li key={provider.provider} data-usable={usable || undefined}>
         <span className="web-quota-order-rank" aria-hidden="true">{index + 1}</span>
         <div>
           <div className="web-quota-order-head"><strong>{label(accountTitle(provider.provider, [provider.provider]))}</strong>
-            {!usable && <span className="web-quota-order-excluded">{label('Provider unavailable')}</span>}</div>
+            {extra?.chip}{!usable && <span className="web-quota-order-excluded">{label('Provider unavailable')}</span>}{extra?.action}</div>
           <ul className="web-quota-order-models">{modelGroups(models).map(group => {
             const excluded = paceExclusion(group.model, label);
             return <li key={group.key}>{group.models.map(modelTitle).join(' · ')}
               {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
           })}</ul>
+          {extra?.below}
         </div>
         <span className="web-quota-order-state">{usable && badged(state) && <><PaceBadge state={state} />
           {window && <span className="web-quota-order-window">{label('Pace order window').replace('{window}', () => window)}</span>}</>}</span>
       </li>;
-    })}</ol></div>
+    })}</ol>{footer}</div>
   </Panel>;
 }

@@ -2,4 +2,6 @@
 export { createHubClient, HubHttpError } from '../../packages/client/src/index';
 export { awaitRedeem, createRedeemClient, redeemOutcome } from '../../packages/client/src/redeem';
 export type { RedeemOutcome, RedeemRecord } from '../../packages/client/src/redeem';
+export { createPriorityClient } from '../../packages/client/src/priority';
+export type { PriorityAuditEntry, PriorityList, PriorityRule, PriorityWrite, PriorityWriteResult } from '../../packages/client/src/priority';
 export type { ReadOptions } from '../../packages/client/src/index';
