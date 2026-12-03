@@ -478,8 +478,12 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
       {hasPace && <p className="web-muted web-quota-legend">{label('Pace marker legend')}</p>}
       {snapshot ? <>
         <EmptyRows count={snapshot.accounts.length} observations={observations.filter(item => item.resource !== 'quota.status')} />
-        <div className="web-cards web-quota">{snapshot.accounts.map((account, i) => <QuotaCard key={account.account} account={account} pace={accountPace(pace, account.account)}
-          title={titles[i].title} discriminator={titles[i].discriminator} now={now} selected={account.account === selected} />)}</div>
+        {/* Two gapless columns: cards alternate left/right and stack under the previous one in their column. */}
+        <div className="web-quota-columns">{[0, 1].map(column => <div key={column} className="web-quota-column">
+          {snapshot.accounts.map((account, i) => i % 2 !== column ? null : <div key={account.account} className="web-quota-slot" style={{ order: i }}>
+            <QuotaCard account={account} pace={accountPace(pace, account.account)}
+              title={titles[i].title} discriminator={titles[i].discriminator} now={now} selected={account.account === selected} /></div>)}
+        </div>)}</div>
       </> : <p className="web-warning" role="status">{label('Quota data unavailable')}</p>}
       {(status || snapshot || evidence.some(scope => scope.items.length > 0)) && <Expand title="Quota source evidence">
         {status && <><h2>{label('Service status')}</h2><Facts rows={[[ 'Status', label(status.status)], ['Started', quotaClock(status.startedAt)],
