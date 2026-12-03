@@ -98,7 +98,10 @@ function stream(native: ObservationClient, topic: Topic, wrap: (reads: SharedRea
 }
 
 test('HTTP Quota carries the pace view beside the snapshot, named as its own source observation', async () => {
-  const http = handler(producer(() => envelope('quota.pace', paceCopy(Math.floor(Date.now() / 1000)))));
+  // Agent Quota 0.4.7 names the burn window a steady binding holds; the reference crosses the API as published.
+  const http = handler(producer(() => envelope('quota.pace', paceCopy(Math.floor(Date.now() / 1000), view => {
+    view.accounts[0].bindings[0].suppressed_burn_window = { lane: 'primary', source: 'fixture-source', window: 'five_hour' };
+  }))));
   try {
     const quota = (await get(http, 'quota', '/quota')).data;
     assert.equal(quota.snapshot?.accounts.length, 2);
@@ -109,6 +112,9 @@ test('HTTP Quota carries the pace view beside the snapshot, named as its own sou
     assert.deepEqual({ state: weekly.paceState, remaining: weekly.remaining, surplus: weekly.surplus, projected: weekly.projectedLeft,
       resetAtMs: weekly.resetAtMs! - evaluatedAtMs, observedAtMs: weekly.observedAtMs! - evaluatedAtMs },
       { state: 'burn', remaining: 13, surplus: 7.643, projected: 10.3, resetAtMs: 32_400_000, observedAtMs: -60_000 });
+    // A binding that names the burn window it holds carries the reference; one that names none carries null.
+    assert.deepEqual(quota.pace!.accounts.find(account => account.account === 'acct-claude')!.bindings.map(binding => binding.suppressedBurnWindow),
+      [{ lane: 'primary', source: 'fixture-source', window: 'five_hour' }, null]);
     assert.deepEqual(quota.pace!.order.map(provider => provider.provider), ['claude', 'glm', 'codex', 'opencode-go']);
     const observation = (await get(http, 'quota', '/quota')).observations.find(item => item.resource === 'quota.pace');
     assert.equal(observation?.outcome, 'ok');

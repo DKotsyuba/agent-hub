@@ -82,6 +82,39 @@ test('the 13% Claude week with 9 h to reset is a burn priority in the priority c
   assert.equal(toneOf(rowOf(claude, 'Session (5h)'), '38% left'), 'text');
 });
 
+test('a burn every binding of the account holds reads HELD in the even-pace colour and claims no priority', () => {
+  // Agent Quota 0.4.7: the Claude five-hour window burns, and the steady week holds the burn for both bindings.
+  const held = structuredClone(pace), claude = held.accounts.find(item => item.account === 'acct-claude')!, [session, week] = [claude.windows[0]!, claude.windows[1]!];
+  const ref = (item: typeof session) => ({ lane: item.lane, source: item.source, window: item.window });
+  Object.assign(session, { paceState: 'burn', reason: 'surplus_before_reset', surplus: 20, projectedLeft: 30 });
+  Object.assign(week, { paceState: 'steady', reason: 'on_pace' });
+  for (const binding of claude.bindings) Object.assign(binding, { bindingWindow: ref(week), suppressedBurnWindow: ref(session), paceState: 'steady' });
+  const rows = page(0, held), card = block(rows, 'acct-claude'), five = rowOf(card, 'Session (5h)'), note = card[card.indexOf(five) + 2]!;
+  // Window row: the balance and the HELD badge in the even-pace colour, the reset clock dim, as for any window.
+  assert.match(text(five), /^ {2}Session \(5h\) {2}38% left +\[HELD\] {2}Resets in 2h 0m$/);
+  assert.equal(toneOf(five, '38% left'), 'text');
+  assert.equal(toneOf(five, '[HELD]'), 'text');
+  assert.equal(toneOf(five, 'Resets in 2h 0m'), 'muted');
+  // The note names the window that holds it, dim: no priority, no leftover, no distance from an even burn.
+  assert.deepEqual(tagged(note), [['surplus, but the Weekly (7d) is on pace — no need to burn', 'muted']]);
+  assert.doesNotMatch(all(card), /BURN FIRST|expires at reset|above even pace/);
+  assert.equal(card.some(row => row.spans.some(item => item.tone === 'priority')), false, 'nothing in the card wears the priority colour');
+  // The account follows its lowest balance, the even week: even pace. The Overview ranks it with even pace, after the accounts that burn.
+  assert.match(text(card[0]!), /Claude subscription {2}acct-claude +updated 1m ago {2}\[EVEN PACE\]$/);
+  const lead = overview(0, held);
+  assert.deepEqual(lead.map(row => `${row.badge} ${row.text}`), [
+    'EXHAUSTED 0% left · resets in 1h 0m', 'CONSERVE 3% left · resets in 21d 0h', 'BURN FIRST 9% left · resets in 4h 0m', 'BURN FIRST 74% left · resets in 3d 12h',
+    'EVEN PACE 13% left · resets in 9h 0m', 'EVEN PACE 100% left · resets in 4h 30m', 'UNKNOWN Unknown · pace unknown · resets in 10h 20m',
+  ]);
+  assert.deepEqual(lead.map(row => row.window), ['Session (5h)', 'Monthly', 'Weekly (7d)', 'Weekly (7d)', 'Weekly (7d)', 'Session (5h)', 'Weekly (7d)']);
+  assert.deepEqual(lead.map(row => row.badgeTone), ['error', 'warn', 'priority', 'priority', 'text', 'text', 'muted']);
+  // With more left in the week the held window represents the account: still even pace, never a burn priority.
+  Object.assign(week, { remaining: 60, lastRemaining: 60 });
+  const represented = overview(0, held)[4]!;
+  assert.equal(`${represented.window} ${represented.badge} ${represented.text}`, 'Session (5h) EVEN PACE 38% left · resets in 2h 0m');
+  assert.equal(represented.badgeTone, 'text');
+});
+
 test('every pace state renders its own label, colour and words, and warning colours stay with genuine depletion', () => {
   const rows = page();
   const expected: [name: string, title: string, badge: string, tone: Span['tone'], note: string][] = [
@@ -106,7 +139,7 @@ test('every pace state renders its own label, colour and words, and warning colo
   }
   // Account badges: the legacy pair, and one per producer state.
   assert.deepEqual(Object.keys(PACE_BADGE).sort(), ['burn', 'conserve', 'exhausted', 'steady', 'unknown']);
-  assert.deepEqual(BADGE_TONE, { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' });
+  assert.deepEqual(BADGE_TONE, { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', HELD: 'text', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' });
   // Warning and error colours appear only in the conserve and exhausted cards, and in reserves that block starts.
   const warning = new Set<Span['tone']>(['warn', 'error']);
   const seen: string[] = [];

@@ -161,9 +161,11 @@ const paceWindow = object({
 /** Exact `(lane, source, window)` identity of a window. */
 const paceRef = object({ lane: text, source: text, window: text });
 
-/** Pace decision of one configured binding (provider, account and offered model). */
+/** Pace decision of one configured binding (provider, account and offered model). `suppressedBurnWindow` is the burn window that a steady
+ * binding window holds; Agent Quota added it in 0.4.7 within schema 1, so it is absent from an older service. */
 const paceBinding = object({
   provider: text, model: text, nativeModel: text, governingWindows: array(paceRef), bindingWindow: nullable(paceRef),
+  suppressedBurnWindow: optional(nullable(paceRef)),
   paceState, eligibility, reason: text, score: nullable(number), effectiveScore: nullable(number), validUntilMs: nullable(count),
   reserve: nullable(paceReserve), evidence: oneOf('fresh', 'stale', 'missing'), newestObservedAtMs: nullable(count),
 });
