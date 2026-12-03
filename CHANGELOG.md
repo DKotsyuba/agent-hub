@@ -453,6 +453,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.47
 [0.3.46]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.46
 [0.3.45]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.45
 [0.3.44]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.44
