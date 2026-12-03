@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-03
+
+### Fixed
+
+- Quota pace accepts policy 2 from Agent Quota 0.4.4 (optional effective-balance window fields).
+
 ## [0.3.30] - 2026-12-03
 
 ### Fixed
@@ -332,6 +338,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.31]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.31
 [0.3.30]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.30
 [0.3.29]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.29
 [0.3.28]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.28
