@@ -1,7 +1,7 @@
 /** Hub host System tab: one sampled process table, Agent Run attribution and a bounded, sorted selection. */
-import type { Observation, SystemProcess, SystemSnapshot } from '@agent-hub/domain';
+import type { Observation, SystemDisk, SystemProcess, SystemSnapshot } from '@agent-hub/domain';
 import { runProcesses } from '../../packages/domain/src/processes.ts';
-import { array, bool, count, nullable, number, object, oneOf, text } from '../../packages/domain/src/schema.ts';
+import { array, bool, count, nullable, number, object, oneOf, text, type Decoded, type Decoder } from '../../packages/domain/src/schema.ts';
 import { attributeAgents, processName, processStateName, selectProcesses, type AgentProcessRoot } from '../../packages/view-model/src/index.ts';
 import { activeStatus } from '../../src/live/protocol.ts';
 import type { NativeResponse } from './observer.ts';
@@ -25,6 +25,12 @@ const rawProcess = object({
   state: text, threads: count, rss_bytes: nullable(count), cpu_percent: number, cpu_time_ms: count, started_at_ms: nullable(count),
 });
 
+/** One mounted filesystem's space; `disks` lists real mounts other than the root filesystem, largest first. */
+const rawDisk = object({ mount_point: text, total_bytes: count, used_bytes: count, available_bytes: count });
+
+/** Accepts an absent or null field from an older observer without failing the whole snapshot. */
+const optionalDisk = <T>(decode: Decoder<T>): Decoder<T | null> => (value, path = '$') => value == null ? null : decode(value, path);
+
 /** The observer's raw `system.processes` payload. */
 const rawSystem = object({
   version: oneOf(1), sampled_at_ms: count, interval_ms: count, cpu_count: count,
@@ -34,8 +40,14 @@ const rawSystem = object({
     total_bytes: count, free_bytes: count, available_bytes: count, cached_bytes: count, buffers_bytes: count,
     swap_total_bytes: count, swap_free_bytes: count,
   }),
+  disk: optionalDisk(rawDisk), disks: optionalDisk(array(rawDisk)),
   process_count: count, thread_count: count, complete: bool, processes: array(rawProcess),
 });
+
+/** Renames one filesystem's space to the public shape; null stays null. */
+function diskView(disk: Decoded<typeof rawDisk> | null): SystemDisk | null {
+  return disk && { mountPoint: disk.mount_point, totalBytes: disk.total_bytes, usedBytes: disk.used_bytes, availableBytes: disk.available_bytes };
+}
 
 /** Attribution roots and how completely they were read. */
 interface AgentState { roots: AgentProcessRoot[]; state: SystemSnapshot['agents'] }
@@ -137,6 +149,7 @@ export async function system(ctx: ReadContext, query: Input<'system'>, cache: Sy
       cachedBytes: memory.cached_bytes + memory.buffers_bytes, freeBytes: memory.free_bytes, availableBytes: memory.available_bytes,
       swapTotalBytes: memory.swap_total_bytes, swapUsedBytes: Math.max(0, memory.swap_total_bytes - memory.swap_free_bytes),
     },
+    disk: diskView(raw.disk), disks: (raw.disks ?? []).map(diskView).filter(disk => disk !== null),
     processCount: raw.process_count, threadCount: raw.thread_count, agentProcessCount: owners.size,
     complete: raw.complete, agents: agents.state, matched, items,
   };

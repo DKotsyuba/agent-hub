@@ -38,6 +38,12 @@ const loadAverages: Decoder<[number, number, number]> = (value, path = '$') => {
 const processRows: Decoder<Decoded<typeof systemProcess>[]> = (value, path = '$') =>
   Array.isArray(value) && value.length <= SYSTEM_LIMITS.max ? array(systemProcess)(value, path) : invalid(path, `at most ${SYSTEM_LIMITS.max} rows`);
 
+/** Space on one mounted filesystem with `df` semantics: used includes reserved blocks, available is what ordinary users get. */
+export const systemDisk = object({ mountPoint: text, totalBytes: count, usedBytes: count, availableBytes: count });
+
+/** Decodes a field that may be absent: `null` when missing or null, so one unreadable source never hides the rest. */
+const absentAsNull = <T>(decode: Decoder<T>): Decoder<T | null> => (value, path = '$') => value == null ? null : decode(value, path);
+
 /** Whole-host totals with the selected, sorted and limited rows. CPU split percentages are of all cores. */
 export const systemSnapshot = object({
   sampledAtMs: count, intervalMs: count, cpuCount: count, ownUid: nullable(count),
@@ -47,6 +53,10 @@ export const systemSnapshot = object({
     totalBytes: count, usedBytes: count, cachedBytes: count, freeBytes: count, availableBytes: count,
     swapTotalBytes: count, swapUsedBytes: count,
   }),
+  /** Root filesystem (`/`) space, or null where it could not be read. */
+  disk: absentAsNull(systemDisk),
+  /** Other real block-device mounts, largest first; empty when there are none. */
+  disks: absentAsNull(array(systemDisk)),
   processCount: count, threadCount: count, agentProcessCount: count, complete: bool,
   /** Agent attribution state: an unavailable, unsupported or denying Run leaves every agent empty. */
   agents: oneOf('ok', 'partial', 'unavailable', 'unsupported', 'denied'),
@@ -57,6 +67,8 @@ export const systemSnapshot = object({
 export type SystemProcess = Decoded<typeof systemProcess>;
 /** Agent attribution of a process. */
 export type SystemAgent = Decoded<typeof systemAgent>;
+/** Space on one mounted filesystem. */
+export type SystemDisk = Decoded<typeof systemDisk>;
 /** Host totals and selected rows. */
 export type SystemSnapshot = Decoded<typeof systemSnapshot>;
 /** A sortable column. */

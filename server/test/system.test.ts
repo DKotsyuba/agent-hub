@@ -27,6 +27,7 @@ const SAMPLE = {
   cpu: { user: 20, nice: 1, system: 5, idle: 72, iowait: 1, irq: 0.5, softirq: 0.5, steal: 0 },
   load: [1.5, 1.25, 1],
   memory: { total_bytes: 16e9, free_bytes: 2e9, available_bytes: 10e9, cached_bytes: 5e9, buffers_bytes: 1e9, swap_total_bytes: 4e9, swap_free_bytes: 3e9 },
+  disk: { mount_point: '/', total_bytes: 500e9, used_bytes: 250e9, available_bytes: 200e9 }, disks: [],
   process_count: 5, thread_count: 40, complete: true,
   processes: [
     row(1, 0, 'systemd', '/sbin/init'),
@@ -80,6 +81,8 @@ test('the system route projects totals, names, agent attribution and the default
     assert.equal(data.memory.usedBytes, 6e9);
     assert.equal(data.memory.cachedBytes, 6e9);
     assert.equal(data.memory.swapUsedBytes, 1e9);
+    assert.deepEqual(data.disk, { mountPoint: '/', totalBytes: 500e9, usedBytes: 250e9, availableBytes: 200e9 });
+    assert.deepEqual(data.disks, []);
     assert.equal(data.ownUid, own);
     assert.equal(data.agents, 'ok');
     assert.deepEqual(data.items.map(item => item.pid), [914, 913, 900, 1, 2000]);

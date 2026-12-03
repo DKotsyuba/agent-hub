@@ -56,7 +56,7 @@ function useBytes() {
   const zero = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
   return (bytes: number | null) => {
     if (bytes === null) return '—';
-    const units: [number, string][] = [[1024 ** 3, 'GB'], [1024 ** 2, 'MB'], [1024, 'KB']];
+    const units: [number, string][] = [[1024 ** 4, 'TB'], [1024 ** 3, 'GB'], [1024 ** 2, 'MB'], [1024, 'KB']];
     for (const [size, unit] of units) {
       if (bytes >= size) {
         const value = bytes / size;
@@ -100,7 +100,15 @@ function Tile({ title, value, detail, children }: { title: string; value: ReactN
   return <div className="web-metric system-tile"><span>{title}</span><strong>{value}</strong><span className="web-muted">{detail}</span>{children}</div>;
 }
 
-/** Host CPU, memory, load and counts with five-minute sparklines. */
+/** Slim usage bar for a share in 0..100; missing data draws an empty bar. */
+function UsageBar({ percent, title }: { percent: number | null; title: string }) {
+  const share = percent === null ? 0 : Math.max(0, Math.min(100, percent));
+  return <div className="system-bar" role="img" aria-label={title}>
+    <span style={{ width: share.toFixed(1) + '%' }} />
+  </div>;
+}
+
+/** Host CPU, memory, disk, load and counts with five-minute sparklines. */
 export function SystemTotals({ data, history }: { data: SystemSnapshot; history: readonly SystemPoint[] }) {
   const { label, tag } = useWebText();
   const bytes = useBytes();
@@ -109,6 +117,9 @@ export function SystemTotals({ data, history }: { data: SystemSnapshot; history:
   const n = new Intl.NumberFormat(tag);
   const busy = Math.max(0, 100 - data.cpu.idle);
   const { memory } = data;
+  const disk = data.disk ?? null;
+  const diskShare = disk && disk.totalBytes > 0 ? disk.usedBytes / disk.totalBytes * 100 : null;
+  const diskDetail = disk ? label('System free') + ' ' + bytes(disk.availableBytes) + ' · ' + (diskShare === null ? '—' : pct.format(diskShare) + ' %') : '—';
   return <div className="web-metrics system-totals">
     <Tile title={label('System CPU usage')} value={pct.format(busy) + ' %'}
       detail={label('System user short') + ' ' + pct.format(data.cpu.user) + ' % · ' + label('System system short') + ' ' + pct.format(data.cpu.system) + ' % · ' + label('System idle short') + ' ' + pct.format(data.cpu.idle) + ' %'}>
@@ -117,6 +128,12 @@ export function SystemTotals({ data, history }: { data: SystemSnapshot; history:
     <Tile title={label('System memory usage')} value={bytes(memory.usedBytes) + ' ' + label('System of') + ' ' + bytes(memory.totalBytes)}
       detail={label('System cached') + ' ' + bytes(memory.cachedBytes) + ' · ' + label('System swap') + ' ' + (memory.swapTotalBytes ? bytes(memory.swapUsedBytes) + ' ' + label('System of') + ' ' + bytes(memory.swapTotalBytes) : '—')}>
       <Sparkline points={history} pick={point => point.memory} title={label('System memory history')} />
+    </Tile>
+    <Tile title={label('System disk usage')} value={disk ? bytes(disk.usedBytes) + ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '—'}
+      detail={diskDetail}>
+      <UsageBar percent={diskShare} title={label('System disk usage') + (disk ? ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '')} />
+      {disk && data.disks?.length ? <span className="web-muted system-disk-others" title={data.disks.map(other => other.mountPoint).join(', ')}
+        >{data.disks.map(other => other.mountPoint + ' ' + bytes(other.usedBytes) + ' ' + label('System of') + ' ' + bytes(other.totalBytes)).join(' · ')}</span> : null}
     </Tile>
     <Tile title={label('System load')} value={data.load ? data.load.map(value => dec.format(value)).join(' · ') : '—'}
       detail={label('System load detail').replace('{count}', n.format(data.cpuCount))} />

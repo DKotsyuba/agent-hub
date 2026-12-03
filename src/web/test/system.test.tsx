@@ -45,6 +45,19 @@ test('totals show CPU, memory, load and counts with sparklines', () => {
   assert.equal(cpuTime(999), '0:00:00');
 });
 
+test('the disk tile shows used of total, free space, the share and other mounts', () => {
+  const html = renderToStaticMarkup(<LocaleProvider><SystemTotals data={data} history={[]} /></LocaleProvider>);
+  assert.match(html, /Диск<\/span><strong>226 ГБ из 436 ГБ<\/strong><span class="web-muted">свободно 210 ГБ · 52 %/);
+  assert.match(html, /class="system-bar" role="img" aria-label="Диск из 436 ГБ"><span style="width:51\.8%/);
+  assert.match(html, /title="\/mnt\/data">\/mnt\/data 931 ГБ из 1,8 ТБ</);
+  const missing = renderToStaticMarkup(<LocaleProvider><SystemTotals data={{ ...data, disk: null, disks: null }} history={[]} /></LocaleProvider>);
+  assert.match(missing, /Диск<\/span><strong>—<\/strong><span class="web-muted">—/);
+  assert.doesNotMatch(missing, /system-disk-others/);
+  const empty = renderToStaticMarkup(<LocaleProvider><SystemTotals data={{ ...data, disk: { ...data.disk!, totalBytes: 0 } }} history={[]} /></LocaleProvider>);
+  assert.match(empty, /свободно 210 ГБ · —/);
+  assert.match(empty, /style="width:0\.0%"/);
+});
+
 test('unsupported and unavailable sources have distinct notices', () => {
   const unsupported = renderToStaticMarkup(<LocaleProvider><SystemNotice outcome="incompatible" /></LocaleProvider>);
   assert.match(unsupported, /не на Linux/);
