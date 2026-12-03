@@ -35,7 +35,7 @@ function locationView() {
   const kind: typeof navigation[number][0] | 'incidents' = navigation.find(item => item[0] === base)?.[0] ?? (base === 'incidents' ? 'incidents' : 'overview');
   const inventory = kind === 'sessions' || kind === 'pools' || kind === 'worktrees' ? kind : null;
   const id = inventory && selected && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(selected) ? selected : null;
-  const options = kind === 'sessions' ? ['history', 'result', 'details'] : ['discussion', 'members', 'details', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries', 'record'];
+  const options = kind === 'sessions' ? ['history', 'result', 'details', 'processes'] : ['discussion', 'members', 'details', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries', 'record'];
   return { kind, inventory, id, tab: options.includes(suffix) ? suffix : options[0], query: new URLSearchParams(location.search) };
 }
 
@@ -86,7 +86,7 @@ function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | n
   if (!id) return [kind];
   if (kind === 'sessions') return [kind, `session:${id}:detail`,
     ...(tab !== 'result' ? [`session:${id}:initial-task` as Topic] : []),
-    ...(tab !== 'details' ? [`session:${id}:${tab}` as Topic] : [])];
+    ...(tab === 'history' || tab === 'result' ? [`session:${id}:${tab}` as Topic] : [])];
   if (kind === 'pools') return [...new Set<Topic>([kind, `pool:${id}:detail`, `pool:${id}:members`,
     `pool:${id}:${({ discussion: 'history', details: 'content', record: 'records' } as Record<string, string>)[tab] ?? tab}` as Topic,
     ...(tab === 'proposals' ? [`pool:${id}:content` as Topic] : [])])];
@@ -199,7 +199,7 @@ export default function App() {
     const visible = extra.includes(tab) ? [...items, tab] : items;
     return <Tabs value={tab} onValueChange={selectTab} className="web-detail-tabs" activationMode="manual">
       <div className="web-detail-nav">
-        <TabsList className="web-tabs" aria-label={label('Detail sections')}>
+        <TabsList className={kind === 'sessions' ? 'web-tabs web-session-tabs' : 'web-tabs'} aria-label={label('Detail sections')}>
           {visible.map(item => <TabsTrigger key={item} value={item} asChild>{tabLink(item)}</TabsTrigger>)}
         </TabsList>
         {!!extra.length && <Choice label={label('More sections')} value="sections"

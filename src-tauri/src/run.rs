@@ -40,6 +40,14 @@ pub(crate) async fn call(
     ) {
         return Err(ReadError::invalid("method_denied"));
     }
+    rpc(&mut connect(path, broker_uid).await?, 1, method, params).await
+}
+
+/// Opens a buffered connection only after checking endpoint and peer identity.
+pub(crate) async fn connect(
+    path: &Path,
+    broker_uid: Option<u32>,
+) -> Result<BufReader<UnixStream>, ReadError> {
     let uid = broker_uid.unwrap_or_else(|| rustix::process::getuid().as_raw());
     let metadata = tokio::fs::symlink_metadata(path)
         .await
@@ -60,7 +68,7 @@ pub(crate) async fn call(
     if parent_meta.uid() != uid || parent_meta.mode() & 0o022 != 0 {
         return Err(ReadError::invalid("run_endpoint_parent"));
     }
-    let mut stream = UnixStream::connect(path)
+    let stream = UnixStream::connect(path)
         .await
         .map_err(|_| ReadError::unavailable("run_connect"))?;
     if stream
@@ -71,24 +79,35 @@ pub(crate) async fn call(
     {
         return Err(ReadError::invalid("run_peer_identity"));
     }
-    let request = json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params});
+    Ok(BufReader::new(stream))
+}
+
+/// Exchanges one bounded frame while retaining the verified socket and unread bytes.
+pub(crate) async fn rpc(
+    stream: &mut BufReader<UnixStream>,
+    id: u64,
+    method: &'static str,
+    params: Value,
+) -> Result<Value, ReadError> {
+    let request = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
     let mut bytes = serde_json::to_vec(&request).map_err(|_| ReadError::invalid("rpc_encode"))?;
     bytes.push(b'\n');
     stream
+        .get_mut()
         .write_all(&bytes)
         .await
         .map_err(|_| ReadError::unavailable("run_write"))?;
     let mut line = Vec::new();
-    BufReader::new(stream)
+    stream
         .take((FRAME_LIMIT + 1) as u64)
         .read_until(b'\n', &mut line)
         .await
         .map_err(|_| ReadError::unavailable("run_read"))?;
-    match decode(&line, 1, method) {
+    match decode(&line, id, method) {
         Err(_)
             if method == "transcript"
                 && params.get("view").and_then(Value::as_str) == Some("blocks")
-                && blocks_unsupported(&line, 1) =>
+                && blocks_unsupported(&line, id) =>
         {
             Err(ReadError::incompatible("run_blocks_unsupported"))
         }
@@ -173,7 +192,33 @@ pub(crate) fn decode(line: &[u8], id: u64, method: &str) -> Result<Value, ReadEr
     if let Some(error) = envelope.get("error") {
         let class = error.pointer("/data/code").and_then(Value::as_str);
         let code = error.get("code").and_then(Value::as_i64);
+        let process = matches!(method, "agent_processes" | "agent_process_output");
         return Err(match (method, code, class) {
+            (_, _, Some("StoreIdentityMismatch" | "ExecutionChanged")) if process => {
+                ReadError::missing("run_process_stale")
+            }
+            (_, _, Some("Unsupported"))
+                if process
+                    && matches!(
+                        error["message"].as_str(),
+                        Some(
+                            "owner_peer_required"
+                                | "owner_process_view_disabled"
+                                | "process_output_disabled"
+                        )
+                    ) =>
+            {
+                ReadError::incompatible("run_process_denied")
+            }
+            ("capabilities", Some(-32602), _) => {
+                ReadError::incompatible("run_store_capability_option")
+            }
+            ("status", _, Some("StoreIdentityMismatch")) => {
+                ReadError::unavailable("run_store_identity_mismatch")
+            }
+            ("status", _, Some("ExecutionChanged")) => {
+                ReadError::unavailable("run_execution_changed")
+            }
             (_, Some(-32601), _) => ReadError::incompatible("run_method_unavailable"),
             ("list_agents", Some(-32000), Some("StorageError")) => {
                 ReadError::unavailable("run_inventory_storage")

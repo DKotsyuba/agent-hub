@@ -85,7 +85,7 @@ test('closed observer reads, validates and cancels only its own sources', async 
     assert.equal(observedStatus.outcome, 'ok');
     assert.deepEqual((observedStatus.data as { received: unknown }).received, statusV1);
     const wrongStore = await client.read('run.status', { ...statusV1, expected_store_id: `store_${'f'.repeat(32)}` });
-    assert.equal(wrongStore.error?.code, 'run_source_error');
+    assert.equal(wrongStore.error?.code, 'run_store_identity_mismatch');
     assert.ok(!JSON.stringify(wrongStore).includes('PRIVATE'));
     statusSupported = false;
     assert.equal((await client.read('run.status', { agent_id: 'fixture' })).error?.code, 'run_method_unavailable');

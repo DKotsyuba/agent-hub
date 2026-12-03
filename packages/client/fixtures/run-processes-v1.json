@@ -1,0 +1,82 @@
+{
+  "snapshot": {
+    "version": 1,
+    "store_id": "store_11111111111111111111111111111111",
+    "agent_id": "ag-20260101-010101-0123456789",
+    "sequence": 2,
+    "execution_ref": "ex1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "sampled_at_ms": 1730000000000,
+    "coverage": {
+      "complete": false,
+      "truncated": false,
+      "reasons": [
+        "account_observation_partial"
+      ]
+    },
+    "items": [
+      {
+        "process_id": "proc_2222222222222222222222222222222222222222222222222222222222222222",
+        "watch_id": null,
+        "pid": 913,
+        "label": null,
+        "program": "cargo",
+        "command_line": "cargo",
+        "attribution": "descendant",
+        "state": "running",
+        "started_at_ms": 1729999989000,
+        "elapsed_ms": 11000,
+        "cpu_percent": 14.2,
+        "rss_bytes": 25165824,
+        "sources": [
+          {
+            "source_id": "src_5555555555555555555555555555555555555555555555555555555555555555",
+            "kind": "stdout",
+            "availability": "available"
+          },
+          {
+            "source_id": "src_6666666666666666666666666666666666666666666666666666666666666666",
+            "kind": "stderr",
+            "availability": "available"
+          }
+        ],
+        "exit": null
+      },
+      {
+        "process_id": "proc_3333333333333333333333333333333333333333333333333333333333333333",
+        "watch_id": null,
+        "pid": 913,
+        "label": null,
+        "program": "cargo",
+        "command_line": "cargo",
+        "attribution": "descendant",
+        "state": "exited",
+        "started_at_ms": 1729999989000,
+        "elapsed_ms": 11000,
+        "cpu_percent": null,
+        "rss_bytes": null,
+        "sources": [],
+        "exit": {
+          "kind": "exit_code",
+          "code": 7,
+          "observed_at_ms": 1729999999000,
+          "exited_at_ms": null
+        }
+      }
+    ]
+  },
+  "tail": {
+    "version": 1,
+    "store_id": "store_11111111111111111111111111111111",
+    "agent_id": "ag-20260101-010101-0123456789",
+    "sequence": 2,
+    "execution_ref": "ex1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "sampled_at_ms": 1730000000000,
+    "source_id": "src_5555555555555555555555555555555555555555555555555555555555555555",
+    "kind": "stdout",
+    "availability": "available",
+    "process_id": "proc_2222222222222222222222222222222222222222222222222222222222222222",
+    "text": "\u001b[31m<svg onload=alert(1)>\u001b[0m\nfixture output ✓",
+    "truncated": true,
+    "reason": null
+  }
+}

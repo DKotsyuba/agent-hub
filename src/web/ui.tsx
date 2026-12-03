@@ -79,14 +79,14 @@ export function CoverageLine({ value }: { value?: Coverage }) {
     {value.reason && ' · ' + value.reason}</span>;
 }
 
-/** Uses the shared visual tones for session, source and quota states. */
-export function StatusBadge({ state }: { state: string }) {
+/** Uses the shared visual tones for session, source and quota states; `tone` and `title` override a state's defaults. */
+export function StatusBadge({ state, tone: forced, title }: { state: string; tone?: string; title?: string }) {
   const { label } = useWebText();
-  const tone = ['ok', 'succeeded', 'ready', 'low'].includes(state) ? 'good'
+  const tone = forced ?? (['ok', 'succeeded', 'ready', 'low'].includes(state) ? 'good'
     : ['running', 'starting', 'open', 'pool:live'].includes(state) ? 'active'
     : ['failed', 'timed_out', 'exhausted', 'invalid', 'high', 'critical'].includes(state) ? 'error'
-    : ['partial', 'unavailable', 'incompatible', 'missing', 'Stale', 'medium'].includes(state) ? 'warning' : 'neutral';
-  return <Badge variant="outline" className="web-status" data-tone={tone}>{label(state)}</Badge>;
+    : ['partial', 'unavailable', 'incompatible', 'missing', 'Stale', 'medium'].includes(state) ? 'warning' : 'neutral');
+  return <Badge variant="outline" className="web-status" data-tone={tone} title={title}>{label(state)}</Badge>;
 }
 
 /** Shows what a session is doing before its name: working, waiting with its duration, or the lifecycle status. */

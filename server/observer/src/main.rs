@@ -28,6 +28,8 @@ mod quota;
 #[cfg(unix)]
 #[path = "../../../src-tauri/src/run.rs"]
 mod run;
+#[cfg(unix)]
+mod run_processes;
 
 use config::Connections;
 use contract::{FRAME_LIMIT, READ_TIMEOUT, ReadError, ReadRequest, ReadResponse, Resource};
@@ -170,6 +172,8 @@ async fn observe(
         Resource::RunIdentity
             | Resource::RunAgents
             | Resource::RunStatus
+            | Resource::RunProcesses
+            | Resource::RunProcessOutput
             | Resource::RunAgentIntegration
             | Resource::RunTranscript
             | Resource::RunTranscriptExact
@@ -180,6 +184,7 @@ async fn observe(
             | Resource::RunLimits
             | Resource::QuotaStatus
             | Resource::QuotaSnapshot
+            | Resource::QuotaPace
             | Resource::PoolIdentity
             | Resource::PoolList
             | Resource::PoolGet
@@ -385,6 +390,12 @@ async fn read_run(
         return Err(ReadError::invalid("run_agent_integration_params"));
     }
     let operation = async {
+        if matches!(
+            request.resource,
+            Resource::RunProcesses | Resource::RunProcessOutput
+        ) {
+            return run_processes::process_read(&config.socket, config.broker_uid, request).await;
+        }
         if request.resource == Resource::RunAnswerChunk {
             let tools = run::call(&config.socket, config.broker_uid, "tools", json!({})).await?;
             if !advertises(&tools, "answer_chunk") {
@@ -431,7 +442,7 @@ async fn read_run(
     }
 }
 
-/// Reads one Quota status or snapshot from the configured trusted service socket.
+/// Reads one Quota status, snapshot or pace view from the configured trusted service socket.
 #[cfg(unix)]
 async fn read_quota(
     config: &Connections,
@@ -760,6 +771,55 @@ mod tests {
             resource: Resource::PoolInventorySnapshot,
             params,
         }
+    }
+
+    /// The pace read is one fixed Quota method with the snapshot's closed scope.
+    #[test]
+    fn quota_pace_is_a_closed_read() {
+        let pace = |params: Value| ReadRequest {
+            resource: Resource::QuotaPace,
+            params,
+        };
+        let request = pace(json!({}));
+        request.validate().expect("all accounts");
+        assert_eq!(request.resource.method(), "pace_snapshot");
+        assert_eq!(request.resource.source(), "quota");
+        assert_eq!(request.resource.kind(), None);
+        assert_eq!(request.resource.interval(), Duration::from_secs(15));
+        pace(json!({"accounts":["account"],"model":"model"}))
+            .validate()
+            .expect("scope is forwarded unchanged");
+        // A renderer can never select the producer method.
+        assert_eq!(
+            pace(json!({"method":"snapshot"}))
+                .validate()
+                .expect_err("authority")
+                .code,
+            "authority_denied"
+        );
+        for invalid in [
+            json!({"accounts":"account"}),
+            json!({"accounts":[""]}),
+            json!({"accounts":[1]}),
+            json!({"model":""}),
+            json!({"model":2}),
+        ] {
+            assert_eq!(
+                pace(invalid).validate().expect_err("closed shape").code,
+                "quota_params"
+            );
+        }
+        // Status still takes no scope.
+        assert_eq!(
+            ReadRequest {
+                resource: Resource::QuotaStatus,
+                params: json!({"accounts":["account"]}),
+            }
+            .validate()
+            .expect_err("status scope")
+            .code,
+            "quota_params"
+        );
     }
 
     /// The inventory read is one fixed owner operation with a closed parameter shape.

@@ -11,7 +11,7 @@ import type { ObservationClient } from './observer.ts';
 import { held, incidents, overview, quota, worktree, worktrees, type WorktreeCache } from './observations.ts';
 import { pool, poolContent, poolHistory, poolRecord, pools, poolSection } from './pool.ts';
 import { ReadContext } from './projection.ts';
-import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionResult, sessions } from './run.ts';
+import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProcesses, sessionProcessOutput, sessionResult, sessions } from './run.ts';
 import { shareReads } from './reads.ts';
 import { readModelSpeed } from './model-speed.ts';
 import type { RedeemService } from './redeem.ts';
@@ -22,7 +22,7 @@ const RESPONSE_LIMIT = 4 * 1024 * 1024;
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
 const SPA = new RegExp('^/(?:|incidents|quota|model-speed|worktrees(?:/' + ID + ')?'
-  + '|sessions(?:/' + ID + '(?:/(?:history|result|details))?)?'
+  + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
 const HASHED = /^\/assets\/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
@@ -178,6 +178,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         case 'overview': result = await overview(ctx, query); break;
         case 'sessions': result = await sessions(ctx, query, position); break;
         case 'session': result = await sessionDetail(ctx, query); break;
+        case 'sessionProcesses': result = await sessionProcesses(ctx, query); break;
+        case 'sessionProcessOutput': result = await sessionProcessOutput(ctx, query); break;
         case 'sessionHistory': result = await sessionHistory(ctx, query, position); break;
         case 'initialTask': result = await initialTask(ctx, query, position); break;
         case 'sessionResult': result = await sessionResult(ctx, query, position); break;
