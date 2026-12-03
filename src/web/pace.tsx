@@ -1,6 +1,6 @@
 /** Pace presentation shared by the Quota cards, the Overview rows and the quota-only order.
  * The producer owns every state, threshold and score; this module only names and colours what it decided. */
-import { accountTitle, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
+import { accountTitle, windowSeconds, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
   type PaceWindowView, type Tone } from '../../packages/view-model/src/index';
 import { Panel } from '../components/hub-primitives';
 import { modelTitle } from './model';
@@ -15,6 +15,15 @@ export function forecastDuration(seconds: number, label: (key: string) => string
   if (hours < 24) return n(hours) + ' ' + label('hour short');
   const days = Math.floor(hours / 24), rest = hours % 24;
   return n(days) + ' ' + label('day short') + (rest ? ' ' + n(rest) + ' ' + label('hour short') : '');
+}
+
+/** Gives common quota windows localized names, with lane context when needed. */
+export function quotaWindowName(window: { window: string; lane: string }, label: (name: string) => string, distinguishLane: boolean) {
+  const length = windowSeconds(window.window);
+  const name = length === 18000 ? label('Five-hour window') : length === 604800 ? label('Weekly window')
+    : length === 86400 ? label('Daily window') : length === 36000 ? label('Ten-hour window') : window.window === 'monthly' ? label('Monthly window') : window.window.replaceAll('_', ' ');
+  const model = window.lane.startsWith('model:') && window.lane.slice(6);
+  return model ? `${model[0].toUpperCase()}${model.slice(1)} · ${name}` : distinguishLane ? name + ' · ' + label(window.lane) : name;
 }
 
 /** Bar and forecast colour of a pace window; steady and unknown stay neutral. */
@@ -110,13 +119,15 @@ function modelGroups(models: PaceOrderModelView[]) {
 }
 
 /** The quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
- * and a badge only where its evidence has not expired. Scores are technical details and stay out of the primary view. */
+ * and a badge with its binding window while the evidence holds. Scores are technical details and stay out of the primary view. */
 export function QuotaOrder({ order }: { order: PaceOrderProviderView[] }) {
   const { label } = useWebText();
   const badged = (state: PaceState) => state !== 'steady' && state !== 'unknown';
   return <Panel title={label('Quota order')}>
-    <div className="web-panel-body"><ol className="web-quota-order">{order.map(({ provider, state, models }, index) => {
+    <div className="web-panel-body"><ol className="web-quota-order">{order.map(({ provider, state, models, bindingWindow }, index) => {
       const usable = models.some(({ model }) => model.eligibility === 'eligible');
+      const window = bindingWindow && quotaWindowName(bindingWindow,
+        key => label(key).toLocaleLowerCase(), false);
       return <li key={provider.provider} data-usable={usable || undefined}>
         <span className="web-quota-order-rank" aria-hidden="true">{index + 1}</span>
         <div>
@@ -128,7 +139,8 @@ export function QuotaOrder({ order }: { order: PaceOrderProviderView[] }) {
               {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
           })}</ul>
         </div>
-        <span className="web-quota-order-state">{usable && badged(state) && <PaceBadge state={state} />}</span>
+        <span className="web-quota-order-state">{usable && badged(state) && <><PaceBadge state={state} />
+          {window && <span className="web-quota-order-window">{label('Pace order window').replace('{window}', () => window)}</span>}</>}</span>
       </li>;
     })}</ol></div>
   </Panel>;

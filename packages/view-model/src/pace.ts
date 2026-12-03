@@ -284,18 +284,33 @@ function sameWindow(ref: PaceRef | null, window: PaceWindow): boolean {
 
 /** An ordered model with the state its evidence still supports at the page clock. */
 export interface PaceOrderModelView { model: PaceOrderProvider['models'][number]; state: PaceState }
-/** An ordered provider row with its models, each carrying the state its evidence still supports. */
-export interface PaceOrderProviderView { provider: PaceOrderProvider; state: PaceState; models: PaceOrderModelView[] }
+/** An ordered provider row with its evidence-aged states and the first eligible model's resolved binding window. */
+export interface PaceOrderProviderView {
+  provider: PaceOrderProvider;
+  state: PaceState;
+  models: PaceOrderModelView[];
+  bindingWindow: PaceWindow | undefined;
+}
 
 /** Ages the quota-only order like the windows: a row keeps its state while the validity the producer published for it lies ahead —
  * an exhaustion latch publishes its reset there — and is unknown after it, which carries no badge. Rank and eligibility stay as
  * published, so age never reorders the list or lifts a block; the order is an estimate at its evaluation, to recheck before a launch. */
 export function paceOrderView(pace: QuotaPace | null | undefined, now: number): PaceOrderProviderView[] {
-  return (pace?.order ?? []).map(provider => {
+  if (!pace) return [];
+  return pace.order.map(provider => {
     const models = provider.models.map(model => ({ model, state: model.validUntil !== null && model.validUntil > now ? model.paceState : 'unknown' }));
     // A provider carries the state of its best model, so its badge stands while a model with that state does.
     const held = provider.paceState === 'steady' || provider.paceState === 'unknown' || models.some(item => item.state === provider.paceState);
-    return { provider, state: held ? provider.paceState : 'unknown', models };
+    const first = models.find(({ model }) => model.eligibility === 'eligible');
+    const windows = first?.state === provider.paceState ? pace.accounts.flatMap(account => account.bindings
+      .filter(binding => binding.provider === provider.provider && binding.model === first.model.model
+        && binding.eligibility === first.model.eligibility && binding.paceState === first.state
+        && binding.effectiveScore === first.model.effectiveScore && binding.validUntil === first.model.validUntil)
+      .map(binding => binding.bindingWindow ? paceWindow(account, binding.bindingWindow) : undefined)) : [];
+    // The order omits the account. Show a window only when all matching bindings agree on its display identity.
+    const window = windows[0];
+    const bindingWindow = window && windows.every(item => item?.window === window.window && item.lane === window.lane) ? window : undefined;
+    return { provider, state: held ? provider.paceState : 'unknown', models, bindingWindow };
   });
 }
 

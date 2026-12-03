@@ -12,7 +12,7 @@ import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, quotaAccountTitle, quotaAdviceKind, worktreeMeasurements, sessionTitle } from './model';
 import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
-import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, QuotaOrder } from './pace';
+import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName, QuotaOrder } from './pace';
 import { CoverageLine, EmptyRows, Expand, Facts, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, SourceEvidence, Sources, StatusBadge, Text, useEvidence, useWebText } from './ui';
 
 /** URL period bounds are shared with the Bridge and failed execution drill-downs. */
@@ -343,8 +343,9 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
     : forecast && (usable ? [note, exhaustion, untilReset].filter(Boolean).join(' · ') : label('Forecast unknown'));
   // The producer reports %/hour; the owner reads burn in %/minute.
   const perMinute = burn === null ? null : burn / 60;
-  const burnText = perMinute === null ? null : label(perMinute > 0 && perMinute < 0.01 ? 'Forecast tiny burn' : 'Forecast burn')
-    .replace('{rate}', n(perMinute > 0 && perMinute < 0.01 ? 0.01 : Math.round(perMinute * 100) / 100));
+  const tinyBurn = perMinute !== null && perMinute > 0 && perMinute < 0.01;
+  const burnText = perMinute === null ? null : label(tinyBurn ? 'Forecast tiny burn' : 'Forecast burn')
+    .replace('{rate}', new Intl.NumberFormat(tag, { maximumFractionDigits: 2 }).format(tinyBurn ? 0.01 : perMinute));
   // The legacy risk badge never labels a window the producer judged: under-use before a reset is a priority, not a risk.
   const riskVisible = !judged && (forecast ? usable && ['low', 'medium', 'high'].includes(risk)
     : value !== null && ['medium', 'high', 'critical'].includes(risk));
@@ -371,15 +372,6 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
       {burnText && <span>{burnText}</span>}
     </div>
   </div>;
-}
-
-/** Gives common quota windows localized names, with lane context when needed. */
-function quotaWindowName(window: Pick<QuotaAccount['windows'][number], 'window' | 'lane'>, label: (name: string) => string, distinguishLane: boolean) {
-  const length = windowSeconds(window.window);
-  const name = length === 18000 ? label('Five-hour window') : length === 604800 ? label('Weekly window')
-    : length === 86400 ? label('Daily window') : length === 36000 ? label('Ten-hour window') : window.window === 'monthly' ? label('Monthly window') : window.window.replaceAll('_', ' ');
-  const model = window.lane.startsWith('model:') && window.lane.slice(6);
-  return model ? `${model[0].toUpperCase()}${model.slice(1)} · ${name}` : distinguishLane ? name + ' · ' + label(window.lane) : name;
 }
 
 /** Renders one account with compact samples, a model disclosure and a single evidence section.

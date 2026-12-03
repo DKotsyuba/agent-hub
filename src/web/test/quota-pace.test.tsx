@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactElement } from 'react';
-import type { Overview } from '@agent-hub/domain';
+import { quotaPace as decodePaceDto, type Overview } from '@agent-hub/domain';
 import { LocaleProvider } from '../../i18n';
 import { createLocaleTools } from '../../locales';
 import { paceAccount, paceDto, paceForSnapshot, paceOrderView, paceReserveView, paceWindowView, quotaPace, quotaSnapshot,
   type PaceBinding, type QuotaPace } from '../../../packages/view-model/src/index';
-import { pace, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
+import { pace, paceAt, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
 
 // The shared web client binds a same-origin base URL at module load; the renderer needs no network.
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
@@ -236,8 +236,46 @@ test('the quota-only order leads with usable models and names every exclusion', 
   // The producer's scores are technical details: a row names its rank, state and exclusions only.
   // The state badge sits in one fixed column per provider row; model lines carry no badges.
   const states = (page: string) => [...page.matchAll(/web-quota-order-state">([\s\S]*?)<\/span><\/li>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ''));
-  assert.deepEqual(states(html), ['Дожечь', 'Дожечь', '', 'Беречь']);
+  assert.deepEqual(states(html), ['Дожечь· окно 7 дн.', 'Дожечь· окно 7 дн.', '', 'Беречь· месячное окно']);
   assert.deepEqual(states(aged), ['', '', '', '']);
+});
+
+test('provider badges identify a five-hour or model-scoped binding in both locales', () => {
+  const view = structuredClone(pace);
+  const glm = paceAccount(view, 'acct-glm')!;
+  const claude = paceAccount(view, 'acct-claude')!;
+  const fiveHour = { ...glm.windows[0]!, window: 'five_hour' };
+  const fable = { ...claude.windows.find(window => window.window === 'seven_day')!, lane: 'model:fable' };
+  glm.windows.push(fiveHour);
+  claude.windows.push(fable);
+  glm.bindings[0]!.bindingWindow = fiveHour;
+  claude.bindings[0]!.bindingWindow = fable;
+  const order = paceOrderView(view, view.evaluatedAt);
+  const ru = render(<QuotaOrder order={order} />);
+  const en = render(<QuotaOrder order={order} />, 'en');
+  assert.match(ru, /Дожечь<.*?· окно 5 ч</);
+  assert.match(ru, /Дожечь<.*?· Fable · окно 7 дн\.</);
+  assert.match(en, /Burn first<.*?· five-hour window</);
+  assert.match(en, /Burn first<.*?· Fable · weekly window</);
+});
+
+test('burn per minute preserves its localized hundredth threshold and shows zero exactly', () => {
+  assert.match(primary(card('acct-claude')), /расход &lt;0,01 %\/мин/);
+  assert.match(primary(card('acct-claude', now, pace, 'en')), /burn &lt;0\.01 %\/min/);
+  const zero = structuredClone(pace);
+  paceAccount(zero, 'acct-claude')!.windows.find(window => window.window === 'seven_day')!.burn = 0;
+  assert.match(primary(card('acct-claude', now, zero)), /расход ~0 %\/мин/);
+  assert.doesNotMatch(primary(card('acct-claude', now, zero)), /расход &lt;0/);
+  assert.match(primary(card('acct-claude', now, zero, 'en')), /burn ~0 %\/min/);
+});
+
+test('producer pace windows tolerate additive effective remaining fields', () => {
+  const extra = { usable_percent: 5, effective_remaining_percent: 4, capped_by: ['reserve'] };
+  const producer = paceAt(pace.evaluatedAt, value => Object.assign(value.accounts[0].windows[0], extra));
+  assert.deepEqual(quotaPace(producer), pace);
+  const dto = paceDto(pace);
+  Object.assign(dto.accounts[0]!.windows[0]!, extra);
+  assert.deepEqual(decodePaceDto(dto), paceDto(pace));
 });
 
 test('without pace the card keeps today\'s display, and pace older than its snapshot is not used', () => {
