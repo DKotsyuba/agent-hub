@@ -109,6 +109,11 @@ html {
 .web-overview .panel > .web-panel-body { flex: 1; display: flex; flex-direction: column; }
 .web-overview .web-quota-brief-foot { margin-top: auto; }
 .web-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--web-gap); align-items: start; }
+/* Quota cards differ a lot in height: two independent columns, so each card sits right under the previous one (no row gaps). */
+.web-quota-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--web-gap); align-items: start; margin-block: var(--web-gap); }
+.web-quota-column { display: grid; gap: var(--web-gap); min-width: 0; align-content: start; }
+.web-quota-slot { min-width: 0; }
+.web-quota-slot > * { min-width: 0; max-width: 100%; }
 .web-page .panel { margin-bottom: 0; }
 .web-page .panel-heading { gap: 12px; padding: 14px var(--web-card-gutter); flex-wrap: wrap; }
 .web-page .panel-heading h2, .web-detail-pane h2 { font-size: 1.125rem; line-height: 1.35; }
@@ -406,6 +411,9 @@ html {
 }
 @media (max-width: 650px) {
   .web-cards, .web-overview { grid-template-columns: minmax(0, 1fr); }
+  /* One column on phones keeps the original account order: the column wrappers dissolve and slots sort by their order. */
+  .web-quota-columns { display: flex; flex-direction: column; }
+  .web-quota-column { display: contents; }
   .web-shell:not(:has(.web-has-detail)) { grid-template-rows: auto minmax(0, 1fr) auto; }
   .web-shell:not(:has(.web-has-detail)) .web-main { padding-block: 12px 8px; }
   .web-heading { gap: 8px; margin-bottom: 12px; }
