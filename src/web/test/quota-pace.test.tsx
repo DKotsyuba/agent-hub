@@ -7,7 +7,7 @@ import { quotaPace as decodePaceDto, type Overview } from '@agent-hub/domain';
 import { LocaleProvider } from '../../i18n';
 import { createLocaleTools } from '../../locales';
 import { paceAccount, paceDto, paceForSnapshot, paceOrderView, paceReserveView, paceWindowView, quotaPace, quotaSnapshot,
-  type PaceBinding, type QuotaPace } from '../../../packages/view-model/src/index';
+  type PaceBinding, type PaceWindow, type QuotaPace } from '../../../packages/view-model/src/index';
 import { pace, paceAt, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
 
 // The shared web client binds a same-origin base URL at module load; the renderer needs no network.
@@ -41,6 +41,65 @@ function tone(html: string, text: string) {
   assert.ok(match, `no badge reads "${text}"`);
   return match[1]!;
 }
+
+/** A copy of the fixture where the five-hour Claude window burns and the steady week holds the burn for both bindings: Agent Quota 0.4.7's report. */
+function heldView(edit: (windows: PaceWindow[]) => void = () => {}): QuotaPace {
+  const view = structuredClone(pace), claude = paceAccount(view, 'acct-claude')!, [session, week] = claude.windows;
+  const ref = (item: PaceWindow) => ({ lane: item.lane, source: item.source, window: item.window });
+  Object.assign(session!, { paceState: 'burn', reason: 'surplus_before_reset', surplus: 20, projectedLeft: 30 });
+  Object.assign(week!, { paceState: 'steady', reason: 'on_pace' });
+  for (const binding of claude.bindings) Object.assign(binding, { bindingWindow: ref(week!), suppressedBurnWindow: ref(session!), paceState: 'steady' });
+  edit(claude.windows);
+  return view;
+}
+
+/** The markup of one window row of a card, from its title to the next row. */
+function rowOf(html: string, title: string) {
+  const start = html.indexOf(`<strong>${title}</strong>`);
+  assert.ok(start >= 0, `a row titled ${title}`);
+  const end = html.indexOf('<div class="web-quota-row"', start);
+  return html.slice(start, end < 0 ? undefined : end);
+}
+
+test('a burn window that the steady longer window holds reads «Сдержано» with a muted line, never a spending priority', () => {
+  const view = heldView(), body = primary(card('acct-claude', now, view)), session = rowOf(body, 'Окно 5 ч');
+  assert.equal(tone(session, 'Сдержано'), 'neutral');
+  assert.match(session, /title="Расход сдержан: запас есть, но более длинное окно идёт ровно">Сдержано</);
+  assert.match(session, /<p class="web-quota-forecast">запас есть, но окно 7 дн\. идёт ровно — дожигать не нужно<\/p>/);
+  // No priority colour, priority word or leftover claim survives on the window; its balance, reset and burn rate stay.
+  assert.doesNotMatch(session, /data-tone="priority"|Дожечь|приоритет расхода|сгорит при сбросе|выше равномерного/);
+  assert.match(session, /web-quota-value">38\s%</);
+  assert.match(session, /<div class="web-quota-bar">/);
+  assert.match(session, /aria-valuetext="38\s% · Расход сдержан: запас есть, но более длинное окно идёт ровно[^"]*"/);
+  assert.match(session, /<div class="web-quota-row-meta"><time [^>]*>[^<]*2[^<]*<\/time><span>расход [^<]*%\/мин<\/span>/, 'the reset clock and the burn rate stay');
+  // The week is simply even, and so are the models the held window governs: nothing in the card claims a priority.
+  assert.doesNotMatch(rowOf(body, 'Окно 7 дн.'), /Сдержано/);
+  assert.doesNotMatch(body, /data-tone="priority"|Дожечь|приоритет расхода/);
+  // The same card reads "Held" in English.
+  const english = primary(card('acct-claude', now, view, 'en'));
+  assert.equal(tone(english, 'Held'), 'neutral');
+  assert.match(english, /title="Spending priority held: a longer window is on pace, so there is no need to burn">Held</);
+  assert.match(english, /<p class="web-quota-forecast">surplus, but the weekly window is on pace — no need to burn<\/p>/);
+  assert.match(english, /aria-valuetext="38\s?% · Spending priority held[^"]*"/);
+  assert.doesNotMatch(english, /Burn first|burn priority|data-tone="priority"|expires at reset/);
+  // The Overview no longer ranks the account as a burn priority: it follows the accounts that burn, led by its even week.
+  const summary: NonNullable<Overview['quota']> = { accounts: 7, known: 6, unknown: 1, exhausted: 1, stale: 1, lowest: null };
+  const page = (paced: QuotaPace) => render(<OverviewQuota summary={summary} snapshot={quotaSnapshot(snapshotOf(pace))} pace={paced} now={now} />);
+  const accounts = (html: string) => [...html.matchAll(/href="\/quota\?account=([^"]+)"/g)].map(match => match[1]);
+  const overview = page(view);
+  assert.deepEqual(accounts(overview), ['acct-codex-done', 'acct-opencode', 'acct-claude-low', 'acct-glm', 'acct-claude', 'acct-codex', 'acct-claude-stale']);
+  const week = new RegExp('<a [^>]*href="/quota\\?account=acct-claude"[\\s\\S]*?</a>').exec(overview)![0];
+  assert.match(week, /Окно 7 дн\./);
+  assert.match(week, /до сброса 9 ч/);
+  assert.doesNotMatch(week, /Сдержано|Дожечь|data-tone="priority"/);
+  // With more left in the week the held window represents the account: the held badge, a neutral bar and its reset.
+  const led = new RegExp('<a [^>]*href="/quota\\?account=acct-claude"[\\s\\S]*?</a>').exec(page(heldView(windows => Object.assign(windows[1]!, { remaining: 60, lastRemaining: 60 }))))![0];
+  assert.match(led, /Окно 5 ч/);
+  assert.equal(tone(led, 'Сдержано'), 'neutral');
+  assert.match(led, /<span class="web-quota-bar">/);
+  assert.match(led, /до сброса 2 ч/);
+  assert.doesNotMatch(led, /Дожечь|data-tone="priority"/);
+});
 
 test('the 13% / 9 h Claude window is a burn priority, never an orange "Средний"', () => {
   const body = primary(card('acct-claude'));

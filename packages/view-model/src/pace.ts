@@ -2,7 +2,7 @@
  * The producer owns every state, threshold and score; Hub validates the payload, ages the evidence against the
  * page clock and renders the result. Clocks use epoch seconds like the rest of the Quota view model. */
 import { type QuotaPace as QuotaPaceDto } from '../../domain/src/index.ts';
-import { array, bool, type Decoded, nullable, number, object, oneOf, text as string } from '../../domain/src/schema.ts';
+import { array, bool, type Decoded, nullable, number, object, oneOf, optional, text as string } from '../../domain/src/schema.ts';
 import type { Tone } from './quota.ts';
 
 /** The only pace schema and policy this view reads; anything else is unavailable pace, never capacity. */
@@ -54,6 +54,8 @@ const producerWindow = object({
 });
 const producerBinding = object({
   provider: string, model: string, native_model: string, governing_windows: array(ref), binding_window: nullable(ref),
+  // The burn window a steady binding window holds. Added in 0.4.7 within schema 1: an older service omits it.
+  suppressed_burn_window: optional(nullable(ref)),
   pace_state: paceState, eligibility, reason_code: string, base_score: nullable(number), effective_score: nullable(number), valid_until: nullable(number),
   reserve: nullable(reserve), evidence: oneOf('fresh', 'stale', 'missing'), newest_observed_at: nullable(number),
 });
@@ -91,10 +93,12 @@ function windowView(value: Decoded<typeof producerWindow>): PaceWindow {
 
 /** Renames one validated producer binding and its owner reserve. */
 function bindingView(value: Decoded<typeof producerBinding>): PaceBinding {
-  const { native_model, governing_windows, binding_window, pace_state, reason_code, base_score, effective_score, valid_until, newest_observed_at,
-    reserve, ...identity } = value;
+  const { native_model, governing_windows, binding_window, suppressed_burn_window, pace_state, reason_code, base_score, effective_score, valid_until,
+    newest_observed_at, reserve, ...identity } = value;
   return {
     ...identity, nativeModel: native_model, governingWindows: governing_windows, bindingWindow: binding_window, paceState: pace_state,
+    // Without the reference every burn window binds, so nothing is held.
+    suppressedBurnWindow: suppressed_burn_window ?? null,
     reason: reason_code, score: base_score, effectiveScore: effective_score, validUntil: at(valid_until), newestObservedAt: at(newest_observed_at),
     reserve: reserve && { threshold: reserve.threshold_percent, status: reserve.status, remaining: reserve.remaining_percent,
       headroom: reserve.headroom_pp, projectedHeadroom: reserve.projected_headroom_pp },
@@ -180,12 +184,31 @@ export function paceBinding(account: PaceAccount | undefined, model: { provider:
 /** Tone of each pace state. Burn is the distinct `priority` colour; warning stays reserved for genuine depletion. */
 export const PACE_TONE: Record<PaceState, Tone> = { burn: 'priority', steady: 'text', conserve: 'warn', exhausted: 'error', unknown: 'muted' };
 
+/** The steady binding window that holds a burning window's priority, or null when nothing does: every binding of the account that governs
+ * `window` must still stand at `now`, name `window` as the burn it suppresses and not bind it. Without the reference every burn window binds. */
+export function paceHeldBy(account: PaceAccount | undefined, window: PaceWindow, now: number): PaceRef | null {
+  if (window.paceState !== 'burn') return null;
+  let holder: PaceRef | null = null;
+  for (const binding of account?.bindings ?? []) {
+    if (!binding.governingWindows.some(ref => sameWindow(ref, window))) continue;
+    if (!sameWindow(binding.suppressedBurnWindow, window) || sameWindow(binding.bindingWindow, window)
+        || binding.validUntil === null || binding.validUntil <= now) return null;
+    // Name the shared window when one holds the burn; a model-scoped holder only when no shared one does.
+    const candidate = binding.bindingWindow;
+    if (!holder || (holder.lane.startsWith('model:') && candidate && !candidate.lane.startsWith('model:'))) holder = candidate;
+  }
+  return holder;
+}
+
 /** One pace window judged again at the page clock. */
 export interface PaceWindowView {
   window: PaceWindow;
   /** Aged state: evidence that expired since the producer evaluated is unknown, never a kept state. */
   state: PaceState;
+  /** Tone of the aged state. A burn that is held keeps the neutral tone of even pace, never the priority colour. */
   tone: Tone;
+  /** The binding window that holds this window's burn while the evidence of every governing binding stands; null unless the window burns held. */
+  held: PaceRef | null;
   /** The producer's evidence is still valid at `now`. */
   fresh: boolean;
   /** A reliable projection that is still valid; only then may a forecast be shown. */
@@ -208,16 +231,18 @@ export interface PaceWindowView {
   age: number | null;
 }
 
-/** Ages one producer window: an exhaustion latch holds until its reset, other evidence until it expires. */
-export function paceWindowView(window: PaceWindow, now: number): PaceWindowView {
+/** Ages one producer window: an exhaustion latch holds until its reset, other evidence until it expires. Given its account's bindings,
+ * a burn they all hold is no priority; without them the window is judged by its own evidence alone. */
+export function paceWindowView(window: PaceWindow, now: number, account?: PaceAccount): PaceWindowView {
   const resetPassed = window.resetAt !== null && window.resetAt <= now;
   const expired = resetPassed || !window.latched && window.validUntil !== null && window.validUntil <= now;
   const state: PaceState = expired ? 'unknown' : window.paceState;
   const known = !expired && state !== 'unknown' && window.remaining !== null;
   const reliable = known && window.projection === 'reliable' && window.projectedLeft !== null;
   const leftover = reliable ? Math.max(0, window.projectedLeft!) : null;
+  const held = state === 'burn' ? paceHeldBy(account, window, now) : null;
   return {
-    window, state, tone: PACE_TONE[state], fresh: !expired, reliable, known,
+    window, state, tone: held ? PACE_TONE.steady : PACE_TONE[state], fresh: !expired, reliable, known, held,
     ahead: known && window.surplus !== null && window.surplus > 0 ? Math.round(window.surplus) : null,
     behind: known && window.surplus !== null && window.surplus < 0 ? Math.round(-window.surplus) : null,
     leftover, runsOut: reliable && window.projectedLeft! < 0, runsOutAt: reliable && window.projectedLeft! < 0 ? window.runoutAt : null,
@@ -252,13 +277,15 @@ export function paceReserveView(account: PaceAccount | undefined): PaceReserveVi
 /** The window that represents an account in a compact summary. */
 export interface PaceFocus { window: PaceWindow; view: PaceWindowView; rank: number; urgency: number }
 
-/** 0 exhausted · 1 conserve (soonest run-out, then lowest remaining) · 2 burn (highest score) · 3 steady (lowest remaining) · 4 unknown. */
+/** 0 exhausted · 1 conserve (soonest run-out, then lowest remaining) · 2 burn (highest score) · 3 even pace or a held burn (lowest remaining)
+ * · 4 unknown. */
 function focusOrder(view: PaceWindowView): [number, number] {
   const window = view.window;
   if (view.state === 'exhausted') return [0, view.toReset ?? Infinity];
   if (view.state === 'conserve') return [1, view.runsOutAt ?? window.remaining ?? 0];
-  if (view.state === 'burn') return [2, -(window.score ?? 0)];
-  if (view.state === 'steady') return [3, window.remaining ?? 0];
+  // A burn every binding holds asks nothing of the owner: it ranks with even pace, by the lowest balance.
+  if (view.state === 'burn' && !view.held) return [2, -(window.score ?? 0)];
+  if (view.state === 'steady' || view.held) return [3, window.remaining ?? 0];
   return [4, 0];
 }
 
@@ -267,7 +294,7 @@ function focusOrder(view: PaceWindowView): [number, number] {
 export function paceAccountFocus(account: PaceAccount | undefined, now: number): PaceFocus | null {
   let best: PaceFocus | null = null, bestTie: [number, number] = [0, 0];
   for (const window of account?.windows ?? []) {
-    const view = paceWindowView(window, now), order = focusOrder(view);
+    const view = paceWindowView(window, now, account), order = focusOrder(view);
     const tie: [number, number] = [Number(window.lane.startsWith('model:')), (window.periodSeconds ?? Infinity)];
     if (!best || order[0] < best.rank || order[0] === best.rank && (order[1] < best.urgency
         || order[1] === best.urgency && (tie[0] < bestTie[0] || tie[0] === bestTie[0] && tie[1] < bestTie[1]))) {
@@ -279,8 +306,8 @@ export function paceAccountFocus(account: PaceAccount | undefined, now: number):
 }
 
 /** Whether a reference names exactly this window. */
-function sameWindow(ref: PaceRef | null, window: PaceWindow): boolean {
-  return ref !== null && ref.lane === window.lane && ref.source === window.source && ref.window === window.window;
+function sameWindow(ref: PaceRef | null | undefined, window: PaceWindow): boolean {
+  return !!ref && ref.lane === window.lane && ref.source === window.source && ref.window === window.window;
 }
 
 /** An ordered model with the state its evidence still supports at the page clock. */

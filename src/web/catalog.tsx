@@ -175,11 +175,11 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
           <span className="sr-only">{label('Banked resets')} </span><RotateCcw aria-hidden="true" className="mr-1 size-3" />{n(credits.count)}
         </span>}
         {!view && account.latches.some(latch => latch.active) && focus.rank !== 0 && <StatusBadge state="exhausted" />}
-        {view && (state === 'burn' || state === 'conserve' || state === 'unknown') && <PaceBadge state={state} />}
+        {view && (state === 'burn' || state === 'conserve' || state === 'unknown') && <PaceBadge state={state} held={view.held !== null} />}
         {value === null ? <span className="web-muted">{label('quota unknown')}</span> : <span className="web-quota-value">{percent(value)}</span>}</span></span>
     {value !== null && <span className="web-quota-bar" data-tone={view ? paceTone(view.tone) : stale ? undefined : legacy!.tone}>
       <Progress value={Math.max(0, Math.min(value, 100))} aria-label={title + ' · ' + window + ' · ' + label('Remaining')}
-        aria-valuetext={percent(value) + (view ? ' · ' + paceTitle(view.state, label) : '')
+        aria-valuetext={percent(value) + (view ? ' · ' + paceTitle(view.state, label, view.held !== null) : '')
           + (even === null ? '' : ' · ' + label('Expected remaining') + ' ' + percent(even))} />
       {even !== null && <span className="web-quota-pace-marker" aria-hidden="true"
         style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }} />}
@@ -355,12 +355,12 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const resetMs = resetAt !== null && Math.abs(resetAt * 1000) <= 8.64e15 ? resetAt * 1000 : null;
   return <div className="web-quota-row" data-stale={stale || undefined}>
     <div className="web-quota-row-heading"><strong>{title}</strong>
-      <span className="web-quota-reading">{judged ? view && <PaceBadge state={view.state} /> : riskVisible && <StatusBadge state={risk} />}
+      <span className="web-quota-reading">{judged ? view && <PaceBadge state={view.state} held={view.held !== null} /> : riskVisible && <StatusBadge state={risk} />}
         <span className="web-quota-value">{shown !== null ? percent(shown) : label('Unknown')}</span></span></div>
     {shown === null ? <div className="web-quota-track" aria-hidden="true" /> :
       <div className="web-quota-bar" data-tone={tone}>
         <Progress value={Math.max(0, Math.min(shown, 100))} aria-label={title + ' · ' + label('Remaining')}
-          aria-valuetext={percent(shown) + (judged ? ' · ' + paceTitle(view?.state ?? 'unknown', label) : '')
+          aria-valuetext={percent(shown) + (judged ? ' · ' + paceTitle(view?.state ?? 'unknown', label, !!view?.held) : '')
             + (even === null ? '' : ' · ' + label('Expected remaining') + ' ' + percent(even))} />
         {even !== null && pace?.marker !== false && <span className="web-quota-pace-marker" aria-hidden="true"
           style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }}
@@ -392,12 +392,13 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
     || (windowSeconds(a.window) ?? Infinity) - (windowSeconds(b.window) ?? Infinity));
   const seconds = now / 1000;
   const samples = windows.map(window => ({ ...quotaWindowForecast(window, seconds), burn: window.burn }));
-  // A snapshot window and its pace twin share the exact `(lane, source, window)` identity.
-  const judged = windows.map(window => { const twin = paceWindow(pace, window); return twin ? paceWindowView(twin, seconds) : undefined; });
+  // A snapshot window and its pace twin share the exact `(lane, source, window)` identity. Judged with its account's bindings, a burn
+  // they all hold is no priority.
+  const judged = windows.map(window => { const twin = paceWindow(pace, window); return twin ? paceWindowView(twin, seconds, pace) : undefined; });
   // A model is judged by its binding's governing window; the model's own balance fills the bar.
   const modelPace = account.models.map(model => {
     const binding = paceBinding(pace, model), governing = binding?.bindingWindow ? paceWindow(pace, binding.bindingWindow) : undefined;
-    return binding ? { binding, view: governing ? paceWindowView(governing, seconds) : null } : undefined;
+    return binding ? { binding, view: governing ? paceWindowView(governing, seconds, pace) : null } : undefined;
   });
   const reserve = paceReserveView(pace);
   // Pace ages an exhaustion with its evidence, so a reset that passed clears it; the legacy snapshot only knows

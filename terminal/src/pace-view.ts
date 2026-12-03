@@ -1,15 +1,18 @@
 /** Pace presentation of the Quota tab and the Overview card: the terminal twin of the web pace display.
  * The producer owns every state, threshold and score; this module only names what it decided, in the same words as
  * the web, so both projections read alike. Warning colours stay reserved for genuine depletion. */
-import { paceReserveView, span, type PaceAccount, type PaceState, type PaceWindowView, type QuotaPace, type Tone } from '../../packages/view-model/src/index.ts';
+import { paceReserveView, span, type PaceAccount, type PaceRef, type PaceState, type PaceWindowView, type QuotaPace, type Tone } from '../../packages/view-model/src/index.ts';
 
 /** One stretch of text with its display tone. */
 export interface PaceText { text: string; tone: Tone }
-/** Badge texts of the pace states. */
-export type PaceBadge = 'BURN FIRST' | 'EVEN PACE' | 'CONSERVE' | 'EXHAUSTED' | 'UNKNOWN';
+/** Badge texts of the pace states and of a burn every binding of the account holds. */
+export type PaceBadge = 'BURN FIRST' | 'HELD' | 'EVEN PACE' | 'CONSERVE' | 'EXHAUSTED' | 'UNKNOWN';
 
 /** Badge of each pace state. The text names the state, so the colour is never the only signal. */
 export const PACE_BADGE: Record<PaceState, PaceBadge> = { burn: 'BURN FIRST', steady: 'EVEN PACE', conserve: 'CONSERVE', exhausted: 'EXHAUSTED', unknown: 'UNKNOWN' };
+
+/** Badge of a judged window: a burn every binding of its account holds reads HELD, never BURN FIRST. */
+export function windowBadge(view: PaceWindowView): PaceBadge { return view.held ? 'HELD' : PACE_BADGE[view.state]; }
 
 /** Colour of a pace text line: the priority, warning and error tones carry over; even pace and unknown stay dim. */
 export function paceTextTone(tone: Tone): Tone { return tone === 'priority' || tone === 'warn' || tone === 'error' ? tone : 'muted'; }
@@ -19,10 +22,12 @@ function decimal(value: number): string { return String(Math.round(value * 10) /
 /** Whole percentage points with the web's approximation mark. */
 function points(amount: number): string { return `~${Math.abs(Math.round(amount))} pp`; }
 
-/** Why a window holds its state, then what its valid reliable projection says; a thin or aged window states only that.
+/** Why a window holds its state, then what its valid reliable projection says; a thin or aged window states only that. A burn every binding
+ * of the account holds claims no priority and no leftover: it names the window that holds it, by its key unless `name` titles it.
  * The sentence the web builds, as toned parts: the state and forecast in the state's tone, the separators dim. */
-export function paceForecast(view: PaceWindowView, now: number): PaceText[] {
+export function paceForecast(view: PaceWindowView, now: number, name: (held: PaceRef) => string = held => `${held.window.replaceAll('_', ' ')} window`): PaceText[] {
   const tone = paceTextTone(view.tone);
+  const held = view.held;
   // Only a still-valid reliable projection may claim a leftover, a run-out or lasting until the reset.
   const projection = !view.reliable ? [] : view.runsOut
     ? [view.runsOutAt !== null && view.runsOutAt > now ? `runs out in ~${span(view.runsOutAt - now)}` : 'runs out before reset']
@@ -32,7 +37,8 @@ export function paceForecast(view: PaceWindowView, now: number): PaceText[] {
   // Unknown evidence keeps its age: a reset that passed waits for a new sample, never a kept state.
   const evidence = view.age === null ? 'no data'
     : view.window.resetAt !== null && view.toReset === null ? 'waiting for a sample after reset' : `sampled ${span(view.age)} ago`;
-  const words = view.state === 'burn'
+  const words = held ? [`surplus, but the ${name(held)} is on pace — no need to burn`]
+    : view.state === 'burn'
     ? ['burn priority', ...(view.ahead === null ? [] : [`${points(view.ahead)} above even pace`]), ...projection, ...thin]
     : view.state === 'conserve' ? [...projection, ...(view.behind === null ? [] : [`${points(view.behind)} below even pace`]), ...thin]
     : view.state === 'steady' ? [...projection, ...thin]

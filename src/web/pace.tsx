@@ -40,17 +40,21 @@ const BADGE: Record<PaceState, { label: string; title: string; tone: 'priority' 
   unknown: { label: 'Pace unknown', title: 'Pace unknown title', tone: 'neutral' },
 };
 
-/** Full name of a pace state, for tooltips and accessible values. */
-export function paceTitle(state: PaceState, label: (key: string) => string) { return label(BADGE[state].title); }
+/** The badge of a burn every binding of the account holds: neutral, never the priority colour. */
+const HELD = { label: 'Pace held', title: 'Pace held title', tone: 'neutral' } as const;
 
-/** The state badge: its text names the state, so the colour is never the only signal. */
-export function PaceBadge({ state }: { state: PaceState }) {
+/** Full name of a pace state, for tooltips and accessible values; a held burn names the hold instead of the priority. */
+export function paceTitle(state: PaceState, label: (key: string) => string, held = false) { return label(held ? HELD.title : BADGE[state].title); }
+
+/** The state badge: its text names the state, so the colour is never the only signal. A held burn reads "Held". */
+export function PaceBadge({ state, held = false }: { state: PaceState; held?: boolean }) {
   const { label } = useWebText();
-  const badge = BADGE[state];
+  const badge = held ? HELD : BADGE[state];
   return <StatusBadge state={badge.label} tone={badge.tone} title={label(badge.title)} />;
 }
 
-/** Why a window's state holds, then what its valid reliable projection says; a thin or aged window states only that. */
+/** Why a window's state holds, then what its valid reliable projection says; a thin or aged window states only that.
+ * A burn every binding holds claims no priority and no leftover: it names the window that holds it. */
 export function paceForecast(view: PaceWindowView, text: Text, now: number) {
   const { label, percent, n } = text;
   const points = (amount: number) => n(amount) + ' ' + label('pp');
@@ -69,7 +73,9 @@ export function paceForecast(view: PaceWindowView, text: Text, now: number) {
   const evidence = view.age === null ? label('Pace no evidence')
     : view.window.resetAt !== null && view.toReset === null ? label('Pace awaiting sample')
     : label('Pace evidence age').replace('{time}', duration(view.age));
-  const parts = view.state === 'burn' ? [label('Burn priority'), ...ahead, ...projection, ...thin]
+  const held = view.held;
+  const parts = held ? [label('Pace held by').replace('{window}', () => quotaWindowName(held, key => label(key).toLocaleLowerCase(), false))]
+    : view.state === 'burn' ? [label('Burn priority'), ...ahead, ...projection, ...thin]
     : view.state === 'conserve' ? [...projection, ...behind, ...thin]
     : view.state === 'steady' ? [...projection, ...thin]
     : view.state === 'exhausted' ? [label('Exhausted'), ...reset]
