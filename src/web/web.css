@@ -112,6 +112,8 @@ html {
 /* Quota cards differ a lot in height: two independent columns, so each card sits right under the previous one (no row gaps). */
 .web-quota-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--web-gap); align-items: start; margin-block: var(--web-gap); }
 .web-quota-column { display: grid; gap: var(--web-gap); min-width: 0; align-content: start; }
+.web-quota-slot { min-width: 0; }
+.web-quota-slot > * { min-width: 0; max-width: 100%; }
 .web-page .panel { margin-bottom: 0; }
 .web-page .panel-heading { gap: 12px; padding: 14px var(--web-card-gutter); flex-wrap: wrap; }
 .web-page .panel-heading h2, .web-detail-pane h2 { font-size: 1.125rem; line-height: 1.35; }
