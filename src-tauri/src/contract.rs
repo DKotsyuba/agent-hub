@@ -125,6 +125,9 @@ pub enum Resource {
     /// Retained IDE repository observations.
     #[serde(rename = "ide.observe")]
     IdeObserve,
+    /// Hub host process table and system totals sampled from Linux `/proc`; Hub server only.
+    #[serde(rename = "system.processes")]
+    SystemProcesses,
 }
 
 impl Resource {
@@ -162,6 +165,7 @@ impl Resource {
             | Self::BridgeDeliveries
             | Self::BridgeIncidents => "bridge",
             Self::IdeIdentity | Self::IdeObserve => "ide",
+            Self::SystemProcesses => "system",
         }
     }
 
@@ -202,6 +206,7 @@ impl Resource {
             Self::BridgeIncidents => "incidents",
             Self::IdeIdentity => "doctor",
             Self::IdeObserve => "observe",
+            Self::SystemProcesses => "procfs",
         }
     }
 
@@ -234,7 +239,7 @@ impl Resource {
         Duration::from_secs(match self {
             Self::RunModels | Self::RunLimits => 60,
             Self::QuotaStatus | Self::QuotaSnapshot | Self::QuotaPace => 15,
-            Self::PoolGet | Self::PoolRunProof => 2,
+            Self::PoolGet | Self::PoolRunProof | Self::SystemProcesses => 2,
             Self::WorktreeIdentity
             | Self::WorktreeList
             | Self::WorktreeInspect

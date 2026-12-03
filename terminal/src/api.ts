@@ -5,7 +5,8 @@ export type Resource =
   | 'quota.status' | 'quota.snapshot' | 'quota.pace'
   | 'hub.repositories' | 'worktree.identity' | 'worktree.list' | 'worktree.inspect'
   | 'pool.identity' | 'pool.list' | 'pool.get' | 'pool.run_proof' | 'pool.inventory_snapshot' | 'pool.completion_get' | 'pool.enrollment_get'
-  | 'bridge.identity' | 'bridge.overview' | 'bridge.deliveries' | 'bridge.incidents';
+  | 'bridge.identity' | 'bridge.overview' | 'bridge.deliveries' | 'bridge.incidents'
+  | 'system.processes';
 
 /** A source-preserving response from the existing native read contract. */
 export interface ReadResponse {

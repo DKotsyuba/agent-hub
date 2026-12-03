@@ -96,6 +96,7 @@ fn exact_closed_read_allowlist() {
         ("bridge.incidents", "incidents"),
         ("ide.identity", "doctor"),
         ("ide.observe", "observe"),
+        ("system.processes", "procfs"),
     ];
     for (resource, method) in expected {
         let read: ReadRequest =

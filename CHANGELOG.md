@@ -4,6 +4,13 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.34] - 2026-12-03
+
+### Added
+
+- System tab ("Система"): a readable monitor of the Hub server host. Totals show CPU usage (user/system/idle), load average, memory used/cached/swap and process/thread counts with five-minute CPU and memory sparklines. The process table lists a readable name (a truncated or interpreter `comm` gets its executable or script, e.g. `node · agent-hub server`; the full command line is in the tooltip and details), PID, parent PID, user, %CPU per core over a one-second sample, CPU time, threads, memory, state, age and the owning Agent Run agent with a link to its session. Sort by any column, search by name/user/PID/agent, filter All/Mine/Agents, 200 rows at a time with "show more"; it refreshes about every two seconds while visible and collapses to cards on phones.
+- The observer reads the new `system.processes` resource from Linux `/proc` (two samples a second apart, no `ps`/`top`); other platforms answer incompatible and the tab says the monitor is unavailable. Agent attribution comes from Agent Run's agent process view, matched by PID and start time, and extends to descendants through the process tree.
+
 ## [0.3.33] - 2026-12-03
 
 ### Fixed
@@ -361,6 +368,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.34]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.34
 [0.3.33]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.33
 [0.3.32]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.32
 [0.3.31]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.31

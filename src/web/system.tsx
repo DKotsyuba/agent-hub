@@ -1,0 +1,292 @@
+/** System tab: readable host totals with live sparklines and a sortable, filterable process table. */
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { SYSTEM_LIMITS, type ApiResponse, type SystemDirection, type SystemFilter, type SystemProcess, type SystemSnapshot, type SystemSort } from '@agent-hub/domain';
+import { defaultDirection, filterProcesses, sortProcesses, toggleSort } from '../../packages/view-model/src/index';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Choice, Panel } from '../components/hub-primitives';
+import { client, errorCode, LiveContext } from './data';
+import { Link, sessionHref, useWebText } from './ui';
+
+/** Delay after a completed read; the observer itself samples CPU over one second, so rows refresh about every two. */
+export const SYSTEM_POLL_MS = 1_000;
+/** Client-side sparkline history. */
+export const SYSTEM_HISTORY_MS = 5 * 60_000;
+
+/** One sparkline point: CPU busy share and memory used share, both 0..100. */
+export interface SystemPoint { at: number; cpu: number; memory: number }
+
+/** Latest read with its retained value after a failure. */
+type SystemRead = { value: ApiResponse<'system'> | null; error: string | null };
+
+/** Columns in table order; `wide` columns are hidden on narrow desktop widths and live in the details row. */
+const COLUMNS: { sort: SystemSort; label: string; numeric?: boolean; wide?: boolean }[] = [
+  { sort: 'name', label: 'System process' },
+  { sort: 'pid', label: 'System PID', numeric: true },
+  { sort: 'user', label: 'System user' },
+  { sort: 'cpu', label: 'System CPU', numeric: true },
+  { sort: 'time', label: 'System CPU time', numeric: true },
+  { sort: 'threads', label: 'System threads', numeric: true },
+  { sort: 'memory', label: 'System memory', numeric: true },
+  { sort: 'agent', label: 'System agent' },
+  { sort: 'state', label: 'System state', wide: true },
+  { sort: 'started', label: 'System started', numeric: true, wide: true },
+];
+
+/** Adds a point, drops repeats of the same sample and points older than the history window. */
+export function appendPoint(history: readonly SystemPoint[], data: SystemSnapshot): SystemPoint[] {
+  if (history.at(-1)?.at === data.sampledAtMs) return [...history];
+  const total = data.memory.totalBytes;
+  const point = { at: data.sampledAtMs, cpu: Math.max(0, Math.min(100, 100 - data.cpu.idle)), memory: total ? data.memory.usedBytes / total * 100 : 0 };
+  return [...history, point].filter(item => item.at > data.sampledAtMs - SYSTEM_HISTORY_MS);
+}
+
+/** Formats CPU time as h:mm:ss. */
+export function cpuTime(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return Math.floor(seconds / 3600) + ':' + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60);
+}
+
+/** Formats bytes in KB/MB/GB (binary multiples) with locale digits. */
+function useBytes() {
+  const { label, tag } = useWebText();
+  const one = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 });
+  const zero = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
+  return (bytes: number | null) => {
+    if (bytes === null) return '—';
+    const units: [number, string][] = [[1024 ** 3, 'GB'], [1024 ** 2, 'MB'], [1024, 'KB']];
+    for (const [size, unit] of units) {
+      if (bytes >= size) {
+        const value = bytes / size;
+        return (value < 100 ? one : zero).format(value) + ' ' + label('System ' + unit);
+      }
+    }
+    return zero.format(bytes) + ' ' + label('System B');
+  };
+}
+
+/** Draws a 0..100 series over the history window. */
+function Sparkline({ points, pick, title }: { points: readonly SystemPoint[]; pick: (point: SystemPoint) => number; title: string }) {
+  if (points.length < 2) return <svg className="system-spark" viewBox="0 0 120 32" role="img" aria-label={title}><path className="system-spark-base" d="M 0 31 H 120" /></svg>;
+  const end = points.at(-1)!.at;
+  const x = (at: number) => 120 - (end - at) / SYSTEM_HISTORY_MS * 120;
+  const y = (value: number) => 31 - Math.max(0, Math.min(100, value)) / 100 * 29;
+  const line = points.map((point, index) => (index ? 'L ' : 'M ') + x(point.at).toFixed(1) + ' ' + y(pick(point)).toFixed(1)).join(' ');
+  const area = line + ' L ' + x(end).toFixed(1) + ' 31 L ' + x(points[0].at).toFixed(1) + ' 31 Z';
+  return <svg className="system-spark" viewBox="0 0 120 32" preserveAspectRatio="none" role="img" aria-label={title}>
+    <path className="system-spark-base" d="M 0 31 H 120" />
+    <path className="system-spark-area" d={area} />
+    <path className="system-spark-line" d={line} vectorEffect="non-scaling-stroke" />
+  </svg>;
+}
+
+/** One totals tile. */
+function Tile({ title, value, detail, children }: { title: string; value: ReactNode; detail: ReactNode; children?: ReactNode }) {
+  return <div className="web-metric system-tile"><span>{title}</span><strong>{value}</strong><span className="web-muted">{detail}</span>{children}</div>;
+}
+
+/** Host CPU, memory, load and counts with five-minute sparklines. */
+export function SystemTotals({ data, history }: { data: SystemSnapshot; history: readonly SystemPoint[] }) {
+  const { label, tag } = useWebText();
+  const bytes = useBytes();
+  const pct = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
+  const dec = new Intl.NumberFormat(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const n = new Intl.NumberFormat(tag);
+  const busy = Math.max(0, 100 - data.cpu.idle);
+  const { memory } = data;
+  return <div className="web-metrics system-totals">
+    <Tile title={label('System CPU usage')} value={pct.format(busy) + ' %'}
+      detail={label('System user short') + ' ' + pct.format(data.cpu.user) + ' % · ' + label('System system short') + ' ' + pct.format(data.cpu.system) + ' % · ' + label('System idle short') + ' ' + pct.format(data.cpu.idle) + ' %'}>
+      <Sparkline points={history} pick={point => point.cpu} title={label('System CPU history')} />
+    </Tile>
+    <Tile title={label('System memory usage')} value={bytes(memory.usedBytes) + ' ' + label('System of') + ' ' + bytes(memory.totalBytes)}
+      detail={label('System cached') + ' ' + bytes(memory.cachedBytes) + ' · ' + label('System swap') + ' ' + (memory.swapTotalBytes ? bytes(memory.swapUsedBytes) + ' ' + label('System of') + ' ' + bytes(memory.swapTotalBytes) : '—')}>
+      <Sparkline points={history} pick={point => point.memory} title={label('System memory history')} />
+    </Tile>
+    <Tile title={label('System load')} value={data.load ? data.load.map(value => dec.format(value)).join(' · ') : '—'}
+      detail={label('System load detail').replace('{count}', n.format(data.cpuCount))} />
+    <Tile title={label('System processes')} value={n.format(data.processCount)}
+      detail={label('System threads total').replace('{count}', n.format(data.threadCount)) + ' · ' + label('System agent processes').replace('{count}', n.format(data.agentProcessCount))} />
+  </div>;
+}
+
+/** Agent attribution with a link to the agent's session view. */
+function AgentCell({ agent }: { agent: SystemProcess['agent'] }) {
+  const { label } = useWebText();
+  if (!agent) return <span className="web-muted">—</span>;
+  const title = [agent.name, agent.id, agent.runtime, agent.model, label(agent.via === 'process' ? 'System agent direct' : 'System agent descendant')].filter(Boolean).join(' · ');
+  return <span className="system-agent" title={title}>
+    <Link href={sessionHref(agent.id)} className="web-link">{agent.name ?? agent.id.slice(-10)}</Link>
+    {agent.model && <small className="web-muted">{agent.model}</small>}
+  </span>;
+}
+
+/** Details shown when a row is expanded: identity, timing and the full command line. */
+function ProcessDetails({ row, now }: { row: SystemProcess; now: number }) {
+  const { label, clock, duration, tag } = useWebText();
+  const n = new Intl.NumberFormat(tag);
+  return <div className="system-details">
+    <dl>
+      <div><dt>{label('System PID')}</dt><dd>{row.pid}</dd></div>
+      <div><dt>{label('System parent PID')}</dt><dd>{row.ppid}</dd></div>
+      <div><dt>{label('System user')}</dt><dd>{row.user ?? row.uid ?? '—'}</dd></div>
+      <div><dt>{label('System state')}</dt><dd>{label('System state ' + row.state)}</dd></div>
+      <div><dt>{label('System CPU time')}</dt><dd>{cpuTime(row.cpuTimeMs)}</dd></div>
+      <div><dt>{label('System threads')}</dt><dd>{n.format(row.threads)}</dd></div>
+      <div><dt>{label('System started')}</dt><dd>{row.startedAtMs === null ? '—' : clock(row.startedAtMs) + ' · ' + duration(Math.max(0, now - row.startedAtMs))}</dd></div>
+      <div><dt>{label('System agent')}</dt><dd><AgentCell agent={row.agent} /></dd></div>
+    </dl>
+    <div className="system-command"><span>{label('System command line')}</span><code>{row.command ?? '[' + row.comm + ']'}</code></div>
+  </div>;
+}
+
+/** The sortable process table; phones collapse rows to name, CPU, memory, threads and agent. */
+export function ProcessTable({ rows, sort, dir, onSort, now }: {
+  rows: readonly SystemProcess[]; sort: SystemSort; dir: SystemDirection; onSort: (sort: SystemSort) => void; now: number;
+}) {
+  const { label, tag, duration } = useWebText();
+  const bytes = useBytes();
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const detailsId = useId();
+  const pct = new Intl.NumberFormat(tag, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const n = new Intl.NumberFormat(tag);
+  const cell = (key: SystemSort, content: ReactNode, numeric = false, wide = false) =>
+    <td className={(numeric ? 'system-num' : '') + (wide ? ' system-wide' : '')} data-column={key}>
+      <span className="system-mobile-label" aria-hidden="true">{label(COLUMNS.find(column => column.sort === key)!.label)}</span>{content}
+    </td>;
+  return <div className="system-scroll">
+    <table className="system-table" aria-label={label('System processes')}>
+      <thead><tr>{COLUMNS.map(column => <th key={column.sort} scope="col" className={(column.numeric ? 'system-num' : '') + (column.wide ? ' system-wide' : '')}
+        aria-sort={column.sort === sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+        <button type="button" onClick={() => onSort(column.sort)}>
+          {label(column.label)}{column.sort === sort && (dir === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
+        </button>
+      </th>)}</tr></thead>
+      <tbody>{rows.map(row => {
+        const open = expanded === row.pid;
+        const toggle = () => setExpanded(current => current === row.pid ? null : row.pid);
+        return <Fragment key={row.pid}>
+          <tr className="system-row" data-state={open ? 'selected' : undefined} data-agent={row.agent ? '' : undefined} onClick={event => {
+            if ((event.target as Element).closest('a,button') || window.getSelection()?.isCollapsed === false) return;
+            toggle();
+          }}>
+            <th scope="row" data-column="name">
+              <button type="button" className="system-name" aria-expanded={open} aria-controls={open ? detailsId : undefined}
+                title={row.command ?? row.comm} onClick={toggle}>{row.name}</button>
+            </th>
+            {cell('pid', row.pid, true)}
+            {cell('user', row.user ?? row.uid ?? '—')}
+            {cell('cpu', pct.format(row.cpuPercent), true)}
+            {cell('time', cpuTime(row.cpuTimeMs), true)}
+            {cell('threads', n.format(row.threads), true)}
+            {cell('memory', bytes(row.memoryBytes), true)}
+            {cell('agent', <AgentCell agent={row.agent} />)}
+            {cell('state', label('System state ' + row.state), false, true)}
+            {cell('started', row.startedAtMs === null ? '—' : duration(Math.max(0, now - row.startedAtMs)), true, true)}
+          </tr>
+          {open && <tr className="system-details-row"><td colSpan={COLUMNS.length} id={detailsId}><ProcessDetails row={row} now={now} /></td></tr>}
+        </Fragment>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+/** Explains a missing table: unsupported platform, failed source or an empty filter. */
+export function SystemNotice({ outcome }: { outcome: string | undefined }) {
+  const { label } = useWebText();
+  return <p className={outcome === 'incompatible' ? 'web-empty' : 'web-warning'} role="status">
+    {label(outcome === 'incompatible' ? 'System unsupported' : 'System unavailable')}</p>;
+}
+
+/** Owns the query, visibility-scoped polling and client-side history. */
+export function SystemMonitor() {
+  const { label, tag } = useWebText();
+  const { visible, refresh, reportRead } = useContext(LiveContext);
+  const [sort, setSort] = useState<{ sort: SystemSort; dir: SystemDirection }>({ sort: 'cpu', dir: 'desc' });
+  const [filter, setFilter] = useState<SystemFilter>('all');
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState<number>(SYSTEM_LIMITS.default);
+  const [read, setRead] = useState<SystemRead>({ value: null, error: null });
+  const [history, setHistory] = useState<SystemPoint[]>([]);
+  const report = useRef(reportRead);
+  report.current = reportRead;
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQ(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const key = JSON.stringify([sort.sort, sort.dir, filter, q, limit]);
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let delay = SYSTEM_POLL_MS;
+    const query = { sort: sort.sort, dir: sort.dir, filter, q: q || undefined, limit };
+    /** Reads once, keeps the last good value on failure and schedules the next read after settlement. */
+    const tick = async () => {
+      try {
+        const value = await client.get('system', { query, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setRead({ value, error: null });
+        if (value.data) {
+          const data = value.data;
+          setHistory(old => appendPoint(old, data));
+          report.current?.(Date.now());
+        }
+        delay = SYSTEM_POLL_MS;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setRead(old => ({ value: old.value, error: errorCode(error) }));
+        delay = Math.min(delay * 2, 30_000);
+      }
+      timer = window.setTimeout(tick, delay);
+    };
+    void tick();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+    // The key encodes every query input.
+  }, [key, visible, refresh]);
+  const data = read.value?.data ?? null;
+  // Re-sorts and re-filters the rows already shown so a header click or typing answers before the next read.
+  const rows = useMemo(() => data ? sortProcesses(filterProcesses(data.items, filter, search, data.ownUid), sort.sort, sort.dir) : [], [data, filter, search, sort]);
+  const n = new Intl.NumberFormat(tag);
+  const outcome = read.value?.observations[0]?.outcome;
+  const agentsNote = data && data.agents !== 'ok' ? label('System agents ' + data.agents) : null;
+  return <div className="system-page">
+    {read.error && <p className="web-warning" role="status">{label(read.error)}</p>}
+    {!read.value && !read.error && <p className="web-muted" role="status">{label('Loading')}</p>}
+    {read.value && !data && <SystemNotice outcome={outcome} />}
+    {data && <>
+      <Panel title={label('System overview')} className="system-panel">
+        <div className="web-panel-body"><SystemTotals data={data} history={history} /></div>
+      </Panel>
+      <Panel title={label('System processes')} className="system-panel">
+        <div className="web-panel-body">
+          <div className="system-controls">
+            <label className="web-search system-search">{label('Search')}
+              <Input type="search" maxLength={200} value={search} placeholder={label('System search hint')} onChange={event => setSearch(event.target.value)} />
+            </label>
+            <div className="system-filters" role="group" aria-label={label('System filter')}>
+              {(['all', 'mine', 'agents'] as const).map(value => <Button key={value} type="button" size="sm" variant={filter === value ? 'default' : 'outline'}
+                aria-pressed={filter === value} onClick={() => { setFilter(value); setLimit(SYSTEM_LIMITS.default); }}>{label('System filter ' + value)}</Button>)}
+            </div>
+            <div className="system-sort-choice"><span>{label('System sort')}</span>
+              <Choice label={label('System sort')} value={sort.sort} options={COLUMNS.map(column => [column.sort, label(column.label)])}
+                onChange={value => setSort({ sort: value as SystemSort, dir: defaultDirection(value as SystemSort) })} />
+            </div>
+          </div>
+          {agentsNote && <p className="web-muted system-note">{agentsNote}</p>}
+          {rows.length ? <ProcessTable rows={rows} sort={sort.sort} dir={sort.dir} now={data.sampledAtMs}
+            onSort={column => setSort(current => toggleSort(current, column))} />
+            : <p className="web-empty">{label('System no matches')}</p>}
+          <div className="system-more">
+            <span className="web-muted">{label('System shown').replace('{shown}', n.format(rows.length)).replace('{total}', n.format(data.matched))}</span>
+            {data.matched > data.items.length && limit < SYSTEM_LIMITS.max && <Button type="button" variant="outline" size="sm"
+              onClick={() => setLimit(value => Math.min(SYSTEM_LIMITS.max, value + SYSTEM_LIMITS.default))}>{label('System show more')}</Button>}
+          </div>
+        </div>
+      </Panel>
+    </>}
+  </div>;
+}
