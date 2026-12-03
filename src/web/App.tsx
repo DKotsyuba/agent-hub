@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useViewportInsets } from './viewport';
-import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, GitBranch, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
+import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, GitBranch, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check, ListChecks } from 'lucide-react';
 import { version as webVersion } from '../../package.json';
 import type { Topic } from '@agent-hub/domain';
 import { Button } from '../components/ui/button';
@@ -18,6 +18,7 @@ import type { Inventory } from './lists';
 import { Expand, href, Link, Navigation, relativeTime, useWebText } from './ui';
 import { useAppUpdate } from './pwa';
 import { ModelSpeed } from './model-speed';
+import { Tasks } from './tasks';
 import { SystemMonitor } from './system';
 import { HeldAlert, HeldContext } from './held';
 import { heldState } from '../../packages/view-model/src/index';
@@ -29,6 +30,7 @@ const navigation = [
   ['worktrees', '/worktrees', 'Worktree', GitBranch],
   ['model-speed', '/model-speed', 'Model speed', ChartNoAxesCombined],
   ['system', '/system', 'System monitor', Cpu],
+  ['tasks', '/tasks', 'Tasks', ListChecks],
 ] as const;
 
 /** URL is the sole source of screen, selection, tab and filter identity. */
@@ -84,7 +86,7 @@ function CopyId({ id }: { id: string }) {
 
 /** Picks only the inventory and visible detail topics, plus its metadata dependencies. */
 function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | null, tab: string): Topic[] {
-  if (kind === 'model-speed' || kind === 'system') return [];
+  if (kind === 'model-speed' || kind === 'tasks' || kind === 'system') return [];
   if (!id) return [kind];
   if (kind === 'sessions') return [kind, `session:${id}:detail`,
     ...(tab !== 'result' ? [`session:${id}:initial-task` as Topic] : []),
@@ -138,7 +140,7 @@ export default function App() {
     if (health.value) setServerRelease(health.value.release);
   }, [health.value]);
   const updateAvailable = appUpdate.waiting || (!!serverRelease && serverRelease !== webVersion);
-  const transport = kind === 'model-speed' || kind === 'system'
+  const transport = kind === 'model-speed' || kind === 'tasks' || kind === 'system'
     ? (health.error ? 'disconnected' : health.value ? 'connected' : 'connecting') : live.connection;
   const unreachable = health.error === 'network_unavailable' && transport !== 'connected';
   const connection = unreachable ? 'Server unreachable' : transport;
@@ -280,7 +282,7 @@ export default function App() {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || settings
           || (event.target instanceof HTMLElement && event.target.closest('input,select,textarea,[contenteditable=true],[role=combobox],[role=dialog]'))) return;
-      const destination = /^[0-6]$/.test(event.key) ? navigation[+event.key] : undefined;
+      const destination = /^[0-7]$/.test(event.key) ? navigation[+event.key] : undefined;
       if (destination) go(destination[1]);
       if (event.key === 'r') setRefresh(value => value + 1);
       if (event.key === '?') setSettings(true);
@@ -377,7 +379,7 @@ export default function App() {
             </Button></DialogTrigger></RailHint>
             <DialogContent className="settings-dialog">
               <DialogTitle>{label('Settings')}</DialogTitle>
-              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–6 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
+              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–7 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
               <div className="web-settings-fields">
                 <span>{label('Appearance')}</span>
                 <Choice label={label('Appearance')} value={theme} options={['system', 'light', 'dark'].map(value => [value, label(value)])} onChange={setTheme} />
@@ -414,7 +416,7 @@ export default function App() {
             filter={<div className="web-overview-period"><Expand title={label('Period filter') + (query.has('from') || query.has('to') ? ' · ' + label('Filtered') : '')}>
               <Period query={query} update={update} />
             </Expand></div>} /> : kind === 'incidents'
-            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'model-speed' ? <ModelSpeed /> : kind === 'system' ? <SystemMonitor /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
+            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'model-speed' ? <ModelSpeed /> : kind === 'tasks' ? <Tasks /> : kind === 'system' ? <SystemMonitor /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}
         </div>
         {!immersive && <footer className="web-footer">
