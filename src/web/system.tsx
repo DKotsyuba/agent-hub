@@ -22,8 +22,8 @@ type SystemRead = { value: ApiResponse<'system'> | null; error: string | null };
 
 /** Columns in table order; `wide` columns are hidden on narrow desktop widths and live in the details row. */
 const COLUMNS: { sort: SystemSort; label: string; numeric?: boolean; wide?: boolean }[] = [
-  { sort: 'name', label: 'System process' },
   { sort: 'pid', label: 'System PID', numeric: true },
+  { sort: 'name', label: 'System process' },
   { sort: 'user', label: 'System user' },
   { sort: 'cpu', label: 'System CPU', numeric: true },
   { sort: 'time', label: 'System CPU time', numeric: true },
@@ -185,11 +185,11 @@ export function ProcessTable({ rows, sort, dir, onSort, now }: {
             if ((event.target as Element).closest('a,button') || window.getSelection()?.isCollapsed === false) return;
             toggle();
           }}>
+            {cell('pid', row.pid, true)}
             <th scope="row" data-column="name">
               <button type="button" className="system-name" aria-expanded={open} aria-controls={open ? detailsId : undefined}
                 title={row.command ?? row.comm} onClick={toggle}>{row.name}</button>
             </th>
-            {cell('pid', row.pid, true)}
             {cell('user', row.user ?? row.uid ?? '—')}
             {cell('cpu', pct.format(row.cpuPercent), true)}
             {cell('time', cpuTime(row.cpuTimeMs), true)}
