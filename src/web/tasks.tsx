@@ -1,10 +1,10 @@
 /** Tasks tab: task-level model statistics from Agent Stats `task_stats`, one sortable table per grouping. */
 import { useState } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, HelpCircle, Timer, X } from 'lucide-react';
 import type { Observation, TaskGroup, TaskStats } from '@agent-hub/domain';
 import { Choice, Panel } from '../components/hub-primitives';
 import {
-  defaultTaskDirection, sortTaskGroups, taskDuration, taskOutcomes, taskPeriod, taskQuotaPeriods, toggleTaskSort,
+  sortTaskGroups, taskDuration, taskOutcomes, taskPeriod, taskQuotaPeriods, toggleTaskSort,
   type TaskDirection, type TaskOutcomePart, type TaskSort,
 } from '../../packages/view-model/src/index';
 import { client, useRead } from './data';
@@ -15,8 +15,10 @@ const OUTCOME_TONE: Record<TaskOutcomePart['name'], string> = {
   accepted_first_pass: 'good', accepted_after_rework: 'good', reworked: 'warning', rejected: 'error', replaced: 'error', failed: 'error',
   implicit_ok: 'active', unrated: 'neutral',
 };
-/** Terminal task statuses listed in the tooltip of the tasks count. */
-const STATUSES = ['succeeded', 'failed', 'timed_out', 'cancelled', 'lost'] as const;
+/** Counters under the tasks count, in display order; a zero counter is not shown. */
+const STATUSES = [
+  ['succeeded', Check, 'good'], ['failed', X, 'error'], ['timed_out', Timer, 'warning'], ['cancelled', Ban, 'neutral'], ['lost', HelpCircle, 'error'],
+] as const;
 
 /** Replaces the `{name}` placeholders of a sentence with their values. */
 function fill(text: string, values: Record<string, string | number>): string {
@@ -36,13 +38,23 @@ export function TasksNotice({ observation }: { observation: Observation | undefi
   return <p className={unsupported || outcome === 'missing' || outcome === 'ok' ? 'web-empty' : 'web-warning'} role="status">{label(message)}</p>;
 }
 
-/** One sortable table per grouping; phones keep the key numbers as cards and drop the other columns. */
+/** One sortable table per grouping. The header names each column once; phones keep the key numbers as expandable cards. */
 export function TaskTable({ data }: { data: TaskStats }) {
   const { label, n, percent, date, tag } = useWebText();
-  const [sort, setSort] = useState<{ column: TaskSort; dir: TaskDirection }>({ column: 'count', dir: defaultTaskDirection('count') });
-  const periods = taskQuotaPeriods(data.groups);
+  const [sort, setSort] = useState<{ column: TaskSort; dir: TaskDirection }>({ column: 'count', dir: 'desc' });
+  const [open, setOpen] = useState<number | null>(null);
+  const groups = data.groups;
+  const periods = taskQuotaPeriods(groups);
+  const hasCost = groups.some(group => (group.priced ?? 0) > 0);
+  const hasOutcome = groups.some(group => group.outcome.rated > 0);
+  /** A column without a single sample in this result folds into a muted note instead of a column of dashes. */
+  const missing = [
+    !groups.some(group => (group.priced ?? 0) > 0) && 'Cost will appear once models have prices',
+    !groups.some(group => group.outcome.rated > 0) && 'No ratings yet',
+  ].filter((text): text is string => !!text);
   const units = { s: label('Duration seconds'), min: label('Duration minutes'), h: label('Duration hours') };
   const whole = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
+  const compact = new Intl.NumberFormat(tag, { notation: 'compact', maximumFractionDigits: 1 });
   const median = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 });
   const score = new Intl.NumberFormat(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money = new Intl.NumberFormat(tag, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 3 });
@@ -54,21 +66,23 @@ export function TaskTable({ data }: { data: TaskStats }) {
   const percentileNote = (method: string | undefined) => method === 'log_buckets_1pct' ? label('Percentiles log_buckets_1pct')
     : method === undefined || method === 'exact' ? label('Percentiles exact') : method;
   const since = data.window_start_unix_ns === undefined ? '—' : date(new Date(Number(BigInt(data.window_start_unix_ns) / 1_000_000n)).toISOString());
-  /** Sort button of one column; `aria-sort` names the active column and its direction. */
-  const head = (column: TaskSort, text: string) => {
+  /** Sort button of one column; `aria-sort` names the active column and its direction. `title` explains the column once. */
+  const head = (column: TaskSort, text: string, title?: string) => {
     const active = sort.column === column;
-    return <th key={column} scope="col" data-column={column} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+    return <th key={column} scope="col" data-column={column} className="tasks-num" title={title}
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
       <button type="button" onClick={() => setSort(current => toggleTaskSort(column, current))}>
         {text}{active ? sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} /> : null}
       </button>
     </th>;
   };
-  /** Value cell; the column caption is repeated inside for phone cards, where the header is hidden. */
-  const cell = (column: string, text: string, value: string, note?: string, title?: string, keyNumber = false) =>
-    <td key={column} data-column={column} className={keyNumber ? 'tasks-cell tasks-key-number' : 'tasks-cell'}>
+  /** One numeric cell: the value leads, an optional muted note stays on one line. `primary` cells stay on the phone card. */
+  const cell = (column: string, text: string, value: string, note?: string, options: { title?: string; primary?: boolean; bar?: number | null } = {}) =>
+    <td key={column} data-column={column} className="tasks-cell tasks-num" data-primary={options.primary || undefined}>
       <span className="tasks-mobile-label" aria-hidden="true">{text}</span>
-      <strong title={title}>{value}</strong>
-      {note && <small>{note}</small>}
+      {options.bar != null && <span className="tasks-track" aria-hidden="true"><span style={{ width: Math.round(options.bar * 100) + '%' }} /></span>}
+      <strong title={options.title}>{value}</strong>
+      {note && <small className="tasks-note">{note}</small>}
     </td>;
   /** Second line of the row heading: the dimension the grouping adds to the model. */
   const detail = (group: TaskGroup): string | null => {
@@ -80,62 +94,79 @@ export function TaskTable({ data }: { data: TaskStats }) {
       default: return null;
     }
   };
+  const rangeNote = label('Time is the median per task; under the wall time is the P10–P90 range of the central 80 % of tasks.');
   return <>
     <p className="tasks-meta">{label('Tasks period ' + data.window)} · {fill(label('Since {date}'), { date: since })} · {percentileNote(data.percentile_method)}</p>
+    {missing.length > 0 && <p className="tasks-notes">{missing.map(label).join(' · ')}</p>}
     <div className="tasks-scroll"><table className="tasks-table">
       <thead><tr>
-        {head('model', label('Tasks model'))}
+        <th scope="col" data-column="model" className="tasks-key"
+          aria-sort={sort.column === 'model' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+          <button type="button" onClick={() => setSort(current => toggleTaskSort('model', current))}>{label('Tasks model')}
+            {sort.column === 'model' ? (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}</button>
+        </th>
         {head('count', label('Tasks count'))}
         {head('success_rate', label('Success rate'))}
-        {head('wall_s', label('Wall time'))}
+        {head('wall_s', label('Wall time'), rangeNote)}
         {head('model_s', label('Model time'))}
         {head('tool_s', label('Tool time'))}
         {head('output_tokens', label('Output + reasoning tokens'))}
-        {head('cost_usd', label('Cost per task'))}
+        {hasCost && head('cost_usd', label('Cost per task'))}
         {periods.map(period => head(`quota:${period}`, quotaTitle(period)))}
-        {head('mean_score', label('Tasks outcome'))}
+        {hasOutcome && head('mean_score', label('Tasks outcome'))}
         {head('tool_calls', label('Tool calls'))}
         {head('rereads', label('Rereads'))}
         {head('test_reruns_without_edit', label('Test reruns without edit'))}
         {head('shell_reads', label('Shell reads'))}
       </tr></thead>
-      <tbody>{sortTaskGroups(data.groups, sort.column, sort.dir).map(group => {
+      <tbody>{sortTaskGroups(groups, sort.column, sort.dir).map((group, index) => {
         const wall = group.dist.wall_s;
-        const reasoning = group.dist.reasoning_tokens.p50;
+        const reasoning = group.dist.reasoning_tokens.p50 ?? 0;
         const sub = detail(group);
-        return <tr key={JSON.stringify(group.key)} className="tasks-row">
-          <th scope="row" className="tasks-key"><strong>{group.key.model}</strong>{sub !== null && <small>{sub}</small>}</th>
-          {cell('count', label('Tasks count'), n(group.count),
-            STATUSES.map(name => label('Task status ' + name) + ' ' + n(group.status[name])).join(' · '), undefined, true)}
-          {cell('success_rate', label('Success rate'), group.success_rate === null ? '—' : percent(group.success_rate * 100), undefined, undefined, true)}
+        const expanded = open === index;
+        return <tr key={JSON.stringify(group.key)} className="tasks-row" data-open={expanded || undefined}>
+          <th scope="row" className="tasks-key"><strong>{group.key.model}</strong>{sub !== null && <small>{sub}</small>}
+            <button type="button" className="tasks-more" aria-expanded={expanded} aria-controls={'tasks-more-' + index} onClick={() => setOpen(expanded ? null : index)}>
+              {label('More metrics')}<ChevronDown size={14} aria-hidden="true" /></button>
+          </th>
+          <td data-column="count" className="tasks-cell tasks-num" data-primary>
+            <span className="tasks-mobile-label" aria-hidden="true">{label('Tasks count')}</span>
+            <strong className="tasks-count" title={STATUSES.filter(([name]) => group.status[name] > 0)
+              .map(([name]) => label('Task status ' + name) + ' ' + n(group.status[name])).join(' · ')}>{n(group.count)}</strong>
+            <span className="tasks-statuses">{STATUSES.map(([name, Icon, tone]) => group.status[name] > 0
+              ? <span key={name} className="tasks-status" data-tone={tone} title={label('Task status ' + name) + ' ' + n(group.status[name])}>
+                <Icon size={12} aria-hidden="true" />{n(group.status[name])}</span> : null)}</span>
+          </td>
+          {cell('success_rate', label('Success rate'), group.success_rate === null ? '—' : percent(group.success_rate * 100), undefined,
+            { primary: true, bar: group.success_rate })}
           {cell('wall_s', label('Wall time'), taskDuration(wall.p50, units),
-            wall.p10 !== null && wall.p90 !== null ? 'P10–P90 · ' + taskDuration(wall.p10, units) + ' – ' + taskDuration(wall.p90, units) : undefined, undefined, true)}
+            wall.p10 !== null && wall.p90 !== null ? taskDuration(wall.p10, units) + ' – ' + taskDuration(wall.p90, units) : undefined, { primary: true, title: rangeNote })}
           {cell('model_s', label('Model time'), taskDuration(group.dist.model_s.p50, units))}
           {cell('tool_s', label('Tool time'), taskDuration(group.dist.tool_s.p50, units))}
-          {cell('output_tokens', label('Output + reasoning tokens'), shown(group.dist.output_tokens.p50, whole),
-            reasoning === null ? undefined : fill(label('including reasoning {tokens}'), { tokens: whole.format(reasoning) }))}
-          {cell('cost_usd', label('Cost per task'), shown(group.dist.cost_usd.p50, money),
-            group.priced === undefined ? undefined : fill(label('{priced} of {count} priced'), { priced: n(group.priced), count: n(group.count) }), undefined, true)}
+          {cell('output_tokens', label('Output + reasoning tokens'), shown(group.dist.output_tokens.p50, compact),
+            reasoning > 0 ? label('reasoning') + ' ' + compact.format(reasoning) : undefined, { primary: true })}
+          {hasCost && cell('cost_usd', label('Cost per task'), shown(group.dist.cost_usd.p50, money),
+            group.priced === undefined || group.priced >= group.count ? undefined : fill(label('{priced} of {count} priced'), { priced: n(group.priced), count: n(group.count) }))}
           {periods.map(period => {
             const estimate = group.quota_pct.find(item => item.period === period);
             if (!estimate || estimate.p50 === null) return cell('quota:' + period, quotaTitle(period), '—');
             return cell('quota:' + period, quotaTitle(period), '≈ ' + percent(estimate.p50), [
-              label('Quota estimate'),
               estimate.median_rel_error === undefined || estimate.median_rel_error === null ? label('Quota error unknown')
                 : fill(label('Quota error ~{error}'), { error: percent(estimate.median_rel_error * 100) }),
               estimate.upper_bound ? label('Quota upper bound') : null,
             ].filter(Boolean).join(' · '));
           })}
-          <td data-column="mean_score" className="tasks-cell tasks-key-number">
+          {hasOutcome && <td data-column="mean_score" className="tasks-cell tasks-num">
             <span className="tasks-mobile-label" aria-hidden="true">{label('Tasks outcome')}</span>
             {group.outcome.mean_score === null ? <strong>—</strong> : <>
               <span className="tasks-track" aria-hidden="true"><span style={{ width: Math.round(group.outcome.mean_score * 100) + '%' }} /></span>
-              <strong>{label('Tasks score')} {score.format(group.outcome.mean_score)}</strong>
+              <strong title={label('Tasks score')}>{score.format(group.outcome.mean_score)}</strong>
             </>}
             <small>{fill(label('{rated} of {units} rated'), { rated: n(group.outcome.rated), units: n(group.outcome.units) })}</small>
             <small className="tasks-outcomes">{taskOutcomes(group.outcome).filter(part => part.count > 0).map(part =>
-              <span key={part.name} className="tasks-outcome" data-tone={OUTCOME_TONE[part.name]}><i aria-hidden="true" />{label('Outcome ' + part.name)} {part.count}</span>)}</small>
-          </td>
+              <span key={part.name} className="tasks-outcome" data-tone={OUTCOME_TONE[part.name]} title={label('Outcome ' + part.name)}>
+                <i aria-hidden="true" />{part.count}</span>)}</small>
+          </td>}
           {cell('tool_calls', label('Tool calls'), shown(group.work.tool_calls.p50, median))}
           {cell('rereads', label('Rereads'), shown(group.work.rereads.p50, median))}
           {cell('test_reruns_without_edit', label('Test reruns without edit'), shown(group.work.test_reruns_without_edit.p50, median))}

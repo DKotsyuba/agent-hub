@@ -4,6 +4,17 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.42] - 2026-12-03
+
+### Changed
+
+- «Statistics» (`/stats`) replaces the separate «Model speed» and «Tasks» items in the sidebar and the phone tab bar. A compact tab bar at the top switches between «Model speed» and «Tasks»; the tab lives in the address (`/stats/speed`, `/stats/tasks`, bare `/stats` resolves to speed) and the former `/model-speed` and `/tasks` addresses move to their tab.
+- The Tasks table names each column once: numbers are right-aligned in tabular figures with one primary value and a short muted note per cell, the tasks count carries a single line of status counters, tokens read compactly («8,6 тыс.»), columns without a sample (cost, ratings) fold into one note above the table, the model column stays unbroken and pinned while the table scrolls. On a phone the card keeps the count, success, wall time and tokens and opens the other metrics on request.
+
+### Fixed
+
+- Tasks: the per-cell phone captions no longer appear on desktop, the Period and Grouping triggers keep their text on one line, and the outcome counters keep a space between the name and the figure.
+
 ## [0.3.41] - 2026-12-03
 
 ### Fixed
@@ -412,6 +423,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.42]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.42
 [0.3.41]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.41
 [0.3.40]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.40
 [0.3.39]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.39

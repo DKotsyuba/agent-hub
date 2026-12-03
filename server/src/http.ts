@@ -25,7 +25,7 @@ const FINITE_LIMIT = 24;
 const RESPONSE_LIMIT = 4 * 1024 * 1024;
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
-const SPA = new RegExp('^/(?:|incidents|quota|model-speed|tasks|system|worktrees(?:/' + ID + ')?'
+const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system|worktrees(?:/' + ID + ')?'
   + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
