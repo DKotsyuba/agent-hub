@@ -8,6 +8,7 @@ import { errorResponse, HubError } from './errors.ts';
 import { createNativeClient } from './observer.ts';
 import { createQuotaRedeemClient, createRedeemService } from './redeem.ts';
 import { createPriorityService } from './priority.ts';
+import { createPlanService } from './plan.ts';
 import project from '../../package.json';
 
 /** Limited Bun server controls used by the application. */
@@ -123,6 +124,7 @@ async function main(): Promise<void> {
     webRoot: resolve(root, compiled ? 'share/web' : 'dist'),
     redeem: createRedeemService(createQuotaRedeemClient()),
     priority: createPriorityService(),
+    plan: createPlanService(),
   });
   const listener = await listen(http, unix === null ? { port: Number(value) } : { unix });
   /** Stops intake immediately, then waits for owned work before leaving the service. */

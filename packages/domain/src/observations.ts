@@ -1,6 +1,7 @@
 /** Projections for Overview, Bridge, Quota and Worktree. */
 import { coverage, evidenceCount, issue, resourceId } from './common.ts';
 import { session, sessionLink } from './sessions.ts';
+import { PLAN_PERIODS } from './plan.ts';
 import { type Decoded, type Decoder, array, bool, count, nullable, number, object, oneOf, optional, tagged, text } from './schema.ts';
 
 /** Overview uses client-selected epoch millisecond bounds and independent source metrics. */
@@ -115,7 +116,18 @@ const quotaAccount = object({
   resetCredits: optionalResetCredits, creditBalance: optionalCreditBalance,
   /** The owner's personal subscription, shown but never offered to agents (Agent Quota 0.4.9). */
   observeOnly: optional(bool),
+  /** The owner's subscription price (Agent Quota 0.5.0); absent or null when none is set. */
+  plan: optionalAccountPlan,
 });
+
+/** The plan of a snapshot account, in Hub field names. */
+const accountPlanDto = object({ priceUsd: number, period: oneOf(...PLAN_PERIODS), setAtMs: nullable(count), revision: count });
+
+/** Treats an unreadable plan as missing without losing account windows. */
+function optionalAccountPlan(value: unknown) {
+  if (value === undefined) return undefined;
+  try { return value === null ? null : accountPlanDto(value); } catch { return undefined; }
+}
 
 /** Quota's validated collection results and coverage. */
 const quotaSnapshot = object({

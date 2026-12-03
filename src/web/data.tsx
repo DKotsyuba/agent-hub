@@ -1,7 +1,7 @@
 /** Shared browser read lifecycle and SSE invalidation for the visible route. */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { HubEvent, Observation, Topic } from '@agent-hub/domain';
-import { createHubClient, createPriorityClient, createRedeemClient, HubHttpError } from './client';
+import { createHubClient, createPlanClient, createPriorityClient, createRedeemClient, HubHttpError } from './client';
 
 /** Uses same-origin requests and preserves the browser's finite-read error codes. */
 export const client = createHubClient({ fetch: async (input, options) => {
@@ -18,6 +18,9 @@ export const redeemClient = createRedeemClient({ fetch: (input, options) => fetc
 
 /** Same-origin transport for the owner priority reads and writes. */
 export const priorityClient = createPriorityClient({ fetch: (input, options) => fetch(input, { ...options, cache: 'no-store' }) });
+
+/** Same-origin transport for the owner plan price reads and writes. */
+export const planClient = createPlanClient({ fetch: (input, options) => fetch(input, { ...options, cache: 'no-store' }) });
 
 /** Current subscription invalidations, source states and explicit refresh generation. */
 export const LiveContext = createContext<{

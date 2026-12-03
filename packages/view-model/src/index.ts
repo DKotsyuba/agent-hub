@@ -7,5 +7,6 @@ export * from './quota-pace.ts';
 export * from './pace.ts';
 export * from './held.ts';
 export * from './priority.ts';
+export * from './plan.ts';
 export * from './system.ts';
 export * from './tasks.ts';

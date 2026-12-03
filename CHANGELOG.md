@@ -4,6 +4,18 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.49] - 2026-12-03
+
+### Fixed
+
+- Plan price reads accept Agent Quota responses without `evaluated_at`.
+
+## [0.3.48] - 2026-12-03
+
+### Added
+
+- Quota: the owner can store the monthly subscription price of an account (Agent Quota 0.5.0). Each account card shows «Подписка: $200/мес» or a muted «цена подписки не указана» ("Subscription: $200/mo", "subscription price not set") above its windows, observe-only accounts included. When this Hub is an Agent Quota writer, a small button opens an inline editor with the price in USD per month, an optional note and Save / Clear / Cancel; a concurrent change answers 409, reloads the prices and lets the owner save again. Hub API: `GET /api/v1/quota/plans`, `GET /api/v1/quota/plans/audit`, `POST /api/v1/quota/plans/set`, `POST /api/v1/quota/plans/clear`, with the same origin, header and request-ID checks as the priority routes. An older Agent Quota without the methods leaves the line read-only.
+
 ## [0.3.47] - 2026-12-03
 
 ### Added
@@ -453,6 +465,8 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.49
+[0.3.48]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.48
 [0.3.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.47
 [0.3.46]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.46
 [0.3.45]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.45

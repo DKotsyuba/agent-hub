@@ -1,6 +1,7 @@
 /** Projects v1 Quota DTOs into the existing time-in-seconds presentation model. */
 import type { Quota } from '../../domain/src/index.ts';
 import type { QuotaSnapshot, QuotaStatus } from './quota.ts';
+import { httpAccountPlan } from './plan.ts';
 
 /** Converts nullable epoch milliseconds to nullable epoch seconds. */
 function seconds(value: number | null): number | null {
@@ -12,8 +13,9 @@ export function projectQuotaSnapshot(snapshot: NonNullable<Quota['snapshot']>): 
   return {
     ...snapshot, evaluatedAt: seconds(snapshot.evaluatedAtMs),
     coverage: { ...snapshot.coverage, lastCollectionAt: seconds(snapshot.coverage.lastCollectionAtMs) },
-    accounts: snapshot.accounts.map(account => ({
+    accounts: snapshot.accounts.map(({ plan, ...account }) => ({
       ...account,
+      ...(plan === undefined ? {} : { plan: httpAccountPlan(plan) }),
       models: account.models.map(model => ({
         ...model, validity: model.validity.kind === 'until' ? { kind: 'until', at: model.validity.atMs / 1000 } : model.validity,
         resetAt: seconds(model.resetAtMs), newestObservedAt: seconds(model.newestObservedAtMs),

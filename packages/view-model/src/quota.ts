@@ -2,6 +2,7 @@
  * Absent or null producer values stay Unknown; they are never shown as zero capacity. */
 
 import type { ResetCredits } from '../../domain/src/index.ts';
+import { producerAccountPlan, type PlanPrice } from './plan.ts';
 import { array, bool, count, nullable, number, object, text as string } from '../../domain/src/schema.ts';
 
 /** Recognized model state classes; any other value rejects the snapshot. */
@@ -28,7 +29,7 @@ export interface QuotaLatch { pool: string; window: string; source: string; acti
 /** Paid provider credits usable after the plan window is exhausted (Codex); `balance` is an exact decimal string. */
 export interface CreditBalance { hasCredits: boolean; unlimited: boolean; balance: string | null }
 
-export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean }
+export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean; plan?: PlanPrice | null }
 
 /** Accounts agents may use: everything except the owner's observe-only subscriptions. */
 export function agentAccounts(snapshot: QuotaSnapshot): QuotaAccount[] { return snapshot.accounts.filter(account => !account.observeOnly); }
@@ -190,6 +191,7 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
         creditBalance: parseCreditBalance(account.credit_balance),
         // Only the producer's explicit `true` marks an account; absent or false is an ordinary account.
         ...(account.observe_only === true ? { observeOnly: true } : {}),
+        ...(() => { const plan = producerAccountPlan(account.plan); return plan === undefined ? {} : { plan }; })(),
         models: rows(account.models, 'models').map(model => {
           const state = text(model.state, 'state') as QuotaState;
           if (!STATES.has(state)) throw new Error('quota_state');
