@@ -1,10 +1,10 @@
-/** v1 HTTP dispatch (read-only except the redeem and owner priority actions), request authority and release asset serving. */
+/** v1 HTTP dispatch (read-only except the redeem, owner priority and plan price actions), request authority and release asset serving. */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import type { RunStatusRequest } from '../../terminal/src/run-status.ts';
-import { API_RESPONSES, API_VERSION, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
-  parseApiRequest, priorityWriteRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
+import { API_RESPONSES, API_VERSION, PLAN_HEADER, PLAN_HEADER_VALUE, PLAN_PATH, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
+  parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
 import { Cursors } from './cursor.ts';
 import { HubError, errorResponse, logSourceFailure } from './errors.ts';
 import { Events } from './events.ts';
@@ -19,6 +19,7 @@ import { readTasks } from './tasks.ts';
 import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
+import { PlanError, planErrorResponse, type PlanService } from './plan.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -80,6 +81,8 @@ export interface HttpOptions {
   redeem?: RedeemService;
   /** Enables the owner priority reads and writes, proxied to Agent Quota under the same checks as redeem. */
   priority?: PriorityService;
+  /** Enables the owner plan price reads and writes, proxied to Agent Quota under the same checks as redeem. */
+  plan?: PlanService;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
 }
@@ -138,6 +141,15 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
   }
 
+  /** Sets or clears one account's plan price; a stale revision answers 409 with the current one. */
+  async function planWrite(request: Request, url: URL, action: 'set' | 'clear'): Promise<Response> {
+    const body = await mutationBody(request, url, PLAN_HEADER, PLAN_HEADER_VALUE, !!options.plan);
+    let input;
+    try { input = planWriteRequest(action, body); } catch { throw new HubError('invalid_request'); }
+    const outcome = await options.plan!.write(input);
+    return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
+  }
+
   /** Reads the current rules or one audit page; `before` is the only accepted query. */
   async function priorityRead(url: URL): Promise<Response> {
     if (!options.priority) throw new HubError('unsupported_capability');
@@ -150,6 +162,20 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     const before = url.searchParams.get('before');
     if (keys.some(key => key !== 'before') || keys.length > 1 || before !== null && !/^[1-9]\d{0,15}$/.test(before)) throw new HubError('invalid_request');
     return json(await options.priority.audit(before === null ? null : Number(before)));
+  }
+
+  /** Reads the current plans or one audit page; `before` is the only accepted query. */
+  async function planRead(url: URL): Promise<Response> {
+    if (!options.plan) throw new HubError('unsupported_capability');
+    if (url.pathname === PLAN_PATH) {
+      if (url.search) throw new HubError('invalid_request');
+      return json(await options.plan.list());
+    }
+    if (url.pathname !== PLAN_PATH + '/audit') throw new HubError('not_found');
+    const keys = [...url.searchParams.keys()];
+    const before = url.searchParams.get('before');
+    if (keys.some(key => key !== 'before') || keys.length > 1 || before !== null && !/^[1-9]\d{0,15}$/.test(before)) throw new HubError('invalid_request');
+    return json(await options.plan.audit(before === null ? null : Number(before)));
   }
 
   /** Reads one attempt's status. */
@@ -192,8 +218,13 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
         return await redeemAdmitted(() => priorityWrite(request, url, action));
       }
+      if (request.method === 'POST' && (url.pathname === PLAN_PATH + '/set' || url.pathname === PLAN_PATH + '/clear')) {
+        const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
+        return await redeemAdmitted(() => planWrite(request, url, action));
+      }
       if (request.method !== 'GET') throw new HubError('method_not_allowed');
       if (url.pathname.startsWith(REDEEM_PATH + '/')) return await redeemAdmitted(() => redeemStatus(url));
+      if (url.pathname === PLAN_PATH || url.pathname.startsWith(PLAN_PATH + '/')) return await redeemAdmitted(() => planRead(url));
       if (url.pathname === PRIORITY_PATH || url.pathname.startsWith(PRIORITY_PATH + '/')) return await redeemAdmitted(() => priorityRead(url));
       if (!url.pathname.startsWith('/api/') && url.pathname !== '/api') return await staticAsset(url, request, options.webRoot);
       let query;
@@ -245,7 +276,9 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       const body = JSON.stringify(API_RESPONSES[query.route](result));
       if (Buffer.byteLength(body) > RESPONSE_LIMIT) throw new HubError('invalid_projection');
       return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    } catch (error) { return error instanceof PriorityError ? priorityErrorResponse(error, requestId) : errorResponse(error, requestId); }
+    } catch (error) {
+      return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId) : errorResponse(error, requestId);
+    }
     finally { if (admitted) finite--; }
   }
 

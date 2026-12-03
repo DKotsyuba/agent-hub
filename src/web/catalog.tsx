@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button';
 import { Progress } from '../components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Panel } from '../components/hub-primitives';
-import { client, usePagedRead, useRead } from './data';
+import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, quotaAccountTitle, quotaAdviceKind, worktreeMeasurements, sessionTitle } from './model';
@@ -15,6 +15,7 @@ import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, pac
 import { SystemOverviewWidget } from './system';
 import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
+import { PlanLine, usePlanList, type PlanSource } from './plan';
 import { CoverageLine, EmptyRows, Expand, Facts, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, SourceEvidence, Sources, StatusBadge, Text, useEvidence, useWebText } from './ui';
 
 /** URL period bounds are shared with the Bridge and failed execution drill-downs. */
@@ -382,8 +383,10 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
 
 /** Renders one account with compact samples, a model disclosure and a single evidence section.
  * `pace` is the producer's view of this account; without it the card keeps the legacy balance forecast. */
-export function QuotaCard({ account, title, discriminator, now, pace, selected = false }: {
+export function QuotaCard({ account, title, discriminator, now, pace, selected = false, plans, onPlanSaved }: {
   account: QuotaAccount; title: string; discriminator?: string; now: number; pace?: PaceAccount; selected?: boolean;
+  /** The owner plan prices of the page; absent, the card only shows what the snapshot carries. */
+  plans?: PlanSource; onPlanSaved?: () => void;
 }) {
   const { label, clock, percent } = useWebText();
   const body = useRef<HTMLDivElement>(null);
@@ -416,6 +419,8 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
     {exhausted && <StatusBadge state="exhausted" />}
   </div>}>
     <div className="web-panel-body" ref={body}>
+      <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
+        reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
       <QuotaResetCredits account={account} title={title} now={now} />
       {reserve && <PaceReserveLine reserve={reserve} fresh={judged.some(view => view?.fresh)} />}
       {windows.length === 0 && <p className="web-empty">{label('No account windows reported')}</p>}
@@ -457,6 +462,8 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
   const read = useRead('quota', signal => client.get('quota', { signal }), 'quota');
   const quotaClock = (seconds: number | null) => clock(seconds === null ? null : seconds * 1000);
   const evidence = useEvidence([{ topic: 'quota', items: read.value?.observations ?? [] }]);
+  const plans = usePlanList();
+  const { requestRefresh } = useContext(LiveContext);
   return <ReadState read={read}>{({ data, observations }) => {
     const status = data.status && projectQuotaStatus(data.status);
     const snapshot = data.snapshot && projectQuotaSnapshot(data.snapshot);
@@ -482,7 +489,8 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
         <div className="web-quota-columns">{[0, 1].map(column => <div key={column} className="web-quota-column">
           {snapshot.accounts.map((account, i) => i % 2 !== column ? null : <div key={account.account} className="web-quota-slot" style={{ order: i }}>
             <QuotaCard account={account} pace={accountPace(pace, account.account)}
-              title={titles[i].title} discriminator={titles[i].discriminator} now={now} selected={account.account === selected} /></div>)}
+              title={titles[i].title} discriminator={titles[i].discriminator} now={now} selected={account.account === selected}
+              plans={plans} onPlanSaved={() => requestRefresh?.()} /></div>)}
         </div>)}</div>
       </> : <p className="web-warning" role="status">{label('Quota data unavailable')}</p>}
       {(status || snapshot || evidence.some(scope => scope.items.length > 0)) && <Expand title="Quota source evidence">

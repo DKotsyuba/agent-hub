@@ -244,6 +244,12 @@ html {
 .web-priority-hint { margin: 0 0 6px; font-size: .813rem; }
 .web-priority-history ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: .813rem; overflow-wrap: anywhere; }
 .web-priority-history time { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The owner's subscription price: one compact line above the account windows; it wraps, never widens the card. */
+.web-plan-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; margin: 0 0 8px; font-size: .813rem; }
+.web-plan-price { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.web-plan-line .web-priority-edit { margin: 0 0 0 auto; }
+.web-plan-field { display: grid; gap: 4px; min-width: 0; font-size: .813rem; }
+.web-plan-field .web-priority-reason { width: 100%; }
 .web-more-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .web-footer { display: flex; gap: 2px 7px; flex-wrap: wrap; color: var(--muted); font-size: .75rem; margin-top: 20px; padding-block: 10px 2px; border-top: 1px solid var(--border); }
 .web-footer span + span::before { content: '·'; margin-inline-end: 7px; }

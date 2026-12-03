@@ -18,6 +18,7 @@ function snapshot(value: unknown): NonNullable<Quota['snapshot']> {
     accounts: parsed.accounts.map(account => ({
       account: account.account, advice: account.advice, resetCredits: account.resetCredits, creditBalance: account.creditBalance,
       ...(account.observeOnly ? { observeOnly: true } : {}),
+      ...(account.plan == null ? {} : { plan: { priceUsd: account.plan.priceUsd, period: account.plan.period, setAtMs: ms(account.plan.setAt), revision: account.plan.revision } }),
       models: account.models.map(({ validity, resetAt, newestObservedAt, exhaustedUntil, ...model }) => ({
         ...model, validity: validity.kind === 'until' ? { kind: 'until', atMs: ms(validity.at)! } : validity,
         resetAtMs: ms(resetAt), newestObservedAtMs: ms(newestObservedAt), exhaustedUntilMs: ms(exhaustedUntil),

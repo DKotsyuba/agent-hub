@@ -5,3 +5,5 @@ export type { RedeemOutcome, RedeemRecord } from '../../packages/client/src/rede
 export { createPriorityClient } from '../../packages/client/src/priority';
 export type { PriorityAuditEntry, PriorityList, PriorityRule, PriorityWrite, PriorityWriteResult } from '../../packages/client/src/priority';
 export type { ReadOptions } from '../../packages/client/src/index';
+export { createPlanClient } from '../../packages/client/src/plan';
+export type { PlanAuditEntry, PlanList, PlanObject, PlanWrite, PlanWriteResult } from '../../packages/client/src/plan';
