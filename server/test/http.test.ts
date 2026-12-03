@@ -850,12 +850,15 @@ test('HTTP Quota preserves optional account reset credits and existing windows',
         id: 'credit', provider_kind: 'codex', label: 'Banked reset', scope: 'all',
         resets_left: 2, usable_now: true, granted_at: null, expires_at: 200,
       }] };
+      first.observe_only = true;
     }
     return result;
   } });
   try {
     const accounts = (await get(http, 'quota', '/quota')).data.snapshot?.accounts;
     assert.ok(accounts?.[0].windows.length);
+    assert.equal(accounts[0].observeOnly, true, 'the observe-only mark reaches the v1 DTO');
+    assert.equal(accounts[1].observeOnly, undefined);
     assert.deepEqual(accounts[0].resetCredits, { known: true, availableCount: 2, observedAtMs: 100000, credits: [{
       id: 'credit', providerKind: 'codex', label: 'Banked reset', scope: 'all',
       resetsLeft: 2, usableNow: true, grantedAtMs: null, expiresAtMs: 200000,

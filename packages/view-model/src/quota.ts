@@ -23,11 +23,15 @@ export interface QuotaWindow {
 }
 /** An exhaustion latch, independent of sample freshness. */
 export interface QuotaLatch { pool: string; window: string; source: string; active: boolean; observedAt: number | null; resetAt: number | null; models: string[] }
-/** One account’s models, windows, latches, advice and optional reset credits. */
+/** One account’s models, windows, latches, advice and optional reset credits. `observeOnly` marks the owner's personal
+ * subscription: it is displayed, never ranked with the accounts agents use. */
 /** Paid provider credits usable after the plan window is exhausted (Codex); `balance` is an exact decimal string. */
 export interface CreditBalance { hasCredits: boolean; unlimited: boolean; balance: string | null }
 
-export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance }
+export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean }
+
+/** Accounts agents may use: everything except the owner's observe-only subscriptions. */
+export function agentAccounts(snapshot: QuotaSnapshot): QuotaAccount[] { return snapshot.accounts.filter(account => !account.observeOnly); }
 /** One collection source result from the latest round. */
 export interface QuotaSource { account: string; provider: string; source: string; status: string; windows: number | null; issues: string[] }
 /** Snapshot projection; raw producer payload remains in the envelope. */
@@ -74,6 +78,8 @@ export function quotaModelRemaining(model: QuotaModel) {
 const PROVIDER_NAMES: Record<string, string> = {
   claude: 'Claude subscription', codex: 'Codex (ChatGPT)', glm: 'Z.AI GLM', 'opencode-go': 'OpenCode Go',
   'opencode-zen': 'OpenCode Zen', 'codex-api': 'OpenAI API',
+  /** The owner's personal Claude subscription: shown in Hub, never offered to agents. */
+  'claude-owner': 'Claude subscription (personal)',
 };
 
 /** Returns the shared TUI and web account title from producer-confirmed provider names. */
@@ -182,6 +188,8 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
         account: text(account.account, 'account_id'),
         resetCredits: parseResetCredits(account.reset_credits),
         creditBalance: parseCreditBalance(account.credit_balance),
+        // Only the producer's explicit `true` marks an account; absent or false is an ordinary account.
+        ...(account.observe_only === true ? { observeOnly: true } : {}),
         models: rows(account.models, 'models').map(model => {
           const state = text(model.state, 'state') as QuotaState;
           if (!STATES.has(state)) throw new Error('quota_state');
@@ -254,15 +262,16 @@ export function validity(model: QuotaModel, now: number): string {
 
 /** Per-snapshot summary for the Overview card. Unknown models are counted, never treated as capacity. */
 export interface QuotaSummary { accounts: number; known: number; unknown: number; exhausted: number; stale: number; lowest: { account: string; model: string; remaining: number } | null; coverage: string }
-/** Summarizes model states across accounts. */
+/** Summarizes model states across the accounts agents use; an observe-only subscription is not ranked. */
 export function quotaSummary(snapshot: QuotaSnapshot): QuotaSummary {
   let known = 0, unknown = 0, exhausted = 0, stale = 0, lowest: QuotaSummary['lowest'] = null;
-  for (const account of snapshot.accounts) for (const model of account.models) {
+  const accounts = agentAccounts(snapshot);
+  for (const account of accounts) for (const model of account.models) {
     if (model.state === 'known') known++; else if (model.state === 'exhausted') exhausted++; else unknown++;
     if (model.evidence !== 'fresh') stale++;
     if (model.state === 'known' && model.remaining !== null && (!lowest || model.remaining < lowest.remaining)) lowest = { account: account.account, model: model.model, remaining: model.remaining };
   }
-  return { accounts: snapshot.accounts.length, known, unknown, exhausted, stale, lowest, coverage: snapshot.coverage.state };
+  return { accounts: accounts.length, known, unknown, exhausted, stale, lowest, coverage: snapshot.coverage.state };
 }
 
 /** Display tone mapped by the renderer to its palette. `priority` is the distinct burn-priority colour, never a warning. */

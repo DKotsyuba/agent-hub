@@ -31,8 +31,23 @@ export type PaceRef = NonNullable<QuotaPace['accounts'][number]['bindings'][numb
 export type PaceBinding = QuotaPace['accounts'][number]['bindings'][number];
 /** Independent owner reserve of a subscription; starts are blocked at or below the threshold. */
 export type PaceReserve = NonNullable<PaceBinding['reserve']>;
-/** One account's pace windows and bindings. */
+/** One account's pace windows and bindings; `observeOnly` marks the owner's personal subscription. */
 export type PaceAccount = QuotaPace['accounts'][number];
+
+/** Whether an account is the owner's observe-only subscription: displayed, never offered to agents. */
+export function observeOnly(account: { observeOnly?: boolean } | null | undefined): boolean { return account?.observeOnly === true; }
+
+/** The accounts agents use: every pace account except observe-only subscriptions. */
+export function agentPaceAccounts(pace: QuotaPace | null | undefined): PaceAccount[] { return (pace?.accounts ?? []).filter(account => !observeOnly(account)); }
+
+/** Providers that only observe-only sources offer. Under a provider name shared with normal accounts the normal accounts decide. */
+export function observeOnlyProviders(pace: QuotaPace | null | undefined): Set<string> {
+  const offered = new Set<string>(), shared = new Set<string>();
+  for (const account of pace?.accounts ?? []) {
+    for (const binding of account.bindings) (observeOnly(account) ? offered : shared).add(binding.provider);
+  }
+  return new Set([...offered].filter(provider => !shared.has(provider)));
+}
 /** One provider row of the producer's quota-only order, with its ordered models. */
 export type PaceOrderProvider = QuotaPace['order'][number];
 
@@ -62,7 +77,8 @@ const producerBinding = object({
 const producerPace = object({
   schema_version: number, pace_policy_version: number, evaluated_at: number, reevaluate_at: number,
   coverage: object({ state: string }),
-  accounts: array(object({ account: string, windows: array(producerWindow), bindings: array(producerBinding) })),
+  // `observe_only` (Agent Quota 0.4.9) marks the owner's personal subscription; an older service omits it.
+  accounts: array(object({ account: string, windows: array(producerWindow), bindings: array(producerBinding), observe_only: optional(bool) })),
   capacity: object({ providers: array(object({
     provider: string, score: nullable(number), pace_state: paceState, eligibility,
     models: array(object({
@@ -114,6 +130,7 @@ export function quotaPace(value: unknown): QuotaPace {
     evaluatedAt: data.evaluated_at, reevaluateAt: data.reevaluate_at, coverageState: data.coverage.state,
     accounts: data.accounts.map(account => ({
       account: account.account, windows: account.windows.map(windowView), bindings: account.bindings.map(bindingView),
+      ...(account.observe_only === true ? { observeOnly: true } : {}),
     })),
     // The producer's account-free quota-only order: eligible models first, then by effective score.
     order: data.capacity.providers.map(provider => ({
@@ -325,7 +342,9 @@ export interface PaceOrderProviderView {
  * published, so age never reorders the list or lifts a block; the order is an estimate at its evaluation, to recheck before a launch. */
 export function paceOrderView(pace: QuotaPace | null | undefined, now: number): PaceOrderProviderView[] {
   if (!pace) return [];
-  return pace.order.map(provider => {
+  // An observe-only subscription is never a choice, so it has no rank and no badge in the order.
+  const hidden = observeOnlyProviders(pace);
+  return pace.order.filter(provider => !hidden.has(provider.provider)).map(provider => {
     const models = provider.models.map(model => ({ model, state: model.validUntil !== null && model.validUntil > now ? model.paceState : 'unknown' }));
     // A provider carries the state of its best model, so its badge stands while a model with that state does.
     const held = provider.paceState === 'steady' || provider.paceState === 'unknown' || models.some(item => item.state === provider.paceState);
@@ -345,10 +364,11 @@ export function paceOrderView(pace: QuotaPace | null | undefined, now: number): 
 /** The earliest fresh window a reliable projection runs out before its reset. */
 export interface PaceRunOut { account: string; provider: string | null; window: PaceWindow; at: number; toReset: number }
 
-/** Finds the window that runs out soonest; only a reliable projection with a run-out clock and a reset counts. */
+/** Finds the window that runs out soonest; only a reliable projection with a run-out clock and a reset counts.
+ * An observe-only subscription is not ranked: it never announces the next run-out. */
 export function paceRunOut(pace: QuotaPace | null | undefined, now: number): PaceRunOut | null {
   let earliest: PaceRunOut | null = null;
-  for (const account of pace?.accounts ?? []) {
+  for (const account of agentPaceAccounts(pace)) {
     for (const window of account.windows) {
       const view = paceWindowView(window, now);
       if (!view.runsOut || view.runsOutAt === null || view.toReset === null) continue;

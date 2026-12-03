@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.43] - 2026-12-03
+
+### Added
+
+- Quota: an account the Agent Quota service marks `observe_only` (0.4.9), the owner's personal Claude subscription, is shown on the Quota page as «Подписка Claude (личная)» with a neutral badge «только наблюдение» ("Claude subscription (personal)", "observe only"; another such provider keeps its provider title and gets the same badge). Its windows, bars and pace text stay on the card, but it is never listed in «Порядок по квоте», gets no pace priority badge there, has no priority editor and is omitted from the Overview quota ranking, counts and run-out forecast. An older service without the field is read as before.
+
 ## [0.3.42] - 2026-12-03
 
 ### Changed
@@ -423,6 +429,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.43]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.43
 [0.3.42]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.42
 [0.3.41]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.41
 [0.3.40]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.40

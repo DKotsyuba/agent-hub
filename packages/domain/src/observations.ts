@@ -113,6 +113,8 @@ function optionalCreditBalance(value: unknown) {
 const quotaAccount = object({
   account: text, models: array(quotaModel), windows: array(quotaWindow), latches: array(quotaLatch), advice: array(text),
   resetCredits: optionalResetCredits, creditBalance: optionalCreditBalance,
+  /** The owner's personal subscription, shown but never offered to agents (Agent Quota 0.4.9). */
+  observeOnly: optional(bool),
 });
 
 /** Quota's validated collection results and coverage. */
@@ -178,7 +180,7 @@ const paceBinding = object({
  */
 export const quotaPace = object({
   evaluatedAtMs: count, reevaluateAtMs: count, coverageState: text,
-  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding) })),
+  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding), observeOnly: optional(bool) })),
   order: array(object({
     provider: text, score: nullable(number), paceState, eligibility,
     models: array(object({ model: text, paceState, eligibility, reason: text, effectiveScore: nullable(number), validUntilMs: nullable(count) })),
