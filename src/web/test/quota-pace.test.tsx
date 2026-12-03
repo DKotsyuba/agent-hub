@@ -46,8 +46,8 @@ test('the 13% / 9 h Claude window is a burn priority, never an orange "Сред�
   const body = primary(card('acct-claude'));
   assert.match(body, /data-tone="priority"[^>]*>Дожечь</);
   assert.match(body, /title="Приоритет расхода: лимит сгорит при сбросе"/);
-  assert.match(body, /приоритет расхода · на ~8 п\. п\. выше равномерного · сгорит при сбросе: ~10,3\s% · хватит до сброса/);
-  assert.match(body, /Запас владельца 10\s% · выше на 3 п\. п\./);
+  assert.match(body, /приоритет расхода · на ~8 % выше равномерного · сгорит при сбросе: ~10,3\s% · хватит до сброса/);
+  assert.match(body, /Запас владельца 10\s% · выше на 3 %/);
   assert.doesNotMatch(body, /Средний/);
   assert.doesNotMatch(body, /data-tone="warning"/);
   assert.doesNotMatch(body, /Сократите частоту/);
@@ -63,8 +63,8 @@ test('the same window reads "Burn first" in English', () => {
   assert.match(body, /data-tone="priority"[^>]*>Burn first</);
   assert.match(body, /title="Spending priority: the limit would expire unused at reset"/);
   // British English sets no space before the percent sign; Russian sets a narrow one.
-  assert.match(body, /burn priority · ~8 pp above even pace · ~10\.3\s?% expires at reset · lasts until reset/);
-  assert.match(body, /Owner reserve 10\s?% · 3 pp above/);
+  assert.match(body, /burn priority · ~8 % above even pace · ~10\.3\s?% expires at reset · lasts until reset/);
+  assert.match(body, /Owner reserve 10\s?% · 3 % above/);
   assert.equal(tone(body, 'Even pace'), 'neutral');
   assert.doesNotMatch(body, /Medium/);
   assert.doesNotMatch(body, /data-tone="warning"/);
@@ -81,10 +81,10 @@ test('every state has its own label and colour, and each coloured badge carries 
       `${account}: ${color} badges`);
     return body;
   };
-  expect('acct-claude', 'Дожечь', 'priority', /приоритет расхода · на ~8 п\. п\./);
+  expect('acct-claude', 'Дожечь', 'priority', /приоритет расхода · на ~8 %/);
   // Thin history keeps the priority and states that there is no forecast.
-  expect('acct-glm', 'Дожечь', 'priority', /приоритет расхода · на ~24 п\. п\. выше равномерного · прогноз пока неизвестен: мало истории/);
-  expect('acct-opencode', 'Беречь', 'warning', /на ~67 п\. п\. ниже равномерного · прогноз пока неизвестен: мало истории/);
+  expect('acct-glm', 'Дожечь', 'priority', /приоритет расхода · на ~24 % выше равномерного · прогноз пока неизвестен: мало истории/);
+  expect('acct-opencode', 'Беречь', 'warning', /на ~67 % ниже равномерного · прогноз пока неизвестен: мало истории/);
   expect('acct-codex-done', 'Исчерпано', 'error', /Исчерпано · до сброса 1 ч/);
   expect('acct-codex', 'Ровно', 'neutral', /хватит до сброса/);
   // Unknown evidence is neutral and keeps its age. Its block is the producer's standing decision, not aged evidence.
@@ -97,7 +97,7 @@ test('the owner reserve is an independent label with its own exclusions', () => 
   const html = card('acct-claude-low'), body = primary(html);
   // The weekly window is still a burn priority while every start is blocked by the reserve.
   assert.equal(tone(body, 'Дожечь'), 'priority');
-  assert.match(body, /Запас владельца 10\s%: ниже на 1 п\. п\. — новые запуски заблокированы/);
+  assert.match(body, /Запас владельца 10\s%: ниже на 1 % — новые запуски заблокированы/);
   assert.match(body, /web-quota-reserve" data-tone="warning"/);
   // The model disclosure names the exclusion in text ahead of the priority the window would otherwise have.
   assert.match(html, /исключён: запас владельца · приоритет расхода/);
@@ -132,8 +132,8 @@ test('aged evidence becomes unknown, a latched exhaustion holds until its reset,
   const window = paceAccount(pace, 'acct-opencode')!.windows[0]!;
   const runningOut = { ...window, paceState: 'conserve' as const, reason: 'projected_runout', projection: 'reliable' as const, projectedLeft: -5, surplus: -9 };
   // A run-out keeps the warning colour and names how far behind even pace the window is.
-  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · на ~9 п. п. ниже равномерного');
-  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · на ~9 п. п. ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · на ~9 % ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · на ~9 % ниже равномерного');
   // A reliable projection that lasts and a thin one differ only by the forecast they may claim.
   const steady = { ...window, paceState: 'steady' as const, projection: 'reliable' as const, projectedLeft: 4, surplus: 1 };
   assert.equal(paceForecast(paceWindowView(steady, pace.evaluatedAt), text, pace.evaluatedAt), 'хватит до сброса');
@@ -184,11 +184,11 @@ test('the owner reserve line states the headroom held today, and a projection be
   const line = (binding: Partial<PaceBinding>, fresh = true, locale: 'ru' | 'en' = 'ru') =>
     render(<PaceReserveLine fresh={fresh} reserve={paceReserveView({ ...paceAccount(pace, 'acct-claude')!, bindings: [{ ...base, ...binding }] })!} />, locale);
   const cleared = (headroom: number, projected: number) => ({ reserve: { threshold: 10, status: 'clear' as const, remaining: 10 + headroom, headroom, projectedHeadroom: projected } });
-  assert.match(line(cleared(3, 0.3)), /^<p class="web-quota-reserve">Запас владельца 10\s% · выше на 3 п\. п\.<\/p>$/);
+  assert.match(line(cleared(3, 0.3)), /^<p class="web-quota-reserve">Запас владельца 10\s% · выше на 3 %<\/p>$/);
   // The amount is the headroom now; the projection only says that it dips below the reserve by the reset.
-  assert.match(line(cleared(3, -2)), /Запас владельца 10\s% · выше на 3 п\. п\., к сбросу будет ниже/);
+  assert.match(line(cleared(3, -2)), /Запас владельца 10\s% · выше на 3 %, к сбросу будет ниже/);
   assert.doesNotMatch(line(cleared(3, -2)), /data-tone/);
-  assert.match(line(cleared(3, -2), true, 'en'), /Owner reserve 10\s?% · 3 pp above, below by reset/);
+  assert.match(line(cleared(3, -2), true, 'en'), /Owner reserve 10\s?% · 3 % above, below by reset/);
   assert.match(line(cleared(0.4, -2)), /Запас владельца 10\s% · на границе, к сбросу будет ниже/);
   assert.match(line(cleared(0.4, -2), true, 'en'), /Owner reserve 10\s?% · at the threshold, below by reset/);
   assert.match(line(cleared(0.4, 1)), /Запас владельца 10\s% · на границе<\/p>/);
@@ -198,7 +198,7 @@ test('the owner reserve line states the headroom held today, and a projection be
   // The producer's binding decides: a block is read from the bindings it blocked, never from the counter alone.
   const blocked = (headroom: number | null, reason: 'owner_reserve' | 'owner_reserve_unverified' = 'owner_reserve') => ({ eligibility: 'blocked' as const, reason,
     reserve: { threshold: 10, status: reason === 'owner_reserve' ? 'blocked' as const : 'unverified' as const, remaining: headroom === null ? null : 10 + headroom, headroom, projectedHeadroom: -1 } });
-  assert.match(line(blocked(-1)), /data-tone="warning">Запас владельца 10\s%: ниже на 1 п\. п\. — новые запуски заблокированы/);
+  assert.match(line(blocked(-1)), /data-tone="warning">Запас владельца 10\s%: ниже на 1 % — новые запуски заблокированы/);
   assert.match(line(blocked(0)), /data-tone="warning">Запас владельца 10\s%: на границе — новые запуски заблокированы/);
   assert.match(line(blocked(0), false, 'en'), /data-tone="warning">Owner reserve 10\s?%: at the threshold — new starts are blocked/);
   assert.match(line(blocked(null, 'owner_reserve_unverified'), false, 'en'), /data-tone="warning">Owner reserve unverified: no fresh balance — new starts are blocked/);

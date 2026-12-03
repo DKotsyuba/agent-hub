@@ -341,8 +341,10 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const forecastText = judged
     ? [pace!.exclusion, view ? paceForecast(view, text, seconds) : label('Quota pace unknown')].filter(Boolean).join(' · ')
     : forecast && (usable ? [note, exhaustion, untilReset].filter(Boolean).join(' · ') : label('Forecast unknown'));
-  const burnText = burn === null ? null : label(burn > 0 && burn < 0.1 ? 'Forecast tiny burn' : 'Forecast burn')
-    .replace('{rate}', n(burn > 0 && burn < 0.1 ? 0.1 : Math.round(burn * 10) / 10));
+  // The producer reports %/hour; the owner reads burn in %/minute.
+  const perMinute = burn === null ? null : burn / 60;
+  const burnText = perMinute === null ? null : label(perMinute > 0 && perMinute < 0.01 ? 'Forecast tiny burn' : 'Forecast burn')
+    .replace('{rate}', n(perMinute > 0 && perMinute < 0.01 ? 0.01 : Math.round(perMinute * 100) / 100));
   // The legacy risk badge never labels a window the producer judged: under-use before a reset is a priority, not a risk.
   const riskVisible = !judged && (forecast ? usable && ['low', 'medium', 'high'].includes(risk)
     : value !== null && ['medium', 'high', 'critical'].includes(risk));
@@ -434,13 +436,13 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
         {windows.map((window, i) => <section className="web-subcard" key={i}><h3>{[window.pool, window.source, window.window].join(' · ')}</h3>
           <Facts rows={[[ 'Last sample', quotaClock(window.observedAt)], ['Valid until', quotaClock(window.validUntil)],
             ['Projected reserve', pct(window.projected)], ['Sustainable reserve', pct(window.sustainable)],
-            ['Burn', window.burn != null ? window.burn + ' ' + label('pp/hour') : null], ['Risk', label(window.risk)],
+            ['Burn', window.burn != null ? Math.round(window.burn / 60 * 100) / 100 + ' ' + label('pp/hour') : null], ['Risk', label(window.risk)],
             ['Models', window.models.join(', ')], ['Forecast known', window.forecastKnown], ['Marker', window.marker]]} /></section>)}
         {account.models.map((model, i) => <section className="web-subcard" key={i}><h3>{modelTitle(model.model)}</h3>
           <Facts rows={[[ 'Native model', model.nativeModel ?? model.model], ['Provider', model.provider], ['Score', model.score],
             ['Evidence', label(model.evidence)], ['Last sample', quotaClock(model.newestObservedAt)], ['Exhausted until', quotaClock(model.exhaustedUntil)],
             ['Validity', model.validity.kind === 'until' ? quotaClock(model.validity.at) : label(model.validity.kind)],
-            ['Burn', model.burn != null ? model.burn + ' ' + label('pp/hour') : null], ['Risk', label(model.risk)], ['Pools', model.pools.join(', ')],
+            ['Burn', model.burn != null ? Math.round(model.burn / 60 * 100) / 100 + ' ' + label('pp/hour') : null], ['Risk', label(model.risk)], ['Pools', model.pools.join(', ')],
             ['Window', model.window && [model.window.pool, model.window.source, model.window.window].join(' · ')]]} /></section>)}
         {account.latches.map((latch, i) => <p className="web-warning" key={i}>{label('Exhaustion latch')} · {latch.window} · {label(latch.active ? 'active' : 'Inactive')} · {quotaClock(latch.observedAt)} → {quotaClock(latch.resetAt)}</p>)}
       </Expand>
