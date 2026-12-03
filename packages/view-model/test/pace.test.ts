@@ -2,9 +2,10 @@
  * Every projection renders the same documented fixture, moved to a test clock. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { quotaPace as decodePaceDto } from '../../domain/src/index.ts';
 import {
-  PACE_TONE, paceAccount, paceAccountFocus, paceBinding, paceDto, paceForSnapshot, paceForView, paceOrderView, paceReserveView, paceRunOut, paceWindow,
-  paceWindowView,
+  PACE_TONE, paceAccount, paceAccountFocus, paceBinding, paceDto, paceForSnapshot, paceForView, paceHeldBy, paceOrderView, paceReserveView, paceRunOut,
+  paceWindow, paceWindowView,
   projectQuotaPace, quotaPace, type PaceAccount, type PaceBinding, type PaceWindow, type QuotaPace,
 } from '../src/index.ts';
 import { pace, paceAt, paceResult } from '../../../terminal/test/quota-pace-fixture.ts';
@@ -338,4 +339,97 @@ test('windows and bindings are found by their exact identity', () => {
   assert.equal(paceBinding(glm, { provider: 'glm', model: 'glm-5.4', nativeModel: null }), glm.bindings[0], 'a snapshot model without a native name matches the offered one');
   assert.equal(paceBinding(glm, { provider: 'glm', model: 'glm-5.4', nativeModel: 'glm-5.4-air' }), undefined);
   assert.equal(paceBinding(glm, { provider: 'other', model: 'glm-5.4', nativeModel: 'glm-5.4' }), undefined);
+});
+
+/** The two Claude windows of the fixture, as the references its bindings carry. */
+const SESSION = { lane: 'primary', source: 'fixture-source', window: 'five_hour' }, WEEK = { lane: 'secondary', source: 'fixture-source', window: 'seven_day' };
+
+/** A copy of the Claude account as Agent Quota 0.4.7 reports a held burn: the five-hour window burns and the steady week holds it for both bindings. */
+function heldAccount(edit: (bindings: PaceBinding[], windows: PaceWindow[]) => void = () => {}): PaceAccount {
+  const claude = structuredClone(account('acct-claude')), [session, week] = claude.windows;
+  const ref = (item: PaceWindow) => ({ lane: item.lane, source: item.source, window: item.window });
+  Object.assign(session!, { paceState: 'burn', reason: 'surplus_before_reset', surplus: 20, projectedLeft: 30 });
+  Object.assign(week!, { paceState: 'steady', reason: 'on_pace' });
+  for (const binding of claude.bindings) Object.assign(binding, { bindingWindow: ref(week!), suppressedBurnWindow: ref(session!), paceState: 'steady' });
+  edit(claude.bindings, claude.windows);
+  return claude;
+}
+
+test('a binding names the burn window it suppresses; without the reference, as from an older service, nothing is held', () => {
+  const producer = (edit: (binding: Record<string, any>) => void) => quotaPace(paceAt(NOW, value => edit(value.accounts[0].bindings[0]))).accounts[0]!.bindings[0]!;
+  assert.equal(producer(() => {}).suppressedBurnWindow, null, 'the fixture carries no reference: absence is no hold');
+  assert.deepEqual(producer(binding => { binding.suppressed_burn_window = SESSION; }).suppressedBurnWindow, SESSION);
+  assert.equal(producer(binding => { binding.suppressed_burn_window = null; }).suppressedBurnWindow, null);
+  assert.throws(() => producer(binding => { binding.suppressed_burn_window = { lane: 'primary' }; }), /suppressed_burn_window\.source/);
+  assert.throws(() => producer(binding => { binding.suppressed_burn_window = 'five_hour'; }), /suppressed_burn_window/);
+  // The v1 DTO carries the reference both ways, and a DTO without it, as an older Hub publishes, still decodes.
+  const held = withAccounts(accounts => { accounts[0] = heldAccount(); }), dto = paceDto(held);
+  assert.deepEqual(dto.accounts[0]!.bindings[1]!.suppressedBurnWindow, SESSION);
+  assert.deepEqual(projectQuotaPace(decodePaceDto(dto)), held);
+  const holderOf = (paced: QuotaPace) => paceHeldBy(paceAccount(paced, 'acct-claude'), paced.accounts[0]!.windows[0]!, NOW);
+  assert.deepEqual(holderOf(projectQuotaPace(decodePaceDto(dto))), WEEK, 'the hold survives the round trip through the DTO');
+  for (const binding of dto.accounts[0]!.bindings) delete binding.suppressedBurnWindow;
+  assert.deepEqual(decodePaceDto(dto).accounts[0]!.bindings.map(binding => binding.suppressedBurnWindow), [undefined, undefined]);
+  // An older Hub omits the key: the projection leaves it absent, and nothing is held.
+  const older = projectQuotaPace(decodePaceDto(dto));
+  assert.deepEqual(older.accounts[0]!.bindings.map(binding => binding.suppressedBurnWindow), [undefined, undefined]);
+  assert.equal(holderOf(older), null);
+});
+
+test('a burn every binding of the account holds is held by the steady window that holds it; anything else keeps its priority', () => {
+  // The fixture's Claude week burns and binds: nothing holds it, and a window that does not burn is never held.
+  const live = account('acct-claude');
+  assert.equal(paceHeldBy(live, live.windows[1]!, NOW), null);
+  assert.equal(paceHeldBy(live, live.windows[0]!, NOW), null);
+  assert.equal(paceWindowView(live.windows[1]!, NOW, live).tone, 'priority');
+  const held = heldAccount(), burn = held.windows[0]!;
+  assert.deepEqual(paceHeldBy(held, burn, NOW), WEEK);
+  const view = paceWindowView(burn, NOW, held);
+  assert.deepEqual(view.held, WEEK);
+  assert.equal(view.state, 'burn', 'the producer keeps the window\'s own state and score');
+  assert.equal(view.ahead, 20);
+  assert.equal(view.tone, 'text', 'never the priority colour');
+  // Without its account a window is judged by its own evidence alone.
+  assert.equal(paceWindowView(burn, NOW).held, null);
+  assert.equal(paceWindowView(burn, NOW).tone, 'priority');
+  assert.equal(paceHeldBy(undefined, burn, NOW), null);
+  // One binding that binds the burn, holds another window, publishes no reference or no longer stands ends the hold.
+  const lifts: [string, (binding: PaceBinding) => void][] = [
+    ['binds the burn', binding => { binding.bindingWindow = SESSION; binding.paceState = 'burn'; }],
+    ['suppresses another window', binding => { binding.suppressedBurnWindow = WEEK; }],
+    ['publishes no reference', binding => { binding.suppressedBurnWindow = null; }],
+    ['lost its evidence', binding => { binding.validUntil = NOW; }],
+    ['publishes no validity', binding => { binding.validUntil = null; }],
+  ];
+  for (const [why, lift] of lifts) {
+    const lifted = heldAccount(bindings => lift(bindings[1]!));
+    assert.equal(paceHeldBy(lifted, lifted.windows[0]!, NOW), null, why);
+    assert.equal(paceWindowView(lifted.windows[0]!, NOW, lifted).tone, 'priority', why);
+  }
+  // A binding that does not govern the window has no say; a window no binding governs is held by no one.
+  const outsider = heldAccount(bindings => { bindings.push({ ...bindings[1]!, model: 'other', nativeModel: 'other', governingWindows: [WEEK], suppressedBurnWindow: null }); });
+  assert.deepEqual(paceHeldBy(outsider, outsider.windows[0]!, NOW), WEEK);
+  const orphan = heldAccount(bindings => { for (const binding of bindings) binding.governingWindows = [WEEK]; });
+  assert.equal(paceHeldBy(orphan, orphan.windows[0]!, NOW), null);
+  // The hold ages with the evidence: the window's own expiry makes it unknown, the binding's returns it to its own burn state.
+  const expired = paceWindowView(burn, NOW + 900, held);
+  assert.equal(expired.state, 'unknown');
+  assert.equal(expired.held, null);
+  const longer = heldAccount((_, windows) => { windows[0] = { ...windows[0]!, validUntil: NOW + 1800 }; });
+  const aged = paceWindowView(longer.windows[0]!, NOW + 900, longer);
+  assert.equal(aged.state, 'burn');
+  assert.equal(aged.held, null, 'the binding that held it no longer stands');
+});
+
+test('a held burn ranks with even pace by the lowest balance, while a burn that binds still leads the account', () => {
+  const focus = (paced: PaceAccount) => {
+    const found = paceAccountFocus(paced, NOW)!;
+    return [found.window.window, found.rank, found.urgency, found.view.state, found.view.held];
+  };
+  // A held 38% against an even 13% week: both rank as even pace, so the lower balance represents the account.
+  assert.deepEqual(focus(heldAccount()), ['seven_day', 3, 13, 'steady', null]);
+  assert.deepEqual(focus(heldAccount((_, windows) => { Object.assign(windows[1]!, { remaining: 60, lastRemaining: 60 }); })), ['five_hour', 3, 38, 'burn', WEEK]);
+  // A window the bindings let burn, here one that no binding governs, is still the spending priority.
+  const priority = heldAccount((_, windows) => { windows.push({ ...windows[0]!, lane: 'model:opus', score: 3 }); });
+  assert.deepEqual(focus(priority), ['five_hour', 2, -3, 'burn', null]);
 });

@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.38] - 2026-12-03
+
+### Fixed
+
+- Quota cards and the Overview no longer present a burn window that Agent Quota holds as a spending priority. When every longer governing window is on pace (Agent Quota 0.4.7 reports it as `suppressed_burn_window`), the window keeps its balance, reset clock and burn rate, reads «Сдержано» ("Held") in the neutral tone with the line «запас есть, но окно 7 дн. идёт ровно — дожигать не нужно» instead of «Дожечь» and the purple priority line, and ranks with even pace in the Overview. The terminal shows it as `[HELD]`. An older Agent Quota publishes no held window, and nothing changes for it.
+
 ## [0.3.37] - 2026-12-03
 
 ### Added
@@ -388,6 +394,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.38]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.38
 [0.3.37]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.37
 [0.3.36]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.36
 [0.3.35]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.35

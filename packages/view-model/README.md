@@ -15,7 +15,10 @@
   for presentation: `paceForSnapshot` and `paceForView` yield pace evaluated
   more than five minutes before its snapshot, `paceWindowView` ages one
   window (an exhaustion holds until its reset, other evidence until it
-  expires), `paceAccountFocus` picks the window that represents an account,
+  expires) and, given its account, marks a burn every binding holds, so it
+  keeps the neutral tone (`held` names the steady window that holds it;
+  `paceHeldBy` is that decision), `paceAccountFocus` picks the window that
+  represents an account, where a held burn ranks with even pace,
   `paceReserveView` reads the independent owner reserve, `paceRunOut` finds
   the soonest genuine run-out and `paceOrderView` ages the quota-only order.
   `PACE_TONE` maps each producer state to a tone; burn is the distinct

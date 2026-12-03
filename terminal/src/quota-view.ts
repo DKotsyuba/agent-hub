@@ -7,7 +7,7 @@ import { accountTitle, paceAccount, paceAccountFocus, paceBinding, paceForView, 
   quotaWindowForecast, windowSeconds, type PaceAccount, type PaceBinding, type PaceOrderProviderView, type PaceState, type PaceWindowView, type QuotaPace } from '../../packages/view-model/src/index.ts';
 import stringWidth from 'string-width';
 import { span } from './quota.ts';
-import { PACE_BADGE, exclusion, paceForecast, paceTextTone, reserveLine, type PaceBadge, type PaceText } from './pace-view.ts';
+import { PACE_BADGE, exclusion, paceForecast, paceTextTone, reserveLine, windowBadge, type PaceBadge, type PaceText } from './pace-view.ts';
 import type { QuotaAccount, QuotaModel, QuotaSnapshot, QuotaSource, QuotaWindow, Tone } from './quota.ts';
 export { accountTitle, exhaustion, paceNote, paceRemaining, windowSeconds } from '../../packages/view-model/src/index.ts';
 
@@ -17,8 +17,8 @@ export interface Span { text: string; tone: Tone; bold?: boolean }
 export interface Row { spans: Span[]; card: boolean }
 /** Overall account state shown as a badge: the legacy reading, or the pace state of the window that represents the account. */
 export type Badge = 'OK' | 'AT RISK' | PaceBadge;
-/** Colour of each badge. The legacy `OK` and `AT RISK` keep theirs; burn is the distinct priority colour. */
-export const BADGE_TONE: Record<Badge, Tone> = { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' };
+/** Colour of each badge. The legacy `OK` and `AT RISK` keep theirs; burn is the distinct priority colour, which a held burn does not wear. */
+export const BADGE_TONE: Record<Badge, Tone> = { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', 'HELD': 'text', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' };
 /** Badge of an account's urgency rank: 0 exhausted · 1 conserve or at risk · 2 burn priority · 3 even pace or fine · 4 unknown. */
 function rankBadge(rank: number, paced: boolean): Badge {
   return rank === 0 ? 'EXHAUSTED' : rank === 1 ? paced ? 'CONSERVE' : 'AT RISK' : rank === 2 ? 'BURN FIRST' : rank === 3 ? paced ? 'EVEN PACE' : 'OK' : 'UNKNOWN';
@@ -144,7 +144,7 @@ function excludedBinding(model: QuotaModel, window: QuotaWindow, pace: PaceAccou
 function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace: PaceAccount | null = null): WindowView {
   const legacy = quotaWindowForecast(window, now);
   // The producer's pace twin replaces the legacy reading: it supplies the balance, the even-pace point, the colour and the note.
-  const twin = pace ? paceWindow(pace, window) : undefined, judged = twin ? paceWindowView(twin, now) : null;
+  const twin = pace ? paceWindow(pace, window) : undefined, judged = twin ? paceWindowView(twin, now, pace ?? undefined) : null;
   const known = judged ? judged.known : legacy.known;
   const remaining = known ? (judged ? judged.window.remaining : legacy.remaining) : null;
   // Under pace the producer's reset clock stands on its own: it outlives the evidence and needs no balance.
@@ -153,7 +153,7 @@ function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace
   const pacePoint = known ? (judged ? judged.window.evenRemaining : legacy.pace) : null;
   const resetText = resetAt === null ? known ? 'no reset clock' : 'no usable sample' : passed ? `reset passed ${span(now - resetAt)} ago` : `Resets in ${span(resetAt - now)}`;
   const sub: Span[] = [];
-  if (judged) sub.push(...paceForecast(judged, now).map(item => ({ text: item.text, tone: item.tone })));
+  if (judged) sub.push(...paceForecast(judged, now, held => windowTitle(held.window, held.lane)).map(item => ({ text: item.text, tone: item.tone })));
   else if (!known) sub.push({ text: window.observedAt === null ? 'never sampled' : `last sample ${span(Math.max(0, now - window.observedAt))} ago`, tone: 'muted' });
   else {
     sub.push({ text: legacy.note.text, tone: legacy.note.kind === 'reserve' || legacy.note.kind === 'even' ? 'good' : legacy.note.kind === 'deficit' ? legacy.tone === 'error' ? 'error' : 'warn' : 'muted' });
@@ -307,7 +307,7 @@ function accountRows(view: AccountView, width: number, now: number): Row[] {
     tidy(leftRight(
       [{ text: window.title, tone: 'text', bold: true }, { text: '  ', tone: 'text' }, { text: window.leftText, tone: window.tone, bold: true }],
       // A judged window names its state in text beside the colour; its reset clock is no longer painted as a fault.
-      [...(window.judged ? [{ text: `[${PACE_BADGE[window.judged.state]}]`, tone: BADGE_TONE[PACE_BADGE[window.judged.state]], bold: true }, { text: '  ', tone: 'text' as Tone }] : []),
+      [...(window.judged ? [{ text: `[${windowBadge(window.judged)}]`, tone: BADGE_TONE[windowBadge(window.judged)], bold: true }, { text: '  ', tone: 'text' as Tone }] : []),
         { text: window.resetText, tone: window.stale && !window.judged ? 'error' : 'muted' }], inner));
     card(barSpans(barLayout(Math.min(MAX_BAR, inner), window.remaining, window.pace), window.tone));
     card(window.sub);
