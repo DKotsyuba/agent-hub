@@ -12,6 +12,7 @@ import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, quotaAccountTitle, quotaAdviceKind, worktreeMeasurements, sessionTitle } from './model';
 import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { SystemOverviewWidget } from './system';
 import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
 import { CoverageLine, EmptyRows, Expand, Facts, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, SourceEvidence, Sources, StatusBadge, Text, useEvidence, useWebText } from './ui';
@@ -55,6 +56,7 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
       const snapshot = quota.value?.data.snapshot;
       const pace = paceForSnapshot(quota.value?.data.pace, snapshot);
       return <>
+        <SystemOverviewWidget />
         <div className="web-overview">
           <div className="web-overview-stack">
             <Panel title={label('Sessions')} extra={<div className="web-panel-actions">{filter}<Link className="web-link" href={href('/sessions', { ...bounds, status: 'failed' })}>{label('Failed executions')}</Link></div>}>

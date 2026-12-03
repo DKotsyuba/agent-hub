@@ -4,6 +4,18 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.37] - 2026-12-03
+
+### Added
+
+- The Overview shows the System totals (CPU, memory, load, processes) with live sparklines and a link to the System tab.
+
+## [0.3.36] - 2026-12-03
+
+### Changed
+
+- The System process table starts with the PID column, followed by the process name.
+
 ## [0.3.35] - 2026-12-03
 
 ### Fixed
@@ -376,6 +388,8 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.37]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.37
+[0.3.36]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.36
 [0.3.35]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.35
 [0.3.34]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.34
 [0.3.33]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.33
