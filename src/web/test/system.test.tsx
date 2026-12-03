@@ -6,7 +6,7 @@ import { fixtureSystem } from '../../../packages/client/fixtures/system.ts';
 import { LocaleProvider } from '../../i18n';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-const { ProcessTable, SystemNotice, SystemTotals, appendPoint, cpuTime } = await import('../system');
+const { ProcessTable, SystemNotice, SystemTotals, appendPoint, cpuTime, sparkPaths } = await import('../system');
 
 const now = 1_800_000_000_000;
 const query = { route: 'system', sort: 'cpu', dir: 'desc', filter: 'all', q: '', limit: 200 } as const;
@@ -52,4 +52,26 @@ test('unsupported and unavailable sources have distinct notices', () => {
   const unavailable = renderToStaticMarkup(<LocaleProvider><SystemNotice outcome="unavailable" /></LocaleProvider>);
   assert.match(unavailable, /Данные системы недоступны/);
   assert.match(unavailable, /web-warning/);
+});
+
+test('state labels are short and the name column has no width cap of its own', () => {
+  const html = renderToStaticMarkup(<LocaleProvider><ProcessTable rows={data.items} sort="cpu" dir="desc" onSort={() => {}} now={now} /></LocaleProvider>);
+  assert.match(html, /data-column="state"><span class="system-mobile-label" aria-hidden="true">Состояние<\/span>Работает</);
+  assert.match(html, />Спит</);
+  assert.match(html, />Диск</);
+  assert.match(html, />Зомби</);
+  assert.doesNotMatch(html, /Ожидает|Выполняется|Ввод-вывод/);
+  assert.match(html, /<th scope="col" data-column="name"/);
+  assert.match(html, />Время работы</);
+});
+
+test('sparklines stretch the available history across the full width and draw one sample flat', () => {
+  const pick = (point: { cpu: number }) => point.cpu;
+  assert.equal(sparkPaths([], pick), null);
+  assert.equal(sparkPaths([{ at: 5, cpu: 50, memory: 0 }], pick)!.line, 'M 0.0 16.5 L 120.0 16.5');
+  const two = sparkPaths([{ at: 1000, cpu: 0, memory: 0 }, { at: 3000, cpu: 100, memory: 0 }], pick)!;
+  assert.equal(two.line, 'M 0.0 31.0 L 120.0 2.0');
+  assert.equal(two.area, 'M 0.0 31.0 L 120.0 2.0 L 120 31 L 0 31 Z');
+  const html = renderToStaticMarkup(<LocaleProvider><SystemTotals data={data} history={[{ at: 1, cpu: 10, memory: 20 }]} /></LocaleProvider>);
+  assert.equal(html.match(/class="system-spark-line"/g)?.length, 2);
 });

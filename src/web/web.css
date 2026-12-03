@@ -613,10 +613,11 @@ html {
 .system-page { display: grid; gap: var(--web-gap); min-width: 0; margin-block: var(--web-gap); }
 .web-page > .system-page .panel { margin: 0; }
 .system-panel { min-width: 0; }
-.system-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-.system-tile { gap: 2px; min-width: 0; }
-.system-tile strong { overflow-wrap: anywhere; }
-.system-spark { display: block; width: 100%; height: 32px; margin-top: 6px; color: var(--primary); }
+.system-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.system-tile { gap: 1px; min-width: 0; padding: 7px 12px 8px; }
+.system-tile strong { font-size: 1.125rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.system-tile > .web-muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.system-spark { display: block; width: 100%; height: 24px; margin-top: 4px; color: var(--primary); }
 .system-spark-base { fill: none; stroke: var(--border); stroke-width: 1; }
 .system-spark-area { fill: currentColor; opacity: .14; stroke: none; }
 .system-spark-line { fill: none; stroke: currentColor; stroke-width: 1.5; }
@@ -624,9 +625,12 @@ html {
 .system-search { flex: 1 1 240px; max-width: 420px; }
 .system-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .system-sort-choice { display: none; gap: 5px; font-size: .875rem; }
+.system-sort-choice > span { white-space: nowrap; }
+.system-sort-choice .choice-trigger { width: auto; min-width: 10rem; max-width: 100%; white-space: nowrap; }
+.system-sort-choice .choice-trigger > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .system-note { margin: 0 0 10px; font-size: .8125rem; }
 .system-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
-.system-table { width: 100%; min-width: 860px; border-collapse: collapse; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.system-table { width: 100%; min-width: 1080px; table-layout: fixed; border-collapse: collapse; font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .system-table thead th { position: sticky; top: 0; z-index: 1; background: var(--secondary); text-align: start; font-weight: 500; padding: 0; white-space: nowrap; }
 .system-table thead th button { display: inline-flex; align-items: center; gap: 3px; width: 100%; min-height: 34px; padding: 6px 10px; color: var(--muted); font: inherit; background: none; border: 0; cursor: pointer; justify-content: inherit; }
 .system-table thead th[aria-sort] button { color: var(--foreground); font-weight: 600; }
@@ -637,9 +641,21 @@ html {
 .system-table tbody td.system-num { text-align: end; }
 .system-row { cursor: pointer; }
 .system-row:hover, .system-row[data-state=selected] { background: color-mix(in srgb, var(--secondary) 70%, transparent); }
-.system-name { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; font: inherit; font-weight: 500; color: inherit; background: none; border: 0; cursor: pointer; text-align: start; }
+/* Fixed layout: every other column has a set width and the name takes the rest, truncating only at its edge. */
+.system-table th[data-column=pid] { width: 80px; }
+.system-table th[data-column=user] { width: 110px; }
+.system-table th[data-column=cpu] { width: 68px; }
+.system-table th[data-column=time] { width: 88px; }
+.system-table th[data-column=threads] { width: 72px; }
+.system-table th[data-column=memory] { width: 88px; }
+.system-table th[data-column=agent] { width: 156px; }
+.system-table th[data-column=state] { width: 92px; }
+.system-table th[data-column=started] { width: 116px; }
+.system-table td { overflow: hidden; text-overflow: ellipsis; }
+.system-name { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; font: inherit; font-weight: 500; color: inherit; background: none; border: 0; cursor: pointer; text-align: start; }
+.system-table td[data-column=state] { color: var(--muted); font-size: .75rem; }
 .system-name:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
-.system-agent { display: inline-flex; flex-direction: column; max-width: 22ch; line-height: 1.25; }
+.system-agent { display: inline-flex; flex-direction: column; max-width: 100%; line-height: 1.25; }
 .system-agent > * { overflow: hidden; text-overflow: ellipsis; }
 .system-agent small { font-size: .6875rem; }
 .system-mobile-label { display: none; }
@@ -650,9 +666,15 @@ html {
 .system-details dd { margin: 0; overflow-wrap: anywhere; }
 .system-command code { display: block; margin-top: 2px; padding: 6px 8px; border-radius: 6px; background: var(--secondary); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
 .system-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+@media (max-width: 1023px) {
+  .system-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .system-totals { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 1279px) {
   .system-table .system-wide { display: none; }
-  .system-table { min-width: 720px; }
+  .system-table { min-width: 860px; }
 }
 @media (max-width: 820px) {
   .system-sort-choice { display: grid; }
@@ -664,7 +686,7 @@ html {
   .system-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 8px; }
   .system-row[data-agent] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .system-table .system-row :is(th, td) { border: 0; padding: 4px 10px; white-space: normal; text-align: start; }
-  .system-table .system-row th { grid-column: 1 / -1; padding-top: 8px; }
+  .system-table .system-row th { display: block; grid-column: 1 / -1; min-width: 0; padding-top: 8px; }
   .system-table .system-row td[data-column=pid], .system-table .system-row td[data-column=user], .system-table .system-row td[data-column=time] { display: none; }
   .system-table .system-row td[data-column=agent] { grid-column: 1 / -1; padding-bottom: 8px; }
   .system-row:not([data-agent]) td[data-column=agent] { display: none; }
@@ -672,7 +694,7 @@ html {
   .system-row td[data-column=memory] { order: 1; }
   .system-row td[data-column=threads] { order: 2; }
   .system-row td[data-column=agent] { order: 3; }
-  .system-name { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .system-name { font-size: .875rem; }
   .system-agent { max-width: 100%; }
   .system-mobile-label { display: block; color: var(--muted); font-size: .6875rem; }
   .system-details-row, .system-details-row td { display: block; border: 0; }

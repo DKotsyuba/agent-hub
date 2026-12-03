@@ -67,18 +67,31 @@ function useBytes() {
   };
 }
 
-/** Draws a 0..100 series over the history window. */
+/** Width and baseline of the sparkline drawing. */
+const SPARK = { width: 120, base: 31, height: 29 } as const;
+
+/**
+ * Builds the sparkline line and area paths. Available history is stretched across the full width;
+ * a single point is a flat line and no history is no path.
+ */
+export function sparkPaths(points: readonly SystemPoint[], pick: (point: SystemPoint) => number): { line: string; area: string } | null {
+  if (!points.length) return null;
+  const first = points[0].at, span = points.at(-1)!.at - first;
+  const y = (value: number) => (SPARK.base - Math.max(0, Math.min(100, value)) / 100 * SPARK.height).toFixed(1);
+  const coordinates = points.length === 1 || span <= 0
+    ? [[0, y(pick(points.at(-1)!))], [SPARK.width, y(pick(points.at(-1)!))]]
+    : points.map(point => [(point.at - first) / span * SPARK.width, y(pick(point))]);
+  const line = coordinates.map(([x, value], index) => (index ? 'L ' : 'M ') + Number(x).toFixed(1) + ' ' + value).join(' ');
+  return { line, area: line + ` L ${SPARK.width} ${SPARK.base} L 0 ${SPARK.base} Z` };
+}
+
+/** Draws a 0..100 series over the available history. */
 function Sparkline({ points, pick, title }: { points: readonly SystemPoint[]; pick: (point: SystemPoint) => number; title: string }) {
-  if (points.length < 2) return <svg className="system-spark" viewBox="0 0 120 32" role="img" aria-label={title}><path className="system-spark-base" d="M 0 31 H 120" /></svg>;
-  const end = points.at(-1)!.at;
-  const x = (at: number) => 120 - (end - at) / SYSTEM_HISTORY_MS * 120;
-  const y = (value: number) => 31 - Math.max(0, Math.min(100, value)) / 100 * 29;
-  const line = points.map((point, index) => (index ? 'L ' : 'M ') + x(point.at).toFixed(1) + ' ' + y(pick(point)).toFixed(1)).join(' ');
-  const area = line + ' L ' + x(end).toFixed(1) + ' 31 L ' + x(points[0].at).toFixed(1) + ' 31 Z';
-  return <svg className="system-spark" viewBox="0 0 120 32" preserveAspectRatio="none" role="img" aria-label={title}>
-    <path className="system-spark-base" d="M 0 31 H 120" />
-    <path className="system-spark-area" d={area} />
-    <path className="system-spark-line" d={line} vectorEffect="non-scaling-stroke" />
+  const paths = sparkPaths(points, pick);
+  return <svg className="system-spark" viewBox={`0 0 ${SPARK.width} 32`} preserveAspectRatio="none" role="img" aria-label={title}>
+    <path className="system-spark-base" d={`M 0 ${SPARK.base} H ${SPARK.width}`} vectorEffect="non-scaling-stroke" />
+    {paths && <path className="system-spark-area" d={paths.area} />}
+    {paths && <path className="system-spark-line" d={paths.line} vectorEffect="non-scaling-stroke" />}
   </svg>;
 }
 
@@ -158,7 +171,7 @@ export function ProcessTable({ rows, sort, dir, onSort, now }: {
     </td>;
   return <div className="system-scroll">
     <table className="system-table" aria-label={label('System processes')}>
-      <thead><tr>{COLUMNS.map(column => <th key={column.sort} scope="col" className={(column.numeric ? 'system-num' : '') + (column.wide ? ' system-wide' : '')}
+      <thead><tr>{COLUMNS.map(column => <th key={column.sort} scope="col" data-column={column.sort} className={(column.numeric ? 'system-num' : '') + (column.wide ? ' system-wide' : '')}
         aria-sort={column.sort === sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
         <button type="button" onClick={() => onSort(column.sort)}>
           {label(column.label)}{column.sort === sort && (dir === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}

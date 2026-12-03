@@ -4,6 +4,14 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.35] - 2026-12-03
+
+### Fixed
+
+- System tab: process names use the whole "Process" column and truncate only at its edge with a single ellipsis (fixed table layout); on phones the name takes its own full-width line above the numbers, and the sort picker label stays on one line.
+- System totals sit in one compact row of four cards on wide screens (2×2 on tablets, one column on phones). The CPU and memory sparklines stretch the available history across the full card width, and a single sample draws a flat line.
+- The State column is narrow and muted with short labels: Работает (R), Спит (S/I), Диск (D), Зомби (Z), Остановлен (T). The age column is now "Время работы".
+
 ## [0.3.34] - 2026-12-03
 
 ### Added
@@ -368,6 +376,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.35]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.35
 [0.3.34]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.34
 [0.3.33]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.33
 [0.3.32]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.32
