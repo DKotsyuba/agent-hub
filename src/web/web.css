@@ -223,6 +223,21 @@ html {
 .web-quota-order-state { flex: 0 0 clamp(5.5rem, 27%, 8rem); min-width: 0; display: flex; flex-direction: column; align-items: flex-end; }
 .web-quota-order-window { color: var(--muted); font-size: .75rem; text-align: end; overflow-wrap: anywhere; max-width: 100%; }
 .web-quota-order-excluded { color: var(--muted); }
+.web-priority-chip { display: inline-block; max-width: 100%; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px;
+  font-size: .75rem; line-height: 1.5; color: var(--primary); overflow-wrap: anywhere; }
+.web-priority-chip[data-kind="excluded"] { color: var(--muted); }
+.web-priority-edit { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -6px 0 -6px auto; border-radius: 6px; color: var(--muted); }
+.web-priority-edit:hover, .web-priority-edit[aria-expanded="true"] { color: var(--primary); background: var(--accent, transparent); }
+.web-priority-editor { display: grid; gap: 8px; margin-top: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; }
+.web-priority-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.web-priority-option { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font-size: .813rem; }
+.web-priority-option[aria-checked="true"] { border-color: var(--primary); color: var(--primary); font-weight: 600; }
+.web-priority-option:disabled { opacity: .5; }
+.web-priority-reason { width: 100%; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; font-size: .875rem; }
+.web-priority-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.web-priority-hint { margin: 0 0 6px; font-size: .813rem; }
+.web-priority-history ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: .813rem; overflow-wrap: anywhere; }
+.web-priority-history time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .web-more-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .web-footer { display: flex; gap: 2px 7px; flex-wrap: wrap; color: var(--muted); font-size: .75rem; margin-top: 20px; padding-block: 10px 2px; border-top: 1px solid var(--border); }
 .web-footer span + span::before { content: '·'; margin-inline-end: 7px; }

@@ -4,6 +4,22 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.32] - 2026-12-03
+
+### Added
+
+- Quota order: owner priority controls (Agent Quota 0.4.6). Each provider row shows its active rule as a chip
+  (`×2 · до 04:59`, «не использовать · навсегда») and an inline editor sets a factor ×0.5–×3, "do not use" or a reset,
+  until the provider's reset, for a day or forever, with an optional reason. A stale revision is reported and refreshed;
+  the order refreshes after each change. A collapsible change history lists the last 20 audit entries.
+- Server: `GET /api/v1/quota/priority`, `GET /api/v1/quota/priority/audit` and `POST /api/v1/quota/priority/{set,clear}`
+  proxy Agent Quota's priority methods under the redeem write checks; a stale revision answers 409.
+
+### Changed
+
+- An owner exclusion (`owner_excluded`) reads «исключено владельцем» / "excluded by owner" in the web and the terminal.
+- Without write permission in Agent Quota the rules stay visible read-only with a one-line hint.
+
 ## [0.3.31] - 2026-12-03
 
 ### Fixed
@@ -338,6 +354,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.32]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.32
 [0.3.31]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.31
 [0.3.30]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.30
 [0.3.29]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.29

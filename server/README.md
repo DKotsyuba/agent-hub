@@ -3,8 +3,8 @@
 The Bun entry point is `server/src/main.ts`. The read-only native observer
 and its Cargo lockfile live in `server/observer/`.
 
-The server has one mutating action, redeeming a banked Quota reset credit
-(`server/src/redeem.ts`). It does not go through the observer, which stays
+The server has two mutating actions: redeeming a banked Quota reset credit
+(`server/src/redeem.ts`) and the owner priority rules below. Neither goes through the observer, which stays
 strictly read-only: a separate narrow client sends only `redeem_reset_credit`
 and `redeem_status` on the Quota socket resolved from the same connection
 configuration (`AGENT_HUB_CONFIG`, per-user, `/etc/agent-hub/connections.json`,
@@ -25,6 +25,28 @@ Linux default `/run/agent-quota/quota.sock`, UID 999).
   and are never resent under a new ID; a connection failure before sending
   yields `state: "failed"`, `reason: "quota_unavailable"`.
 - Each attempt logs one `quota_redeem` JSON line (account, credit ID, request
+  ID, outcome).
+
+The owner priority controls (`server/src/priority.ts`, Agent Quota 0.4.6+) use
+the same endpoint discovery, socket checks and POST requirements, with the
+header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
+(`[priority] writer_uids`); the server never widens that.
+
+- `GET /api/v1/quota/priority` returns `priority_list` unchanged
+  (`priority_revision`, `writes_enabled`, `can_write`, `providers`, `rules`).
+- `GET /api/v1/quota/priority/audit[?before=ID]` returns one `priority_audit`
+  page of 20 entries.
+- `POST /api/v1/quota/priority/set` with `{provider, multiplier | excluded:
+  true, expiry, reason?, expected_revision}` (factor 0.5, 0.75, 1.5, 2 or 3;
+  expiry `until_reset`, `day` or `forever`) and `POST
+  /api/v1/quota/priority/clear` with `{provider, expected_revision}` return
+  the applied result. The server generates the UUID v4 `request_id` per
+  action and resends a lost reply once with the same ID. A stale
+  `expected_revision` answers 409 with Quota's conflict result (current
+  `priority_revision` and rule). Quota refusals keep their codes:
+  `priority_writes_disabled`/`unauthorized` 403, `unknown_provider` 404,
+  `reset_unavailable` 422, `storage_error` 503, `outcome_unknown` 502.
+- Each write logs one `quota_priority` JSON line (action, provider, request
   ID, outcome).
 
 Compile the server for a release with Bun 1.4.4.

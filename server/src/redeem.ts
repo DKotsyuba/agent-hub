@@ -88,7 +88,7 @@ async function checkedSocket(endpoint: QuotaEndpoint) {
 }
 
 /** Sends one NDJSON request and returns the single reply line. Quota replies once and closes. */
-async function exchange(endpoint: QuotaEndpoint, request: unknown, timeoutMs: number): Promise<unknown> {
+export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeoutMs: number): Promise<unknown> {
   const before = await checkedSocket(endpoint);
   return new Promise((resolve, reject) => {
     let sent = false;

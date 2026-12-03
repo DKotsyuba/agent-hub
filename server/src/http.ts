@@ -1,9 +1,10 @@
-/** v1 HTTP dispatch (read-only except the single redeem action), request authority and release asset serving. */
+/** v1 HTTP dispatch (read-only except the redeem and owner priority actions), request authority and release asset serving. */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import type { RunStatusRequest } from '../../terminal/src/run-status.ts';
-import { API_RESPONSES, API_VERSION, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID, parseApiRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
+import { API_RESPONSES, API_VERSION, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
+  parseApiRequest, priorityWriteRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
 import { Cursors } from './cursor.ts';
 import { HubError, errorResponse, logSourceFailure } from './errors.ts';
 import { Events } from './events.ts';
@@ -15,6 +16,7 @@ import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProce
 import { shareReads } from './reads.ts';
 import { readModelSpeed } from './model-speed.ts';
 import type { RedeemService } from './redeem.ts';
+import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -74,6 +76,8 @@ export interface HttpOptions {
   webRoot: string;
   /** Enables the redeem action; absent means the server stays strictly read-only. */
   redeem?: RedeemService;
+  /** Enables the owner priority reads and writes, proxied to Agent Quota under the same checks as redeem. */
+  priority?: PriorityService;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
 }
@@ -98,22 +102,51 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   const publicHost = options.publicOrigin ? new URL(options.publicOrigin).host : null;
   const loopbackOrigin = options.localHost.startsWith('127.0.0.1:') ? 'http://' + options.localHost : null;
 
-  /** Handles the only mutating route. Every refusal happens before Quota is contacted. */
-  async function redeemSubmit(request: Request, url: URL): Promise<Response> {
-    // Same-origin proof: the general Host/Origin check already ran; a mutation additionally requires an explicit Origin.
+  /** Same-origin proof and a bounded JSON body for a mutating route. Every refusal happens before Quota is contacted. */
+  async function mutationBody(request: Request, url: URL, header: string, value: string, enabled: boolean): Promise<unknown> {
+    // The general Host/Origin check already ran; a mutation additionally requires an explicit Origin.
     if (request.headers.get('origin') === null) throw new HubError('forbidden');
     const site = request.headers.get('sec-fetch-site');
     if (site !== null && site !== 'same-origin') throw new HubError('forbidden');
-    if (request.headers.get(REDEEM_HEADER) !== REDEEM_HEADER_VALUE) throw new HubError('forbidden');
-    if (!options.redeem) throw new HubError('unsupported_capability');
+    if (request.headers.get(header) !== value) throw new HubError('forbidden');
+    if (!enabled) throw new HubError('unsupported_capability');
     if (url.search || !jsonContentType(request.headers.get('content-type'))) throw new HubError('invalid_request');
     const length = request.headers.get('content-length');
     if (length !== null && (!/^\d{1,5}$/.test(length) || Number(length) > REDEEM_BODY_LIMIT)) throw new HubError('invalid_request');
     const text = await request.text();
     if (Buffer.byteLength(text) > REDEEM_BODY_LIMIT) throw new HubError('invalid_request');
+    try { return JSON.parse(text); } catch { throw new HubError('invalid_request'); }
+  }
+
+  /** Redeems one banked reset credit. */
+  async function redeemSubmit(request: Request, url: URL): Promise<Response> {
+    const body = await mutationBody(request, url, REDEEM_HEADER, REDEEM_HEADER_VALUE, !!options.redeem);
     let input;
-    try { input = redeemRequest(JSON.parse(text)); } catch { throw new HubError('invalid_request'); }
-    return json(redeemRecord(await options.redeem.submit(input.account, input.credit_id)));
+    try { input = redeemRequest(body); } catch { throw new HubError('invalid_request'); }
+    return json(redeemRecord(await options.redeem!.submit(input.account, input.credit_id)));
+  }
+
+  /** Sets or clears one provider's owner priority rule; a stale revision answers 409 with the current one. */
+  async function priorityWrite(request: Request, url: URL, action: 'set' | 'clear'): Promise<Response> {
+    const body = await mutationBody(request, url, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, !!options.priority);
+    let input;
+    try { input = priorityWriteRequest(action, body); } catch { throw new HubError('invalid_request'); }
+    const outcome = await options.priority!.write(input);
+    return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
+  }
+
+  /** Reads the current rules or one audit page; `before` is the only accepted query. */
+  async function priorityRead(url: URL): Promise<Response> {
+    if (!options.priority) throw new HubError('unsupported_capability');
+    if (url.pathname === PRIORITY_PATH) {
+      if (url.search) throw new HubError('invalid_request');
+      return json(await options.priority.list());
+    }
+    if (url.pathname !== PRIORITY_PATH + '/audit') throw new HubError('not_found');
+    const keys = [...url.searchParams.keys()];
+    const before = url.searchParams.get('before');
+    if (keys.some(key => key !== 'before') || keys.length > 1 || before !== null && !/^[1-9]\d{0,15}$/.test(before)) throw new HubError('invalid_request');
+    return json(await options.priority.audit(before === null ? null : Number(before)));
   }
 
   /** Reads one attempt's status. */
@@ -133,8 +166,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   }
 
   /** Serializes one uncached JSON body. */
-  function json(value: unknown): Response {
-    return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  function json(value: unknown, status = 200): Response {
+    return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   }
 
   /** Checks authority and input before any use of the observer. */
@@ -152,8 +185,13 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (request.url.length > 8192) throw new HubError('invalid_request');
       const url = new URL(request.url);
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
+      if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
+        const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
+        return await redeemAdmitted(() => priorityWrite(request, url, action));
+      }
       if (request.method !== 'GET') throw new HubError('method_not_allowed');
       if (url.pathname.startsWith(REDEEM_PATH + '/')) return await redeemAdmitted(() => redeemStatus(url));
+      if (url.pathname === PRIORITY_PATH || url.pathname.startsWith(PRIORITY_PATH + '/')) return await redeemAdmitted(() => priorityRead(url));
       if (!url.pathname.startsWith('/api/') && url.pathname !== '/api') return await staticAsset(url, request, options.webRoot);
       let query;
       try { query = parseApiRequest(url); } catch { throw new HubError('invalid_request'); }
@@ -202,7 +240,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       const body = JSON.stringify(API_RESPONSES[query.route](result));
       if (Buffer.byteLength(body) > RESPONSE_LIMIT) throw new HubError('invalid_projection');
       return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    } catch (error) { return errorResponse(error, requestId); }
+    } catch (error) { return error instanceof PriorityError ? priorityErrorResponse(error, requestId) : errorResponse(error, requestId); }
     finally { if (admitted) finite--; }
   }
 

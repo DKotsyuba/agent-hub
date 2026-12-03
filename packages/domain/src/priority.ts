@@ -1,0 +1,107 @@
+/** Contract of the owner priority controls: Agent Quota's provider priority rules, proxied by the Hub server.
+ * Wire objects keep Agent Quota's snake_case field names; times are Unix seconds. */
+import { type Decoded, array, bool, count, invalid, nullable, number, object, oneOf, optional, text } from './schema.ts';
+import { API_PREFIX } from './common.ts';
+import { REDEEM_HEADER } from './redeem.ts';
+
+/** Read route of the current rules; `/audit` reads history, `/set` and `/clear` are the two POST routes. */
+export const PRIORITY_PATH = `${API_PREFIX}/quota/priority`;
+
+/** Required on every priority POST, like the redeem header, so a simple cross-site form cannot reach a write. */
+export const PRIORITY_HEADER = REDEEM_HEADER;
+export const PRIORITY_HEADER_VALUE = 'priority';
+
+/** Factors the owner may choose; Agent Quota accepts any finite factor in 0.5–3.0. */
+export const PRIORITY_MULTIPLIERS = [0.5, 0.75, 1.5, 2, 3] as const;
+
+/** How long a rule lasts: until the provider's binding-window reset, 24 hours, or until replaced. */
+export const PRIORITY_EXPIRIES = ['until_reset', 'day', 'forever'] as const;
+export type PriorityExpiry = typeof PRIORITY_EXPIRIES[number];
+
+/** Upper bound of the optional reason in UTF-8 bytes, as enforced by Agent Quota. */
+export const PRIORITY_REASON_LIMIT = 256;
+
+/** Audit page size used by the Hub. */
+export const PRIORITY_AUDIT_LIMIT = 20;
+
+/** One stored provider rule; `multiplier` is null for an exclusion and `expires_at` null for `forever`. */
+export const priorityRule = object({
+  provider: text, multiplier: nullable(number), excluded: bool, expiry: oneOf(...PRIORITY_EXPIRIES),
+  expires_at: nullable(number), reason: optional(nullable(text)), set_at: number, set_by_uid: count, revision: count,
+  status: optional(oneOf('active', 'expired')),
+});
+export type PriorityRule = Decoded<typeof priorityRule>;
+
+/** `priority_list`: configured providers in declaration order and every stored rule. */
+export const priorityList = object({
+  priority_revision: count, evaluated_at: number, writes_enabled: bool, can_write: bool,
+  providers: array(object({ provider: text, until_reset_at: nullable(number) })),
+  rules: array(priorityRule),
+});
+export type PriorityList = Decoded<typeof priorityList>;
+
+/** One `priority_audit` entry, newest first. */
+export const priorityAuditEntry = object({
+  id: count, revision: count, at: number, actor_uid: count, request_id: text, action: oneOf('set', 'clear'),
+  provider: text, old: nullable(priorityRule), new: nullable(priorityRule), expired: optional(bool),
+});
+export type PriorityAuditEntry = Decoded<typeof priorityAuditEntry>;
+
+/** One `priority_audit` page; `next_before` is the cursor of the next older page. */
+export const priorityAudit = object({
+  priority_revision: count, evaluated_at: number, entries: array(priorityAuditEntry), next_before: nullable(count),
+});
+export type PriorityAudit = Decoded<typeof priorityAudit>;
+
+/** Result of an applied write (HTTP 200); `rule` is null after a clear. */
+export const priorityApplied = object({
+  status: oneOf('applied'), request_id: text, provider: text, priority_revision: count, audit_id: count,
+  previous: nullable(priorityRule), rule: nullable(priorityRule), replayed: bool,
+});
+export type PriorityApplied = Decoded<typeof priorityApplied>;
+
+/** Result of a stale `expected_revision` (HTTP 409): nothing was stored; re-read and retry with `priority_revision`. */
+export const priorityConflict = object({
+  status: oneOf('conflict'), request_id: text, provider: text, expected_revision: count, priority_revision: count,
+  rule: nullable(priorityRule), replayed: bool,
+});
+export type PriorityConflict = Decoded<typeof priorityConflict>;
+
+/** Agent Quota refusals passed through as public machine codes with their HTTP statuses. */
+export const PRIORITY_ERROR_STATUS = {
+  priority_writes_disabled: 403, unauthorized: 403, unknown_provider: 404, reset_unavailable: 422,
+  request_conflict: 409, storage_error: 503, outcome_unknown: 502,
+} as const;
+export type PriorityErrorCode = keyof typeof PRIORITY_ERROR_STATUS;
+
+/** A validated owner write as accepted by the Hub; the server adds `request_id`. */
+export type PriorityWrite =
+  | { action: 'set'; provider: string; multiplier: number | null; excluded: boolean; expiry: PriorityExpiry; reason: string | null; expected_revision: number }
+  | { action: 'clear'; provider: string; expected_revision: number };
+
+/** Provider aliases are bounded printable tokens; paths and whitespace never qualify. */
+function providerAlias(value: unknown, path: string): string {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$/.test(value) ? value : invalid(path, 'provider alias');
+}
+
+/** Validates a strict POST body for `set` or `clear`; unknown fields, a factor outside the offered set or a long reason are rejected. */
+export function priorityWriteRequest(action: 'set' | 'clear', value: unknown): PriorityWrite {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid('$', 'object');
+  const fields = value as Record<string, unknown>;
+  const allowed = action === 'set' ? ['provider', 'multiplier', 'excluded', 'expiry', 'reason', 'expected_revision'] : ['provider', 'expected_revision'];
+  for (const key of Object.keys(fields)) if (!allowed.includes(key)) invalid('$.' + key, 'no such field');
+  const provider = providerAlias(fields.provider, '$.provider');
+  const expected_revision = count(fields.expected_revision, '$.expected_revision');
+  if (action === 'clear') return { action, provider, expected_revision };
+  const excluded = fields.excluded === undefined ? false : bool(fields.excluded, '$.excluded');
+  const multiplier = fields.multiplier === undefined || fields.multiplier === null ? null : number(fields.multiplier, '$.multiplier');
+  if (excluded === (multiplier !== null)) invalid('$', 'exactly one of multiplier and excluded');
+  if (multiplier !== null && !(PRIORITY_MULTIPLIERS as readonly number[]).includes(multiplier)) invalid('$.multiplier', 'offered factor');
+  const expiry = oneOf(...PRIORITY_EXPIRIES)(fields.expiry, '$.expiry');
+  const raw = fields.reason === undefined || fields.reason === null ? '' : text(fields.reason, '$.reason');
+  const reason = raw.trim();
+  // Control characters are refused here so Agent Quota never receives them.
+  // eslint-disable-next-line no-control-regex
+  if (new TextEncoder().encode(reason).length > PRIORITY_REASON_LIMIT || /[\u0000-\u001f\u007f-\u009f]/.test(reason)) invalid('$.reason', 'short reason');
+  return { action, provider, multiplier, excluded, expiry, reason: reason || null, expected_revision };
+}
