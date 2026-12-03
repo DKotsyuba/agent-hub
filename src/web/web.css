@@ -211,11 +211,15 @@ html {
 .web-quota-reserve[data-tone=warning] { color: var(--warning); }
 .web-quota-brief-meta [data-tone=priority] { color: var(--priority); }
 .web-quota-order { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
-.web-quota-order > li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); gap: 2px 6px; align-items: baseline; }
+.web-quota-order > li { display: flex; gap: 6px; align-items: flex-start; }
+.web-quota-order > li > div { flex: 1 1 auto; min-width: 0; }
+.web-quota-order-rank { flex: none; width: 1.5em; }
 .web-quota-order > li + li { border-top: 1px solid var(--border); padding-top: 6px; }
 .web-quota-order-rank { color: var(--muted); font-variant-numeric: tabular-nums; }
 .web-quota-order-head, .web-quota-order-models { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
-.web-quota-order-models { font-size: .813rem; }
+.web-quota-order-models { font-size: .813rem; margin: 2px 0 0; padding: 0; list-style: none; flex-direction: column; }
+.web-quota-order-models > li { display: block; overflow-wrap: anywhere; }
+.web-quota-order-models > li > * { margin-left: 6px; vertical-align: middle; }
 .web-quota-order-excluded { color: var(--muted); }
 .web-more-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .web-footer { display: flex; gap: 2px 7px; flex-wrap: wrap; color: var(--muted); font-size: .75rem; margin-top: 20px; padding-block: 10px 2px; border-top: 1px solid var(--border); }
