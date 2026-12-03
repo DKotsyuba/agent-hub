@@ -19,7 +19,8 @@ pub(crate) const REPLY_LIMIT: usize = 3 * 1024 * 1024;
 const SNAPSHOT_SCHEMA: u64 = 2;
 /// The only pace schema and policy whose required fields this reader understands.
 const PACE_SCHEMA: u64 = 1;
-const PACE_POLICY: u64 = 1;
+/// Pace policies the observer accepts; policy 2 adds optional effective-balance window fields.
+const PACE_POLICIES: [u64; 2] = [1, 2];
 
 /// Sends one fixed read method and returns the producer result object verbatim.
 /// The caller owns timeout/cancellation; dropping this future closes the socket.
@@ -130,7 +131,10 @@ pub(crate) fn decode(line: &[u8], method: &str) -> Result<Value, ReadError> {
         // Both versions are checked: an unknown policy is unavailable pace, never capacity.
         let versioned = if pace {
             result.get("schema_version").and_then(Value::as_u64) == Some(PACE_SCHEMA)
-                && result.get("pace_policy_version").and_then(Value::as_u64) == Some(PACE_POLICY)
+                && result
+                    .get("pace_policy_version")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|policy| PACE_POLICIES.contains(&policy))
         } else {
             result.get("schema_version").and_then(Value::as_u64) == Some(SNAPSHOT_SCHEMA)
         };
@@ -268,7 +272,7 @@ mod tests {
         );
         assert_eq!(
             code(
-                json!({"version":1,"result":{"schema_version":1,"pace_policy_version":2,"accounts":[],"coverage":{}}})
+                json!({"version":1,"result":{"schema_version":1,"pace_policy_version":3,"accounts":[],"coverage":{}}})
             ),
             "quota_pace_schema"
         );

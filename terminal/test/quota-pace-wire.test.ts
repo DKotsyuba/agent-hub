@@ -50,7 +50,7 @@ test('observer reads pace_snapshot as published and reports an older or changed 
     assert.equal(older.error?.code, 'quota_unsupported_method');
     assert.equal(older.data, null);
     // A changed schema or policy is unavailable pace too, never capacity; a result of the wrong shape is invalid.
-    for (const changed of [{ pace_policy_version: 2 }, { schema_version: 2 }]) {
+    for (const changed of [{ pace_policy_version: 3 }, { schema_version: 2 }]) {
       reply = { version: 1, result: { ...pace.result, ...changed } };
       const read2 = await client.read('quota.pace');
       assert.equal(read2.outcome, 'incompatible');

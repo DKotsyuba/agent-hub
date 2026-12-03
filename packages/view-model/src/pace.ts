@@ -7,7 +7,8 @@ import type { Tone } from './quota.ts';
 
 /** The only pace schema and policy this view reads; anything else is unavailable pace, never capacity. */
 const SCHEMA = 1;
-const POLICY = 1;
+/** Pace policies this view understands; policy 2 adds optional effective-balance fields to windows. */
+const POLICIES = [1, 2];
 
 /** Replaces the v1 DTO's millisecond clock fields (`…Ms`) with epoch seconds of the same name without the suffix. */
 type EpochSeconds<T> = T extends readonly (infer Item)[]
@@ -103,7 +104,7 @@ function bindingView(value: Decoded<typeof producerBinding>): PaceBinding {
 /** Validates the fields this view uses; unknown versions, states or numbers reject the whole pace view. */
 export function quotaPace(value: unknown): QuotaPace {
   const data = producerPace(value);
-  if (data.schema_version !== SCHEMA || data.pace_policy_version !== POLICY) throw new Error('quota_pace_schema');
+  if (data.schema_version !== SCHEMA || !POLICIES.includes(data.pace_policy_version)) throw new Error('quota_pace_schema');
   if (data.evaluated_at < 0 || data.reevaluate_at < 0) throw new Error('quota_pace_clock');
   return {
     evaluatedAt: data.evaluated_at, reevaluateAt: data.reevaluate_at, coverageState: data.coverage.state,
