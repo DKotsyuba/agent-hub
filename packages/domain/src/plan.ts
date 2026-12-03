@@ -37,7 +37,7 @@ export type AccountPlan = Decoded<typeof accountPlan>;
 
 /** `plan_list`: configured accounts in declaration order with their plan or null, and every stored plan. */
 export const planList = object({
-  plan_revision: count, evaluated_at: number, writes_enabled: bool, can_write: bool,
+  plan_revision: count, evaluated_at: optional(number), writes_enabled: bool, can_write: bool,
   accounts: array(object({ account: text, plan: nullable(planObject) })), plans: array(planObject),
 });
 export type PlanList = Decoded<typeof planList>;
@@ -50,7 +50,7 @@ export const planAuditEntry = object({
 export type PlanAuditEntry = Decoded<typeof planAuditEntry>;
 
 /** One `plan_audit` page; `next_before` is the cursor of the next older page. */
-export const planAudit = object({ plan_revision: count, evaluated_at: number, entries: array(planAuditEntry), next_before: nullable(count) });
+export const planAudit = object({ plan_revision: count, evaluated_at: optional(number), entries: array(planAuditEntry), next_before: nullable(count) });
 export type PlanAudit = Decoded<typeof planAudit>;
 
 /** Result of an applied write (HTTP 200); `plan` is null after a clear. */
