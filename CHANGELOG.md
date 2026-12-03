@@ -4,6 +4,13 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.33] - 2026-12-03
+
+### Fixed
+
+- Priority editor options no longer wrap mid-label, and the quota order keeps its badge column visible on phones.
+- The binding-window label under a pace badge has no leading separator.
+
 ## [0.3.32] - 2026-12-03
 
 ### Added
@@ -354,6 +361,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.33]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.33
 [0.3.32]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.32
 [0.3.31]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.31
 [0.3.30]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.30

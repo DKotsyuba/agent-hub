@@ -48,7 +48,7 @@ test('the order row carries the chip next to the name while the badge column kee
     ? { chip: <PriorityChip rule={view.rules.get('claude')!} now={now} />, action: <button type="button">edit</button> } : {}} />);
   assert.match(html, /web-quota-order-head"><strong>Подписка Claude<\/strong><span class="web-priority-chip" data-kind="excluded"[^>]*>не использовать · навсегда<\/span>/);
   const states = [...html.matchAll(/web-quota-order-state">([\s\S]*?)<\/span><\/li>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ''));
-  assert.deepEqual(states, ['Дожечь· окно 7 дн.', 'Дожечь· окно 7 дн.', '', 'Беречь· месячное окно']);
+  assert.deepEqual(states, ['Дожечьокно 7 дн.', 'Дожечьокно 7 дн.', '', 'Беречьмесячное окно']);
 });
 
 test('the editor offers the factors, "do not use", three expiries, a reason and Save/Reset/Cancel', () => {
