@@ -226,7 +226,7 @@ test('the quota-only order leads with usable models and names every exclusion', 
   assert.doesNotMatch(html, /Medium|Средний/);
   assert.equal(tone(html, 'Дожечь'), 'priority');
   assert.equal(tone(html, 'Беречь'), 'warning');
-  assert.equal(html.split('data-tone="priority"').length - 1, 4, 'provider and model badges: Claude ×2, GLM ×2; the two Claude models share one');
+  assert.equal(html.split('data-tone="priority"').length - 1, 2, 'one badge per provider row: Claude and GLM');
   // The order ages with the window evidence: badges go, rank, scores and exclusions stay.
   const aged = render(<QuotaOrder order={paceOrderView(pace, pace.evaluatedAt + 900)} />);
   assert.doesNotMatch(aged, /data-tone|Дожечь|Беречь|Исчерпано<\/div>/);
@@ -234,9 +234,10 @@ test('the quota-only order leads with usable models and names every exclusion', 
   assert.deepEqual([...aged.matchAll(/web-quota-order-head"><strong>([^<]+)<\/strong>/g)].map(match => match[1]),
     ['Подписка Claude', 'Z.AI GLM', 'Codex (ChatGPT)', 'OpenCode Go']);
   // The producer's scores are technical details: a row names its rank, state and exclusions only.
-  const heads = (page: string) => [...page.matchAll(/web-quota-order-head"><strong>[^<]+<\/strong>([\s\S]*?)<\/div>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ''));
-  assert.deepEqual(heads(html), ['Дожечь', 'Дожечь', '', 'Беречь']);
-  assert.deepEqual(heads(aged), ['', '', '', '']);
+  // The state badge sits in one fixed column per provider row; model lines carry no badges.
+  const states = (page: string) => [...page.matchAll(/web-quota-order-state">([\s\S]*?)<\/span><\/li>/g)].map(match => match[1]!.replace(/<[^>]+>/g, ''));
+  assert.deepEqual(states(html), ['Дожечь', 'Дожечь', '', 'Беречь']);
+  assert.deepEqual(states(aged), ['', '', '', '']);
 });
 
 test('without pace the card keeps today\'s display, and pace older than its snapshot is not used', () => {

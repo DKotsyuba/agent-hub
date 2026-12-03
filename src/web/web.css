@@ -220,6 +220,7 @@ html {
 .web-quota-order-models { font-size: .813rem; margin: 2px 0 0; padding: 0; list-style: none; flex-direction: column; }
 .web-quota-order-models > li { display: block; overflow-wrap: anywhere; }
 .web-quota-order-models > li > * { margin-left: 6px; vertical-align: middle; }
+.web-quota-order-state { flex: none; min-width: 5.5rem; display: flex; justify-content: flex-end; }
 .web-quota-order-excluded { color: var(--muted); }
 .web-more-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .web-footer { display: flex; gap: 2px 7px; flex-wrap: wrap; color: var(--muted); font-size: .75rem; margin-top: 20px; padding-block: 10px 2px; border-top: 1px solid var(--border); }

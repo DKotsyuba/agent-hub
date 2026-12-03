@@ -9,6 +9,7 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 ### Fixed
 
 - The quota order list uses a flex layout: no empty gaps on desktop and model lines wrap on phones.
+- Each provider row in the quota order shows one pace badge in a fixed right-hand column; model lines carry no duplicate badges.
 
 ## [0.3.27] - 2026-12-03
 

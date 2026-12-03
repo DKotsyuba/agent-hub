@@ -121,15 +121,14 @@ export function QuotaOrder({ order }: { order: PaceOrderProviderView[] }) {
         <span className="web-quota-order-rank" aria-hidden="true">{index + 1}</span>
         <div>
           <div className="web-quota-order-head"><strong>{label(accountTitle(provider.provider, [provider.provider]))}</strong>
-            {usable && badged(state) && <PaceBadge state={state} />}
             {!usable && <span className="web-quota-order-excluded">{label('Provider unavailable')}</span>}</div>
           <ul className="web-quota-order-models">{modelGroups(models).map(group => {
             const excluded = paceExclusion(group.model, label);
             return <li key={group.key}>{group.models.map(modelTitle).join(' · ')}
-              {group.model.eligibility === 'eligible' && badged(group.state) && <PaceBadge state={group.state} />}
               {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
           })}</ul>
         </div>
+        <span className="web-quota-order-state">{usable && badged(state) && <PaceBadge state={state} />}</span>
       </li>;
     })}</ol></div>
   </Panel>;
