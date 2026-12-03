@@ -9,6 +9,7 @@ type Query = Extract<NonNullable<ApiRequest>, { route: 'system' }>;
 /** The fixture server's own user. */
 const OWN_UID = 1000;
 const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
 
 /** Raw rows: pid, ppid, uid, user, comm, command, state, threads, MiB, cpu %, cpu seconds, age seconds. */
 const RAW: [number, number, number, string, string, string | null, SystemProcess['state'], number, number, number, number, number][] = [
@@ -59,6 +60,9 @@ export function fixtureSystem(query: Query, scenario: FixtureScenario, clockMs: 
         totalBytes: 64 * 1024 * MIB, usedBytes: 13_800 * MIB, cachedBytes: 17_200 * MIB, freeBytes: 34_500 * MIB,
         availableBytes: 51_700 * MIB, swapTotalBytes: 32 * 1024 * MIB, swapUsedBytes: 4_600 * MIB,
       },
+      // Root disk with one data mount, matching the owner's example.
+      disk: { mountPoint: '/', totalBytes: 436 * GIB, usedBytes: 226 * GIB, availableBytes: 210 * GIB },
+      disks: [{ mountPoint: '/mnt/data', totalBytes: 1_862 * GIB, usedBytes: 931 * GIB, availableBytes: 840 * GIB }],
       processCount: rows.length, threadCount: rows.reduce((sum, row) => sum + row.threads, 0),
       agentProcessCount: rows.filter(row => row.agent).length, complete: true, agents: 'ok', matched, items,
     },

@@ -64,3 +64,21 @@ test('Quota API account decoder preserves reset credit counts and tolerates abse
   } });
   assert.deepEqual(result.snapshot?.accounts, [base, { ...base, resetCredits: credits }, base]);
 });
+
+test('System snapshot decodes disk space and tolerates an absent or null disk', () => {
+  const totals = {
+    sampledAtMs: 1, intervalMs: 1000, cpuCount: 2, ownUid: null,
+    cpu: { user: 1, system: 1, idle: 98, iowait: 0, steal: 0 }, load: [1, 1, 1],
+    memory: { totalBytes: 1, usedBytes: 1, cachedBytes: 0, freeBytes: 0, availableBytes: 0, swapTotalBytes: 0, swapUsedBytes: 0 },
+    processCount: 0, threadCount: 0, agentProcessCount: 0, complete: true, agents: 'ok', matched: 0, items: [],
+  };
+  const disk = { mountPoint: '/', totalBytes: 100, usedBytes: 40, availableBytes: 55 };
+  const others = [{ mountPoint: '/mnt/data', totalBytes: 200, usedBytes: 10, availableBytes: 190 }];
+  assert.deepEqual(API_RESPONSES.system({ data: { ...totals, disk, disks: others }, observations: [] }).data?.disks, others);
+  for (const absent of [{}, { disk: null, disks: null }, { disks: null }]) {
+    const data = API_RESPONSES.system({ data: { ...totals, ...absent }, observations: [] }).data!;
+    assert.equal(data.disk, null);
+    assert.equal(data.disks, null);
+  }
+  assert.throws(() => API_RESPONSES.system({ data: { ...totals, disk: { mountPoint: '/' } }, observations: [] }), /disk/);
+});
