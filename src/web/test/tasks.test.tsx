@@ -26,7 +26,7 @@ test('renders task groups in count order with every column, estimates and the ou
   const row = (model: string) => html.indexOf('<strong>' + model + '</strong>');
   assert.ok(row('glm-5.4') < row('claude-sonnet-5-5') && row('claude-sonnet-5-5') < row('gpt-6.2-sol'));
   assert.ok(row('gpt-6.2-sol') < row('claude-haiku-5-5') && row('claude-haiku-5-5') < row('claude-opus-5'));
-  for (const text of ['6:50', '25:20', 'P10–P90 · 2:03–16:24', 'цена есть у 39 из 41', 'цена есть у 0 из 14', 'оценка · погрешность неизвестна',
+  for (const text of ['6 мин 50 с', '25 мин 20 с', 'P10–P90 · 2 мин 3 с – 16 мин 24 с', 'цена есть у 39 из 41', 'цена есть у 0 из 14', 'оценка · погрешность неизвестна',
     'Оценка 0,69', 'оценено 21 из 33', 'Неявный успех 7', 'Принято сразу 12', 'Принято после доработки 2', 'Без оценки 5', 'оценено 0 из 0']) {
     assert.ok(html.includes(text), text);
   }

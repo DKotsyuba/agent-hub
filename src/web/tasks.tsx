@@ -41,6 +41,7 @@ export function TaskTable({ data }: { data: TaskStats }) {
   const { label, n, percent, date, tag } = useWebText();
   const [sort, setSort] = useState<{ column: TaskSort; dir: TaskDirection }>({ column: 'count', dir: defaultTaskDirection('count') });
   const periods = taskQuotaPeriods(data.groups);
+  const units = { s: label('Duration seconds'), min: label('Duration minutes'), h: label('Duration hours') };
   const whole = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
   const median = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 });
   const score = new Intl.NumberFormat(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -107,10 +108,10 @@ export function TaskTable({ data }: { data: TaskStats }) {
           {cell('count', label('Tasks count'), n(group.count),
             STATUSES.map(name => label('Task status ' + name) + ' ' + n(group.status[name])).join(' · '), undefined, true)}
           {cell('success_rate', label('Success rate'), group.success_rate === null ? '—' : percent(group.success_rate * 100), undefined, undefined, true)}
-          {cell('wall_s', label('Wall time'), taskDuration(wall.p50),
-            wall.p10 !== null && wall.p90 !== null ? 'P10–P90 · ' + taskDuration(wall.p10) + '–' + taskDuration(wall.p90) : undefined, undefined, true)}
-          {cell('model_s', label('Model time'), taskDuration(group.dist.model_s.p50))}
-          {cell('tool_s', label('Tool time'), taskDuration(group.dist.tool_s.p50))}
+          {cell('wall_s', label('Wall time'), taskDuration(wall.p50, units),
+            wall.p10 !== null && wall.p90 !== null ? 'P10–P90 · ' + taskDuration(wall.p10, units) + ' – ' + taskDuration(wall.p90, units) : undefined, undefined, true)}
+          {cell('model_s', label('Model time'), taskDuration(group.dist.model_s.p50, units))}
+          {cell('tool_s', label('Tool time'), taskDuration(group.dist.tool_s.p50, units))}
           {cell('output_tokens', label('Output + reasoning tokens'), shown(group.dist.output_tokens.p50, whole),
             reasoning === null ? undefined : fill(label('including reasoning {tokens}'), { tokens: whole.format(reasoning) }))}
           {cell('cost_usd', label('Cost per task'), shown(group.dist.cost_usd.p50, money),

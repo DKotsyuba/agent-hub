@@ -715,7 +715,10 @@ html {
 .tasks-key { min-width: 13ch; }
 .tasks-key strong { display: block; font-weight: 600; }
 .tasks-key small { color: var(--muted); font-size: .75rem; }
-.tasks-cell { display: grid; gap: 2px; min-width: 7ch; }
+.tasks-cell { min-width: 7ch; }
+/* Cells stay table cells; their parts stack inside. A grid display on the td itself pulls it out of the table layout. */
+.tasks-cell > :is(strong, small, span, div) { display: block; }
+.tasks-cell > * + * { margin-top: 2px; }
 .tasks-cell strong { font-weight: 600; white-space: nowrap; }
 .tasks-cell small { color: var(--muted); font-size: .75rem; }
 .tasks-track { display: block; width: 72px; height: 4px; border-radius: 2px; background: var(--secondary); overflow: hidden; }

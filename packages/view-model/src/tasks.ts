@@ -12,11 +12,17 @@ export type TaskOutcomePart = {
 };
 
 /** Formats seconds as h:mm from one hour and m:ss below it; null is an em dash. */
-export function taskDuration(seconds: number | null): string {
+export function taskDuration(seconds: number | null, units: { s: string; min: string; h: string } = { s: 's', min: 'min', h: 'h' }): string {
   if (seconds === null) return '—';
   const total = Math.round(seconds);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return total >= 3600 ? Math.floor(total / 3600) + ':' + pad(Math.floor(total / 60) % 60) : Math.floor(total / 60) + ':' + pad(total % 60);
+  // Every value carries its unit: an unlabeled "1:28" reads the same as hours:minutes and minutes:seconds.
+  if (total < 60) return total + ' ' + units.s;
+  if (total < 3600) {
+    const minutes = Math.floor(total / 60), rest = total % 60;
+    return rest ? minutes + ' ' + units.min + ' ' + rest + ' ' + units.s : minutes + ' ' + units.min;
+  }
+  const hours = Math.floor(total / 3600), minutes = Math.round((total % 3600) / 60);
+  return minutes ? hours + ' ' + units.h + ' ' + minutes + ' ' + units.min : hours + ' ' + units.h;
 }
 
 /** Counts, success share and mean score read best largest-first; every other column starts ascending. */

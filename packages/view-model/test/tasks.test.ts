@@ -31,7 +31,7 @@ function order(groups: readonly TaskGroup[], column: TaskSort, dir: TaskDirectio
 }
 
 test('taskDuration formats hours and minutes and keeps a missing sample as a dash', () => {
-  assert.deepEqual([null, 0, 59.4, 410.2, 1520, 3599.6, 3600, 7320].map(taskDuration), ['—', '0:00', '0:59', '6:50', '25:20', '1:00', '1:00', '2:02']);
+  assert.deepEqual([null, 0, 59.4, 410.2, 1520, 3599.6, 3600, 7320, 5280].map(value => taskDuration(value)), ['—', '0 s', '59 s', '6 min 50 s', '25 min 20 s', '1 h', '1 h', '2 h 2 min', '1 h 28 min']);
 });
 
 test('sorting puts missing samples last in either direction and breaks ties by the group key', () => {

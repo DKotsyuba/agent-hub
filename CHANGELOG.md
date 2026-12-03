@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.41] - 2026-12-03
+
+### Fixed
+
+- The Tasks table lays its metrics out in their own columns on desktop, and durations carry units (s / min / h) instead of an ambiguous "m:ss".
+
 ## [0.3.40] - 2026-12-03
 
 ### Added
@@ -406,6 +412,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.41]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.41
 [0.3.40]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.40
 [0.3.39]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.39
 [0.3.38]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.38
