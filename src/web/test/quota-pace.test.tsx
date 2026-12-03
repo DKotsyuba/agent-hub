@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { quotaPace as decodePaceDto, type Overview } from '@agent-hub/domain';
 import { LocaleProvider } from '../../i18n';
 import { createLocaleTools } from '../../locales';
-import { paceAccount, paceDto, paceForSnapshot, paceOrderView, paceReserveView, paceWindowView, quotaPace, quotaSnapshot,
+import { accountTitle, paceAccount, paceDto, paceForSnapshot, paceOrderView, paceReserveView, paceWindowView, quotaPace, quotaSnapshot, quotaSummary,
   type PaceBinding, type PaceWindow, type QuotaPace } from '../../../packages/view-model/src/index';
 import { pace, paceAt, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
 
@@ -15,6 +15,7 @@ Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.tes
 const { OverviewQuota, QuotaCard } = await import('../catalog');
 const { paceForecast, PaceReserveLine, QuotaOrder } = await import('../pace');
 const { english, translations } = await import('../strings');
+const { quotaAccountTitle } = await import('../model');
 
 /** The producer evaluated the fixture at this second; every window's evidence is valid for 900 s more. */
 const now = pace.evaluatedAt * 1000;
@@ -326,6 +327,53 @@ test('burn per minute preserves its localized hundredth threshold and shows zero
   assert.match(primary(card('acct-claude', now, zero)), /расход ~0 %\/мин/);
   assert.doesNotMatch(primary(card('acct-claude', now, zero)), /расход &lt;0/);
   assert.match(primary(card('acct-claude', now, zero, 'en')), /burn ~0 %\/min/);
+});
+
+test('an observe-only subscription is shown for what it is and stays out of the order, the Overview and the summary', () => {
+  const accounts = (html: string) => [...html.matchAll(/href="\/quota\?account=([^"]+)"/g)].map(match => match[1]);
+  const order = (html: string) => [...html.matchAll(/web-quota-order-head"><strong>([^<]+)<\/strong>/g)].map(match => match[1]);
+  const summary: NonNullable<Overview['quota']> = { accounts: 7, known: 6, unknown: 1, exhausted: 1, stale: 1, lowest: null };
+  // The snapshot and the pace view both mark the account, as the producer publishes the flag in both reads.
+  const raw = snapshotOf(pace) as Record<string, any>;
+  Object.assign(raw.accounts[0], { observe_only: true });
+  for (const model of raw.accounts[0].models) model.provider = 'claude-owner';
+  for (const source of raw.coverage.last_collection.sources) if (source.account === 'acct-claude') source.provider = 'claude-owner';
+  const snapshot = quotaSnapshot(raw), personal = snapshot.accounts[0]!, title = quotaAccountTitle(personal, snapshot);
+  const view = structuredClone(pace);
+  // The fixture offers `claude` from three accounts; the order drops a name only when no normal account offers it.
+  for (const name of ['acct-claude', 'acct-claude-low', 'acct-claude-stale']) paceAccount(view, name)!.observeOnly = true;
+  assert.equal(personal.observeOnly, true);
+  assert.equal(snapshot.accounts[1]!.observeOnly, undefined, 'an account without the flag stays ordinary');
+  assert.equal(title, 'Claude subscription (personal)');
+  const body = primary(card('acct-claude', now, view));
+  const marked = (html: string) => render(<QuotaCard account={personal} title={html} now={now} pace={paceAccount(view, 'acct-claude')} />, html === title ? 'en' : 'ru');
+  const ru = marked('Подписка Claude (личная)'), en = marked(title);
+  assert.equal(tone(ru, 'только наблюдение'), 'neutral');
+  assert.match(ru, /title="Подписка видна в Hub, но Agent Run её не использует"/);
+  assert.equal(tone(en, 'observe only'), 'neutral');
+  assert.match(en, /title="Shown in Hub; Agent Run does not use it"/);
+  // The card keeps its windows, bars and pace text, priority or not: it is only never offered.
+  assert.match(primary(card('acct-claude', now, view)), /Окно 5 ч/);
+  assert.match(rowOf(body, 'Окно 7 дн.'), /Дожечь/);
+  // Another observe-only provider keeps its provider title and carries the same badge.
+  const generic = structuredClone(pace);
+  paceAccount(generic, 'acct-glm')!.observeOnly = true;
+  assert.equal(accountTitle('acct-glm', ['glm']), 'Z.AI GLM');
+  assert.match(primary(card('acct-glm', now, generic)), /только наблюдение/);
+  // The order drops the provider no normal account offers, so it gets no rank and no pace badge ...
+  assert.deepEqual(order(render(<QuotaOrder order={paceOrderView(view, view.evaluatedAt)} />)), ['Z.AI GLM', 'Codex (ChatGPT)', 'OpenCode Go']);
+  assert.doesNotMatch(render(<QuotaOrder order={paceOrderView(view, view.evaluatedAt)} />), /claude|Подписка/);
+  // ... but a name that normal accounts share keeps its row, as they decide the provider's order.
+  const shared = structuredClone(pace);
+  for (const name of ['acct-claude-low', 'acct-claude-stale']) paceAccount(shared, name)!.observeOnly = true;
+  assert.deepEqual(order(render(<QuotaOrder order={paceOrderView(shared, shared.evaluatedAt)} />)), ['Подписка Claude', 'Z.AI GLM', 'Codex (ChatGPT)', 'OpenCode Go']);
+  // Overview omits the account, and the summary ranks and counts the accounts agents use only.
+  const page = render(<OverviewQuota summary={summary} snapshot={snapshot} pace={view} now={now} />);
+  assert.ok(!accounts(page).includes('acct-claude'));
+  assert.ok(accounts(render(<OverviewQuota summary={summary} snapshot={quotaSnapshot(snapshotOf(pace))} pace={pace} now={now} />)).includes('acct-claude'), 'only a marked account is omitted');
+  const counted = quotaSummary(quotaSnapshot(snapshotOf(pace)));
+  assert.equal(counted.accounts, 7);
+  assert.equal(quotaSummary(snapshot).accounts, 6);
 });
 
 test('producer pace windows tolerate additive effective remaining fields', () => {

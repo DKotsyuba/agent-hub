@@ -6,9 +6,9 @@ import { quotaPace as decodePaceDto } from '../../domain/src/index.ts';
 import {
   PACE_TONE, paceAccount, paceAccountFocus, paceBinding, paceDto, paceForSnapshot, paceForView, paceHeldBy, paceOrderView, paceReserveView, paceRunOut,
   paceWindow, paceWindowView,
-  projectQuotaPace, quotaPace, type PaceAccount, type PaceBinding, type PaceWindow, type QuotaPace,
+  projectQuotaPace, quotaPace, quotaSnapshot, quotaSummary, observeOnlyProviders, type PaceAccount, type PaceBinding, type PaceWindow, type QuotaPace,
 } from '../src/index.ts';
-import { pace, paceAt, paceResult } from '../../../terminal/test/quota-pace-fixture.ts';
+import { pace, paceAt, paceResult, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
 
 const NOW = pace.evaluatedAt;
 /** The validated fixture with some of its accounts edited. */
@@ -354,6 +354,38 @@ function heldAccount(edit: (bindings: PaceBinding[], windows: PaceWindow[]) => v
   edit(claude.bindings, claude.windows);
   return claude;
 }
+
+test('an observe-only account is decoded from both reads, left out of the order and never announces a run-out', () => {
+  // Agent Quota 0.4.9 publishes `observe_only: true`; an older service omits it and `false` is no mark, like any other optional field.
+  const marked = paceAt(NOW, value => { Object.assign(value.accounts[0], { observe_only: true }); Object.assign(value.accounts[1], { observe_only: false }); });
+  const decoded = quotaPace(marked).accounts;
+  assert.equal(decoded[0]!.observeOnly, true);
+  assert.equal(decoded[1]!.observeOnly, undefined);
+  assert.throws(() => quotaPace(paceAt(NOW, value => { Object.assign(value.accounts[0], { observe_only: 'yes' }); })), /observe_only/);
+  assert.equal(account('acct-claude').observeOnly, undefined, 'the fixture carries no flag');
+  assert.equal(quotaSnapshot(snapshotOf(pace)).accounts[0]!.observeOnly, undefined);
+  const raw = snapshotOf(pace) as Record<string, any>;
+  raw.accounts[0].observe_only = true;
+  assert.equal(quotaSnapshot(raw).accounts[0]!.observeOnly, true);
+  assert.equal(quotaSummary(quotaSnapshot(raw)).accounts, quotaSnapshot(snapshotOf(pace)).accounts.length - 1);
+  // The v1 DTO carries the mark both ways.
+  const view = withAccounts(accounts => { for (const item of accounts.slice(0, 3)) item.observeOnly = true; }), dto = paceDto(view);
+  assert.equal(dto.accounts[0]!.observeOnly, true);
+  assert.equal(dto.accounts[3]!.observeOnly, undefined);
+  assert.deepEqual(projectQuotaPace(decodePaceDto(dto)), view);
+  assert.deepEqual(observeOnlyProviders(view), new Set(['claude']));
+  // A provider only observe-only sources offer has no row in the order; one they share with normal accounts keeps it.
+  assert.deepEqual(paceOrderView(view, NOW).map(row => row.provider.provider), ['glm', 'codex', 'opencode-go']);
+  assert.deepEqual(observeOnlyProviders(pace), new Set());
+  assert.deepEqual(observeOnlyProviders(withAccounts(accounts => { accounts[0]!.observeOnly = true; })), new Set());
+  // The next run-out is the soonest among the accounts agents use: a reliable run-out of a marked account is not announced.
+  const running = (mark: boolean) => withAccounts(accounts => {
+    Object.assign(accounts[0]!.windows[0]!, { projection: 'reliable', projectedLeft: -5 });
+    if (mark) accounts[0]!.observeOnly = true;
+  });
+  assert.equal(paceRunOut(running(false), NOW)?.account, 'acct-claude');
+  assert.notEqual(paceRunOut(running(true), NOW)?.account, 'acct-claude');
+});
 
 test('a binding names the burn window it suppresses; without the reference, as from an older service, nothing is held', () => {
   const producer = (edit: (binding: Record<string, any>) => void) => quotaPace(paceAt(NOW, value => edit(value.accounts[0].bindings[0]))).accounts[0]!.bindings[0]!;

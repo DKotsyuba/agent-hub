@@ -17,6 +17,7 @@ function snapshot(value: unknown): NonNullable<Quota['snapshot']> {
     coverage: { ...parsed.coverage, lastCollectionAtMs: ms(parsed.coverage.lastCollectionAt) },
     accounts: parsed.accounts.map(account => ({
       account: account.account, advice: account.advice, resetCredits: account.resetCredits, creditBalance: account.creditBalance,
+      ...(account.observeOnly ? { observeOnly: true } : {}),
       models: account.models.map(({ validity, resetAt, newestObservedAt, exhaustedUntil, ...model }) => ({
         ...model, validity: validity.kind === 'until' ? { kind: 'until', atMs: ms(validity.at)! } : validity,
         resetAtMs: ms(resetAt), newestObservedAtMs: ms(newestObservedAt), exhaustedUntilMs: ms(exhaustedUntil),
@@ -41,6 +42,8 @@ function earliestExhaustion(snapshot: NonNullable<Quota['snapshot']>, pace: Quot
   }
   let earliest: NonNullable<Overview['quota']>['exhaustion'];
   for (const account of projectQuotaSnapshot(snapshot).accounts) {
+    // An observe-only subscription is the owner's own: Overview ranks and announces only the accounts agents use.
+    if (account.observeOnly) continue;
     for (const window of account.windows) {
       const { stale, note, exhaust, resetAt } = quotaWindowForecast(window, now / 1000);
       if (stale || note.kind !== 'deficit' || exhaust.kind !== 'runs_out' || exhaust.seconds === null || resetAt === null) continue;
@@ -245,14 +248,14 @@ export async function overview(ctx: ReadContext, query: Input<'overview'>) {
     observations.push(...quotaResult.value.observations);
     const snapshot = quotaResult.value.data.snapshot;
     if (snapshot) {
-      const now = Date.now();
-      const models = snapshot.accounts.flatMap(account => account.models.map(model => ({
+      const accounts = snapshot.accounts.filter(account => !account.observeOnly), now = Date.now();
+      const models = accounts.flatMap(account => account.models.map(model => ({
         ...model, account: account.account,
         stale: model.evidence === 'stale' || model.validity.kind === 'until' && model.validity.atMs <= now,
       })));
       const lowest = models.filter(model => model.state !== 'unknown' && model.remaining !== null)
         .sort((a, b) => Number(a.stale) - Number(b.stale) || a.remaining! - b.remaining!)[0];
-      data.quota = { accounts: snapshot.accounts.length, known: models.filter(model => model.state === 'known').length,
+      data.quota = { accounts: accounts.length, known: models.filter(model => model.state === 'known').length,
         unknown: models.filter(model => model.state === 'unknown').length, exhausted: models.filter(model => model.state === 'exhausted').length,
         stale: models.filter(model => model.stale).length, exhaustion: earliestExhaustion(snapshot, quotaResult.value.data.pace, now),
         lowest: lowest ? { account: lowest.account, model: lowest.model, remaining: lowest.remaining!, provider: lowest.provider, ...(lowest.stale ? { stale: true } : {}) } : null };

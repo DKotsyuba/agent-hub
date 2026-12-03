@@ -11,7 +11,7 @@ import { client, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, quotaAccountTitle, quotaAdviceKind, worktreeMeasurements, sessionTitle } from './model';
-import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
 import { SystemOverviewWidget } from './system';
 import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
@@ -123,7 +123,10 @@ export function OverviewQuota({ summary, snapshot, pace, now }: {
   const lowest = summary.lowest;
   const lowestAccount = lowest ? accountTitle(lowest.account, lowest.provider ? [lowest.provider] : []) : null;
   const titles = snapshot ? quotaAccountTitles(snapshot, label) : [];
-  const rows = (snapshot?.accounts ?? []).map((account, i) => ({ account, ...titles[i], focus: briefFocus(account, accountPace(pace, account.account), now / 1000) }))
+  // An observe-only subscription is displayed on the Quota page only: Overview ranks the accounts agents use.
+  const rows = (snapshot?.accounts ?? []).map((account, i) => ({ account, ...titles[i], observeOnly: observeOnly(account) || observeOnly(accountPace(pace, account.account)),
+    focus: briefFocus(account, accountPace(pace, account.account), now / 1000) }))
+    .filter(row => !row.observeOnly)
     .sort((a, b) => (a.focus?.rank ?? 9) - (b.focus?.rank ?? 9) || (a.focus?.urgency ?? 0) - (b.focus?.urgency ?? 0));
   const forecast = summary.exhaustion;
   // The producer forecast is repeated only when no account row already announces that account running out.
@@ -408,6 +411,7 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
       || windows.some((_, i) => !judged[i] && emptyWindow(i))
     : account.latches.some(latch => latch.active) || account.models.some(model => model.state === 'exhausted') || windows.some((_, i) => emptyWindow(i));
   return <Panel title={title} className={selected ? 'web-quota-selected' : ''} extra={<div className="web-panel-actions">
+    {(observeOnly(account) || observeOnly(pace)) && <StatusBadge state="Observe only" tone="neutral" title={label('Observe only title')} />}
     {discriminator && <span className="web-muted web-account-discriminator" title={account.account}>{discriminator}</span>}
     {exhausted && <StatusBadge state="exhausted" />}
   </div>}>
