@@ -40,9 +40,9 @@ function locationView() {
   const inventory = kind === 'sessions' || kind === 'pools' || kind === 'worktrees' ? kind : null;
   const id = inventory && selected && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(selected) ? selected : null;
   const options = kind === 'sessions' ? ['history', 'result', 'details', 'processes'] : ['discussion', 'members', 'details', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries', 'record'];
-  return { kind, inventory, id, tab: options.includes(suffix) ? suffix : options[0], query,
+  return { kind, inventory, id, tab: options.includes(suffix) ? suffix : options[0], query: new URLSearchParams(location.search),
     /** Statistics tab of the current address and the address it must show instead (bare, unknown or former page). */
-    stats: stats && { tab: stats.tab, redirect: stats.redirect ? stats.redirect + location.search : null } };: new URLSearchParams(location.search) };
+    stats: stats && { tab: stats.tab, redirect: stats.redirect ? stats.redirect + location.search : null } };
 }
 
 /** Per-entry scroll and focus snapshot, written only at route boundaries. */
