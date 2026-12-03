@@ -242,6 +242,139 @@ pub(crate) fn parse_meminfo(text: &str) -> Option<Memory> {
     })
 }
 
+/// Most real block-device mounts reported after the root filesystem.
+const DISK_LIMIT: usize = 8;
+
+/// Space on one mounted filesystem, in bytes, with `df` semantics.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DiskUsage {
+    /// Mount point.
+    pub mount_point: String,
+    /// Size of all blocks (`f_blocks`).
+    pub total: u64,
+    /// Blocks in use (`f_blocks - f_bfree`), including those reserved for root.
+    pub used: u64,
+    /// Blocks free for ordinary users (`f_bavail`).
+    pub available: u64,
+}
+
+/// Computes filesystem space from `statvfs` counters; a zero or oversized fragment size yields nothing.
+pub(crate) fn disk_usage(
+    mount_point: &str,
+    blocks: u64,
+    bfree: u64,
+    bavail: u64,
+    frsize: u64,
+) -> Option<DiskUsage> {
+    if frsize == 0 || frsize > 64 * 1024 {
+        return None;
+    }
+    let scale = |count: u64| count.checked_mul(frsize);
+    Some(DiskUsage {
+        mount_point: mount_point.to_owned(),
+        total: scale(blocks)?,
+        used: scale(blocks.saturating_sub(bfree))?,
+        available: scale(bavail)?,
+    })
+}
+
+/// Block counts of one filesystem as `statvfs` reports them.
+fn statvfs_blocks(path: &Path) -> Option<(u64, u64, u64, u64)> {
+    // Kept separate from the math so the unit test needs no filesystem.
+    let stat = rustix::fs::statvfs(path).ok()?;
+    Some((stat.f_blocks, stat.f_bfree, stat.f_bavail, stat.f_frsize))
+}
+
+/// Lists the real block-device mounts of a `/proc/self/mounts` text, newest last, skipping virtual filesystems,
+/// bind duplicates and anything outside `/dev`; malformed lines and octal escapes are skipped.
+pub(crate) fn parse_mounts(text: &str) -> Vec<(String, String)> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut mounts = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split(' ');
+        let (Some(device), Some(point), Some(kind)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if !device.starts_with("/dev/")
+            || point.len() > 160
+            || point.bytes().any(|b| b < 0x20 || b == 0x7f)
+            || point.contains('\\')
+            || matches!(
+                kind,
+                "tmpfs"
+                    | "proc"
+                    | "sysfs"
+                    | "devtmpfs"
+                    | "devpts"
+                    | "cgroup"
+                    | "cgroup2"
+                    | "overlay"
+                    | "squashfs"
+                    | "fusectl"
+                    | "mqueue"
+                    | "hugetlbfs"
+                    | "configfs"
+                    | "debugfs"
+                    | "tracefs"
+                    | "securityfs"
+                    | "pstore"
+                    | "bpf"
+                    | "efivarfs"
+                    | "autofs"
+                    | "nsfs"
+                    | "rpc_pipefs"
+                    | "binfmt_misc"
+            )
+        {
+            continue;
+        }
+        // The same device is one filesystem: its first mount is kept and later ones (binds, subvolumes on a shared device) skipped.
+        if seen.contains(&device) || mounts.len() >= DISK_LIMIT {
+            continue;
+        }
+        seen.push(device);
+        mounts.push((device.to_owned(), point.to_owned()));
+    }
+    mounts
+}
+
+/// Root filesystem space plus the other real mounts, largest first; unreadable mounts are skipped.
+fn disks() -> (Option<DiskUsage>, Vec<DiskUsage>) {
+    let mounts = read_text(Path::new("/proc/self/mounts"))
+        .map(|text| parse_mounts(&text))
+        .unwrap_or_default();
+    let usage = |point: &str| {
+        statvfs_blocks(Path::new(point)).and_then(|(b, f, a, s)| disk_usage(point, b, f, a, s))
+    };
+    let root = usage("/");
+    let root_device = mounts
+        .iter()
+        .find(|(_, point)| point == "/")
+        .map(|(device, _)| device.as_str());
+    let mut others: Vec<DiskUsage> = mounts
+        .iter()
+        .filter(|(device, _)| Some(device.as_str()) != root_device)
+        .filter_map(|(_, point)| usage(point))
+        .collect();
+    others.sort_by(|a, b| {
+        b.total
+            .cmp(&a.total)
+            .then(a.mount_point.cmp(&b.mount_point))
+    });
+    (root, others)
+}
+
+/// One filesystem as a JSON value.
+fn disk_json(disk: &DiskUsage) -> Value {
+    json!({
+        "mount_point": disk.mount_point,
+        "total_bytes": disk.total,
+        "used_bytes": disk.used,
+        "available_bytes": disk.available,
+    })
+}
+
 /// Parses the 1, 5 and 15 minute load averages from `/proc/loadavg`.
 pub(crate) fn parse_loadavg(text: &str) -> Option<[f64; 3]> {
     let mut fields = text.split_ascii_whitespace();
@@ -395,6 +528,7 @@ fn report(
     let users = read_bounded(passwd, PASSWD_LIMIT)
         .map(|bytes| parse_passwd(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default();
+    let (root_disk, other_disks) = disks();
     let elapsed = second.at.saturating_duration_since(first.at);
     let mut rows: Vec<(u32, &ProcessStat, f64)> = second
         .processes
@@ -458,6 +592,8 @@ fn report(
             "swap_total_bytes": memory.swap_total,
             "swap_free_bytes": memory.swap_free,
         },
+        "disk": root_disk.as_ref().map(disk_json),
+        "disks": other_disks.iter().map(disk_json).collect::<Vec<_>>(),
         "process_count": process_count,
         "thread_count": thread_count,
         "complete": !truncated,
@@ -634,6 +770,39 @@ mod tests {
         );
     }
 
+    /// Disk space follows `df`: used excludes free blocks, available is what ordinary users get.
+    #[test]
+    fn disk_usage_follows_df() {
+        let disk = disk_usage("/", 1000, 400, 350, 4096).unwrap();
+        assert_eq!(disk.total, 1000 * 4096);
+        assert_eq!(disk.used, 600 * 4096);
+        assert_eq!(disk.available, 350 * 4096);
+        assert_eq!(disk_usage("/", 1000, 0, 0, 0), None);
+        assert_eq!(disk_usage("/", u64::MAX, 0, 0, 64 * 1024), None);
+        assert_eq!(disk_usage("/", 10, 20, 0, 4096).unwrap().used, 0);
+    }
+
+    /// Only real block devices are listed once each, bounded in count.
+    #[test]
+    fn mounts_keep_real_block_devices() {
+        let text = "sysfs /sys sysfs rw 0 0\n/dev/nvme0n1p2 / ext4 rw,relatime 0 0\nproc /proc proc rw 0 0\n/dev/nvme0n1p2 /home ext4 rw 0 0\noverlay /var/lib/docker/overlay2/x/merged overlay rw,lowerdir=/a\\040b,upperdir=/c 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/mapper/data /srv/mnt/data btrfs rw 0 0\n/dev/sdc1 /mnt/big squashfs ro 0 0\n/dev/sdd1 /mnt/x xfs rw 0 0\nbroken\nnone /swap none rw 0 0\n";
+        let mounts = parse_mounts(text);
+        assert_eq!(
+            mounts,
+            vec![
+                ("/dev/nvme0n1p2".to_owned(), "/".to_owned()),
+                ("/dev/mapper/data".to_owned(), "/srv/mnt/data".to_owned()),
+                ("/dev/sdd1".to_owned(), "/mnt/x".to_owned()),
+            ]
+        );
+        let many: String = (0..20)
+            .map(|i| format!("/dev/vd{i} /v{i} xfs rw 0 0\n/dev/vd{i} /w{i} xfs rw 0 0\n"))
+            .collect();
+        let all = parse_mounts(&many);
+        assert_eq!(all.len(), DISK_LIMIT);
+        assert!(all.iter().all(|(_, point)| point.starts_with("/v")));
+    }
+
     /// The live sample finds this test process and reports bounded totals.
     #[cfg(target_os = "linux")]
     #[tokio::test]
@@ -645,6 +814,13 @@ mod tests {
         assert_eq!(value["version"], 1);
         assert!(value["interval_ms"].as_u64().unwrap() >= 900);
         assert!(value["memory"]["total_bytes"].as_u64().unwrap() > 0);
+        assert!(value["disk"]["mount_point"] == "/");
+        let root = value["disk"].as_object().unwrap();
+        assert!(root["total_bytes"].as_u64().unwrap() > 0);
+        assert!(
+            root["used_bytes"].as_u64().unwrap() + root["available_bytes"].as_u64().unwrap()
+                <= root["total_bytes"].as_u64().unwrap()
+        );
         let own = std::process::id();
         let row = value["processes"]
             .as_array()

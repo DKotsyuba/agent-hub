@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.47] - 2026-12-03
+
+### Added
+
+- System tab and Overview system widget: a "Disk" totals card with used space of the total, free space, the used share and other real mounts.
+
 ## [0.3.46] - 2026-12-03
 
 ### Fixed
