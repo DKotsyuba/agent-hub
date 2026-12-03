@@ -3,7 +3,7 @@ import {
   API_RESPONSES, API_VERSION, type ApiRequest, type Capabilities, type HubEvent,
   matchesPoolState, type Observation, type Page, type RouteName, type Topic, parseApiRequest, textChunk,
 } from '../../domain/src/index.ts';
-import processFixtures from './run-processes-v1.json';
+import processFixtures from './run-processes-v1.json' with { type: 'json' };
 import metadata from '../../../package.json' with { type: 'json' };
 import { type FixtureCatalog, type FixtureScenario, loadCatalog } from './catalog.ts';
 import { fixtureModelSpeed } from './model-speed.ts';
