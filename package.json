@@ -1,7 +1,7 @@
 {
   "name": "agent-hub",
   "private": true,
-  "version": "0.3.29",
+  "version": "0.3.31",
   "type": "module",
   "engines": {
     "node": ">=24.0.0",

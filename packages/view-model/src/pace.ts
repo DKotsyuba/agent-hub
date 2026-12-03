@@ -7,7 +7,8 @@ import type { Tone } from './quota.ts';
 
 /** The only pace schema and policy this view reads; anything else is unavailable pace, never capacity. */
 const SCHEMA = 1;
-const POLICY = 1;
+/** Pace policies this view understands; policy 2 adds optional effective-balance fields to windows. */
+const POLICIES = [1, 2];
 
 /** Replaces the v1 DTO's millisecond clock fields (`…Ms`) with epoch seconds of the same name without the suffix. */
 type EpochSeconds<T> = T extends readonly (infer Item)[]
@@ -103,7 +104,7 @@ function bindingView(value: Decoded<typeof producerBinding>): PaceBinding {
 /** Validates the fields this view uses; unknown versions, states or numbers reject the whole pace view. */
 export function quotaPace(value: unknown): QuotaPace {
   const data = producerPace(value);
-  if (data.schema_version !== SCHEMA || data.pace_policy_version !== POLICY) throw new Error('quota_pace_schema');
+  if (data.schema_version !== SCHEMA || !POLICIES.includes(data.pace_policy_version)) throw new Error('quota_pace_schema');
   if (data.evaluated_at < 0 || data.reevaluate_at < 0) throw new Error('quota_pace_clock');
   return {
     evaluatedAt: data.evaluated_at, reevaluateAt: data.reevaluate_at, coverageState: data.coverage.state,
@@ -284,18 +285,33 @@ function sameWindow(ref: PaceRef | null, window: PaceWindow): boolean {
 
 /** An ordered model with the state its evidence still supports at the page clock. */
 export interface PaceOrderModelView { model: PaceOrderProvider['models'][number]; state: PaceState }
-/** An ordered provider row with its models, each carrying the state its evidence still supports. */
-export interface PaceOrderProviderView { provider: PaceOrderProvider; state: PaceState; models: PaceOrderModelView[] }
+/** An ordered provider row with its evidence-aged states and the first eligible model's resolved binding window. */
+export interface PaceOrderProviderView {
+  provider: PaceOrderProvider;
+  state: PaceState;
+  models: PaceOrderModelView[];
+  bindingWindow: PaceWindow | undefined;
+}
 
 /** Ages the quota-only order like the windows: a row keeps its state while the validity the producer published for it lies ahead —
  * an exhaustion latch publishes its reset there — and is unknown after it, which carries no badge. Rank and eligibility stay as
  * published, so age never reorders the list or lifts a block; the order is an estimate at its evaluation, to recheck before a launch. */
 export function paceOrderView(pace: QuotaPace | null | undefined, now: number): PaceOrderProviderView[] {
-  return (pace?.order ?? []).map(provider => {
+  if (!pace) return [];
+  return pace.order.map(provider => {
     const models = provider.models.map(model => ({ model, state: model.validUntil !== null && model.validUntil > now ? model.paceState : 'unknown' }));
     // A provider carries the state of its best model, so its badge stands while a model with that state does.
     const held = provider.paceState === 'steady' || provider.paceState === 'unknown' || models.some(item => item.state === provider.paceState);
-    return { provider, state: held ? provider.paceState : 'unknown', models };
+    const first = models.find(({ model }) => model.eligibility === 'eligible');
+    const windows = first?.state === provider.paceState ? pace.accounts.flatMap(account => account.bindings
+      .filter(binding => binding.provider === provider.provider && binding.model === first.model.model
+        && binding.eligibility === first.model.eligibility && binding.paceState === first.state
+        && binding.effectiveScore === first.model.effectiveScore && binding.validUntil === first.model.validUntil)
+      .map(binding => binding.bindingWindow ? paceWindow(account, binding.bindingWindow) : undefined)) : [];
+    // The order omits the account. Show a window only when all matching bindings agree on its display identity.
+    const window = windows[0];
+    const bindingWindow = window && windows.every(item => item?.window === window.window && item.lane === window.lane) ? window : undefined;
+    return { provider, state: held ? provider.paceState : 'unknown', models, bindingWindow };
   });
 }
 

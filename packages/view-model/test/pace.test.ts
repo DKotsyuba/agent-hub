@@ -68,7 +68,7 @@ test('the quota-only order ages like the windows: a badge needs validity that li
 test('unknown schema, policy, states and unusable numbers reject the whole pace view', () => {
   const rejects = (edit: (value: Record<string, any>) => void) => assert.throws(() => quotaPace(paceAt(NOW, edit)), Error);
   rejects(value => { value.schema_version = 2; });
-  rejects(value => { value.pace_policy_version = 2; });
+  rejects(value => { value.pace_policy_version = 3; });
   rejects(value => { value.accounts[0].windows[1].pace_state = 'overflow'; });
   rejects(value => { value.accounts[0].bindings[0].eligibility = 'paused'; });
   rejects(value => { value.accounts[0].windows[1].remaining_percent = '13'; });

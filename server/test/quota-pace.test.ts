@@ -136,7 +136,7 @@ test('an unknown pace schema is unavailable pace and an unreadable one is a show
   const start = Math.floor(Date.now() / 1000);
   for (const [outcome, code, data, fault] of [
     ['incompatible', 'quota_pace_schema', { ...paceResult, schema_version: 2 }, null],
-    ['incompatible', 'quota_pace_policy', { ...paceResult, pace_policy_version: 2 }, null],
+    ['incompatible', 'quota_pace_policy', { ...paceResult, pace_policy_version: 3 }, null],
     ['incompatible', 'unsupported_method', null, null],
     ['invalid', 'quota_pace_shape', { schema_version: 1 }, 'invalid'],
     // The observer accepted this one, but a clock before the epoch is not a value a client could be given.
