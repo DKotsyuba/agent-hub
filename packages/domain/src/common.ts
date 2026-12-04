@@ -7,8 +7,8 @@ export const API_VERSION = 1;
 /** Common prefix for all Hub observation routes. */
 export const API_PREFIX = '/api/v1';
 
-/** Default, global maximum, and Worktree maximum page sizes in rows. */
-export const PAGE_LIMITS = { default: 50, max: 200, worktrees: 20 } as const;
+/** Default and global maximum page sizes in rows. */
+export const PAGE_LIMITS = { default: 50, max: 200 } as const;
 
 /** URL-safe stable resource identifier. Paths and filesystem inputs are excluded. */
 export const resourceId = matching(/[A-Za-z0-9][A-Za-z0-9._-]{0,199}/, 'resource ID');
@@ -58,7 +58,7 @@ export const evidenceCount = tagged('kind', {
 export const issue = object({ code: resourceId, message: optional(text) });
 
 /** Source IDs used for independently observed outcomes. */
-export const source = oneOf('run', 'pool', 'quota', 'worktree', 'bridge', 'stats', 'system');
+export const source = oneOf('run', 'pool', 'quota', 'bridge', 'stats', 'system');
 
 /** An observation outcome before any client-side stale retention. */
 export const observationOutcome = oneOf('ok', 'partial', 'unavailable', 'incompatible', 'missing', 'invalid');
@@ -85,7 +85,7 @@ export const capabilities = object({
   poolKind: optional(capabilityState), inventorySnapshot: optional(capabilityState),
   completionTotals: optional(capabilityState), completionRecord: optional(capabilityState),
   agreementRecord: optional(capabilityState), formerMember: optional(capabilityState),
-  worktreeInspect: optional(capabilityState), bridgeIncidents: optional(capabilityState),
+  bridgeIncidents: optional(capabilityState),
 });
 
 /** Capability gates for a particular resource response. */

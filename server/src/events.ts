@@ -1,6 +1,6 @@
 /** Shared lightweight SSE poller with a bounded queue per foreground connection. */
 import { event, type HubEvent, type Topic } from '@agent-hub/domain';
-import { bridgeData, poolDetail, poolPage, runPage, worktreePage } from '../../src/live/protocol.ts';
+import { bridgeData, poolDetail, poolPage, runPage } from '../../src/live/protocol.ts';
 import { quotaSnapshot, quotaStatus } from '../../terminal/src/quota.ts';
 import { quotaPace } from '../../packages/view-model/src/index.ts';
 import { digest } from './cursor.ts';
@@ -17,13 +17,11 @@ function probes(topic: Topic): Probe[] {
   const [, id] = topic.split(':');
   if (topic.startsWith('session:')) return [['run.agents', { limit: 1, offset: 0 }]];
   if (topic.startsWith('pool:')) return [['pool.get', { pool_id: id, section: 'proposal', after: 0 }]];
-  if (topic.startsWith('worktree:')) return [['worktree.list', { limit: 1, discovery: false }]];
   switch (topic) {
     case 'overview': return [['run.agents', { limit: 1, offset: 0 }], ['bridge.overview'], ['quota.snapshot'], ['quota.pace']];
     case 'sessions': return [['run.agents', { limit: 1, offset: 0 }]];
     case 'pools': return [['pool.list']];
     case 'quota': return [['quota.snapshot'], ['quota.status'], ['quota.pace']];
-    case 'worktrees': return [['worktree.list', { limit: 1, discovery: false }]];
     case 'incidents': return [['bridge.incidents', { limit: 1, after_seq: 0, include_closed: true }]];
   }
   return [];
@@ -40,7 +38,6 @@ function validateProbe(resource: ObserverResource, data: unknown): void {
     case 'quota.pace': quotaPace(data); break;
     case 'bridge.overview': bridgeData(data, 'bridge_overview'); break;
     case 'bridge.incidents': bridgeData(data, 'incident_page'); break;
-    case 'worktree.list': worktreePage(data); break;
   }
 }
 
@@ -175,7 +172,7 @@ export class Events {
       for (const [index, result] of results.entries()) {
         const resource = reads[index][0];
         const observation = result.status === 'fulfilled' ? observed(result.value) : {
-          source: resource.split('.')[0] as 'run' | 'pool' | 'worktree' | 'quota' | 'bridge', resource,
+          source: resource.split('.')[0] as 'run' | 'pool' | 'quota' | 'bridge', resource,
           outcome: 'unavailable' as const, observedAtMs: Date.now(), producerAtMs: null,
         };
         // An additive read only adds to its page: a service without it is incompatible by contract and stays silent, and a

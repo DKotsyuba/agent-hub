@@ -277,8 +277,6 @@ html {
 .web-held-tooltip { max-width: min(24rem, calc(100vw - 24px)); overflow-wrap: anywhere; }
 .web-record-copy > span:empty { display: none; }
 .web-loaded { margin-block: 8px; }
-.web-projects { margin-bottom: 12px; }
-.web-projects .choice-trigger { width: min(100%, 320px); }
 .web-incidents { margin-block: 12px; }
 .web-incident-table { table-layout: fixed; }
 .web-incident-table :is(th, td) { white-space: normal; vertical-align: top; }

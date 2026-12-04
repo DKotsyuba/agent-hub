@@ -3,7 +3,7 @@ import { observation, opaque, resourceId } from './common.ts';
 import { type Decoded, type Decoder, array, count, invalid, nullable, object, oneOf, tagged } from './schema.ts';
 
 /** Topics without a selected resource. */
-export const TOPICS = ['overview', 'sessions', 'pools', 'quota', 'worktrees', 'incidents'] as const;
+export const TOPICS = ['overview', 'sessions', 'pools', 'quota', 'incidents'] as const;
 
 /** The closed set of accepted subscription rates, in seconds. */
 export const INTERVALS = [1, 3, 5, 10] as const;
@@ -12,14 +12,12 @@ export const INTERVALS = [1, 3, 5, 10] as const;
 const DETAIL_TOPICS = {
   session: ['detail', 'history', 'initial-task', 'result'],
   pool: ['detail', 'history', 'members', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries', 'content', 'records'],
-  worktree: ['detail'],
 } as const;
 
 /** A selected resource and section, or a root topic. */
 export type Topic = typeof TOPICS[number]
   | `session:${string}:${typeof DETAIL_TOPICS.session[number]}`
-  | `pool:${string}:${typeof DETAIL_TOPICS.pool[number]}`
-  | `worktree:${string}:${typeof DETAIL_TOPICS.worktree[number]}`;
+  | `pool:${string}:${typeof DETAIL_TOPICS.pool[number]}`;
 
 /** A topic may refer to one known resource and one declared detail suffix. */
 export const topic: Decoder<Topic> = (value, path = '$') => {

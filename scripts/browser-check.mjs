@@ -5,8 +5,8 @@ import { createBrowser, setViewport, screenshot, accessibility, geometry, artifa
 
 /** Source-local preview endpoint; no live ecosystem API is contacted. */
 const url = 'http://127.0.0.1:4173/?demo=1';
-/** Six required views and their stable local hash destinations. */
-const sections = ['overview', 'agents', 'pools', 'worktrees', 'projects', 'tools'];
+/** Required views and their stable local hash destinations. */
+const sections = ['overview', 'agents', 'pools', 'projects', 'tools'];
 /** Accumulated evidence remains useful even when a later assertion fails. */
 const report = { checks: [], accessibility: [], geometry: [], screenshots: [], errors: [] };
 /** Owned browser session; always terminated after checks. */

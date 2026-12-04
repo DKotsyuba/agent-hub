@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.50] - 2026-12-04
+
+### Removed
+
+- The Worktrees view (web and terminal). Agent Worktree is archived: Hub no longer reads it, its routes, resources and observer dispatch are gone, and old `/worktrees…` URLs fall back to Overview. An archived `worktree` section in `connections.json` is accepted but ignored.
+
 ## [0.3.49] - 2026-12-03
 
 ### Fixed

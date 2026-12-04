@@ -1,5 +1,5 @@
 /** Compatibility projections for existing terminal rendering and navigation. */
-import type { ApiResponse, Pool, PoolMember, Session, Worktree } from '../../packages/domain/src/index.ts';
+import type { ApiResponse, Pool, PoolMember, Session } from '../../packages/domain/src/index.ts';
 
 type History = ApiResponse<'sessionHistory'>['data'];
 type Message = ApiResponse<'poolHistory'>['data']['items'][number];
@@ -70,32 +70,5 @@ export function journalRow(item: Message) {
     author: { kind: item.authorKind, member_id: item.authorId }, recipient: item.recipientId,
     revision: item.revision, body: item.parts.join(''), at_ms: item.atMs,
     projected_complete: item.complete, projected_valid: item.valid, projected_range: item.partRange,
-  };
-}
-
-/** Retain stable IDs even when a Worktree pathname is absent. */
-export function treeRow(row: Worktree) {
-  return {
-    key: row.id, class: row.class, path: row.path, branch: row.branch, detached: row.detached, head: row.head,
-    repo_id: row.projectId, sessions: row.sessions, activity: { state: row.activity, mtime_based: row.mtimeBased },
-    integration: row.integration, removal_started: row.removalStarted, creator: row.creator,
-  };
-}
-
-/** Transfer cached measured axes as independent probe results. */
-export function treeDetail(data: ApiResponse<'worktree'>['data']) {
-  const { worktree, activitySignals: clocks } = data;
-  const { status, size } = worktree.facts;
-  const fields = (items: { key: string; value: string | null }[] | null | undefined) =>
-    items ? Object.fromEntries(items.map(item => [item.key, item.value])) : null;
-  return {
-    ...treeRow(worktree), activity: worktree.activity, repo_common_dir: data.repositoryPath,
-    activity_signals: clocks && { head_mtime: seconds(clocks.headMtimeMs), index_mtime: seconds(clocks.indexMtimeMs), last_reflog_entry: seconds(clocks.reflogAtMs) },
-    observed_at: seconds(data.inspectedAtMs ?? worktree.facts.observedAtMs), warnings: data.warnings, hygiene: fields(data.hygiene), record: fields(data.managedRecord),
-    probes: {
-      ...Object.fromEntries(data.probes.map(probe => [probe.name, { ...probe, reason: probe.detail }])),
-      status: status.state === 'known' ? { state: status.lowerBound ? 'incomplete' : 'known', value: status.value } : status,
-      size: size.state === 'known' ? { state: size.lowerBound ? 'incomplete' : 'known', value: { bytes: size.value } } : size,
-    },
   };
 }

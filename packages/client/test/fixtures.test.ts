@@ -24,7 +24,7 @@ test('every scenario decodes and exposes independent source outcomes', async () 
     const fetcher = createFixtureFetch(scenario);
     assert.equal((await get(fetcher, 'health', '/health')).mode, 'fixture');
     if (scenario === 'incompatible' || scenario === 'unavailable') {
-      for (const path of ['/overview', '/sessions', '/pools', '/quota', '/worktrees', '/bridge/incidents']) {
+      for (const path of ['/overview', '/sessions', '/pools', '/quota', '/bridge/incidents']) {
         const response = await fetcher(baseUrl + path);
         assert.equal(response.status, scenario === 'incompatible' ? 422 : 503);
         assert.equal(apiError(await response.json()).error.code, scenario === 'incompatible' ? 'unsupported_capability' : 'source_unavailable');
@@ -35,17 +35,18 @@ test('every scenario decodes and exposes independent source outcomes', async () 
     const inventory = await get(fetcher, 'sessions', '/sessions');
     const pools = await get(fetcher, 'pools', '/pools');
     const quota = await get(fetcher, 'quota', '/quota');
-    const worktrees = await get(fetcher, 'worktrees', '/worktrees');
+    // The archived Agent Worktree view answers an unknown route, never stale inventory rows.
+    assert.equal((await fetcher(baseUrl + '/worktrees')).status, 404);
+    assert.equal((await fetcher(baseUrl + '/events?topic=worktrees')).status, 400);
     if (scenario === 'empty') {
       assert.equal(inventory.observations[0].outcome, 'ok');
       assert.equal(overview.data.run?.finished.value, 0);
-      assert.deepEqual([inventory.data.items, pools.data.items, quota.data.snapshot?.accounts, worktrees.data.items], [[], [], [], []]);
+      assert.deepEqual([inventory.data.items, pools.data.items, quota.data.snapshot?.accounts], [[], [], []]);
       assert.deepEqual((await get(fetcher, 'incidents', '/bridge/incidents')).data.items, []);
     } else if (scenario === 'partial-stale') {
       assert.ok(overview.observations.some(item => item.source === 'bridge' && item.outcome === 'unavailable'));
       assert.ok(inventory.observations[0].staleSinceMs! > inventory.observations[0].observedAtMs);
       assert.equal(quota.data.snapshot?.accounts[0].models[0].remaining, null);
-      assert.equal(worktrees.data.items[1].facts.size.state, 'unavailable');
       assert.equal((await get(fetcher, 'sessionHistory', '/sessions/demo-inspect/history')).data.format, 'legacy_raw');
       assert.equal((await get(fetcher, 'poolHistory', '/pools/pool-managed-1/history')).data.format, 'legacy_forward');
       assert.equal((await fetcher(baseUrl + '/pools/pool-managed-1/history?edge=tail')).status, 422);
@@ -94,9 +95,6 @@ test('populated details preserve independent proofs and sections', async () => {
   assert.ok(agreement.data.kind === 'agreement' && agreement.data.ballots.length === 2);
   const completion = await get(fetcher, 'poolRecord', '/pools/pool-managed-1/records/completion-demo');
   assert.ok(completion.data.kind === 'completion' && completion.data.content[0].sha256);
-  const worktree = await get(fetcher, 'worktree', '/worktrees/wt-review');
-  assert.ok(worktree.data.worktree.facts.size.state === 'known' && worktree.data.worktree.facts.size.lowerBound);
-  assert.equal(worktree.data.worktree.sessions[0].sessionId, 'demo-finished');
   assert.equal((await get(fetcher, 'incidents', '/bridge/incidents?includeClosed=true')).data.items.length, 2);
 });
 

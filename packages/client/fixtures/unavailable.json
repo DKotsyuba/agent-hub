@@ -40,19 +40,6 @@
         "code": "source_unavailable"
       }
     },
-    "worktree": {
-      "source": "worktree",
-      "outcome": "unavailable",
-      "producerAtMs": null,
-      "observedAtMs": 1794011100000,
-      "coverage": {
-        "scope": "retained",
-        "state": "unknown"
-      },
-      "issue": {
-        "code": "source_unavailable"
-      }
-    },
     "bridge": {
       "source": "bridge",
       "outcome": "unavailable",
@@ -80,8 +67,6 @@
     "status": null,
     "snapshot": null
   },
-  "projects": [],
-  "worktrees": [],
   "incidents": [],
   "bridgeAcceptedAtMs": []
 }

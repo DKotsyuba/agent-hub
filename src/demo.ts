@@ -3,7 +3,7 @@ import type { MessageKey } from './locales';
 
 /** Execution states remain distinct, including missing observations. */
 export type AgentStatus = 'running' | 'succeeded' | 'failed' | 'unknown';
-/** A synthetic execution linked by stable project, worktree and optional pool IDs. */
+/** A synthetic execution linked by stable project and optional pool IDs. */
 export interface Agent {
   /** Stable demo identity, never a live execution ID. */
   id: string;
@@ -11,8 +11,6 @@ export interface Agent {
   name: string;
   /** Related project ID. */
   project: string;
-  /** Related worktree ID. */
-  worktree: string;
   /** Related pool ID, absent for independent tasks. */
   pool?: string;
   /** Last observed execution state. */
@@ -49,33 +47,6 @@ export interface Project {
     /** ISO 8601 timestamp of that source estimate. */
     observedAt: string;
   };
-}
-/** A read-only synthetic working directory observation. */
-export interface Worktree {
-  /** Stable link key. */
-  id: string;
-  /** Readable directory label. */
-  name: string;
-  /** Related project ID. */
-  project: string;
-  /** Demonstration branch. */
-  branch: string;
-  /** Demonstration filesystem path; never inspected. */
-  path: string;
-  /** Responsible role. */
-  owner: string;
-  /** Observation, with unknown coverage retained. */
-  cleanliness: 'modified' | 'clean' | 'unknown' | 'tracked-only';
-  /** Observed changed file count; null when coverage cannot establish a count. */
-  modifiedFileCount: number | null;
-  /** Fixture size semantics: complete measurement, lower bound or no measurement. */
-  sizeKind: 'known' | 'lower-bound' | 'unmeasured';
-  /** Saved byte measurement; null precisely when unmeasured. */
-  sizeBytes: number | null;
-  /** ISO 8601 timestamp of size observation, including an explicitly missing measurement. */
-  sizeObservedAt: string;
-  /** ISO 8601 timestamp of the last observed activity. */
-  observedAt: string;
 }
 /** Saved vote evidence is independent of the member's Run execution state. */
 export interface PoolVote {
@@ -209,129 +180,12 @@ export const projects: Project[] = [
   }
 ];
 
-/** Synthetic working directories with numeric measurements and explicit observation coverage. */
-export const worktrees: Worktree[] = [
-  {
-    "id": "wt-hub-ui",
-    "name": "Интерфейс обзора",
-    "project": "hub",
-    "branch": "prototype/readable-ui",
-    "path": "/demo/agent-hub/readable-ui",
-    "owner": "Разработчик интерфейса",
-    "sizeKind": "known",
-    "cleanliness": "modified",
-    "modifiedFileCount": 4,
-    "sizeBytes": 88290099,
-    "observedAt": "2026-10-20T10:42:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:42:00+02:00"
-  },
-  {
-    "id": "wt-hub-a11y",
-    "name": "Доступность макета",
-    "project": "hub",
-    "branch": "review/keyboard",
-    "path": "/demo/agent-hub/keyboard",
-    "owner": "Ревьюер",
-    "sizeKind": "lower-bound",
-    "cleanliness": "clean",
-    "modifiedFileCount": 0,
-    "sizeBytes": 13212058,
-    "observedAt": "2026-10-20T10:35:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:35:00+02:00"
-  },
-  {
-    "id": "wt-run-jobs",
-    "name": "Фоновые исполнения",
-    "project": "run",
-    "branch": "fix/job-lifecycle",
-    "path": "/demo/agent-run/job-lifecycle",
-    "owner": "Разработчик исполнения",
-    "sizeKind": "known",
-    "cleanliness": "modified",
-    "modifiedFileCount": 2,
-    "sizeBytes": 122473677,
-    "observedAt": "2026-10-20T10:41:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:41:00+02:00"
-  },
-  {
-    "id": "wt-run-history",
-    "name": "История запусков",
-    "project": "run",
-    "branch": "feat/history",
-    "path": "/demo/agent-run/history",
-    "owner": "Разработчик истории",
-    "sizeKind": "known",
-    "cleanliness": "clean",
-    "modifiedFileCount": 0,
-    "sizeBytes": 95734989,
-    "observedAt": "2026-10-20T10:29:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:29:00+02:00"
-  },
-  {
-    "id": "wt-ide-index",
-    "name": "Индекс проекта",
-    "project": "ide",
-    "branch": "feat/symbol-index",
-    "path": "/demo/agent-ide/symbol-index",
-    "owner": "Разработчик индекса",
-    "sizeKind": "lower-bound",
-    "cleanliness": "clean",
-    "modifiedFileCount": 0,
-    "sizeBytes": 214433792,
-    "observedAt": "2026-10-20T10:38:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:38:00+02:00"
-  },
-  {
-    "id": "wt-ide-types",
-    "name": "Контракты типов",
-    "project": "ide",
-    "branch": "fix/type-contract",
-    "path": "/demo/agent-ide/type-contract",
-    "owner": "Проверка типов",
-    "sizeKind": "unmeasured",
-    "cleanliness": "unknown",
-    "modifiedFileCount": null,
-    "sizeBytes": null,
-    "observedAt": "2026-10-20T10:31:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:31:00+02:00"
-  },
-  {
-    "id": "wt-pool-protocol",
-    "name": "Протокол участников",
-    "project": "pool",
-    "branch": "feat/member-protocol",
-    "path": "/demo/agent-pool/member-protocol",
-    "owner": "Разработчик протокола",
-    "sizeKind": "known",
-    "cleanliness": "modified",
-    "modifiedFileCount": 3,
-    "sizeBytes": 48339354,
-    "observedAt": "2026-10-20T10:40:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:40:00+02:00"
-  },
-  {
-    "id": "wt-pool-review",
-    "name": "Приёмка результатов",
-    "project": "pool",
-    "branch": "review/delivery",
-    "path": "/demo/agent-pool/delivery",
-    "owner": "Ревьюер",
-    "sizeKind": "unmeasured",
-    "cleanliness": "tracked-only",
-    "modifiedFileCount": null,
-    "sizeBytes": null,
-    "observedAt": "2026-10-20T10:33:00+02:00",
-    "sizeObservedAt": "2026-10-20T10:33:00+02:00"
-  }
-];
-
 /** Original task and result prose with numeric durations and ISO observation times. */
 export const agents: Agent[] = [
   {
     "id": "a1",
     "name": "Собрать читаемый обзор",
     "project": "hub",
-    "worktree": "wt-hub-ui",
     "pool": "p1",
     "status": "running",
     "model": "GPT-6.1",
@@ -344,7 +198,6 @@ export const agents: Agent[] = [
     "id": "a2",
     "name": "Проверить завершение задач",
     "project": "run",
-    "worktree": "wt-run-jobs",
     "pool": "p4",
     "status": "running",
     "model": "GPT-6",
@@ -357,7 +210,6 @@ export const agents: Agent[] = [
     "id": "a3",
     "name": "Согласовать протокол участников",
     "project": "pool",
-    "worktree": "wt-pool-protocol",
     "pool": "p2",
     "status": "running",
     "model": "GPT-6.1",
@@ -370,7 +222,6 @@ export const agents: Agent[] = [
     "id": "a4",
     "name": "Проверить контракты TypeScript",
     "project": "ide",
-    "worktree": "wt-ide-types",
     "pool": "p3",
     "status": "failed",
     "model": "GPT-6",
@@ -383,7 +234,6 @@ export const agents: Agent[] = [
     "id": "a5",
     "name": "Восстановить историю исполнения",
     "project": "run",
-    "worktree": "wt-run-history",
     "pool": "p4",
     "status": "unknown",
     "model": "GPT-6",
@@ -396,7 +246,6 @@ export const agents: Agent[] = [
     "id": "a6",
     "name": "Проверить клавиатурную навигацию",
     "project": "hub",
-    "worktree": "wt-hub-a11y",
     "pool": "p1",
     "status": "succeeded",
     "model": "GPT-6.1",
@@ -409,7 +258,6 @@ export const agents: Agent[] = [
     "id": "a7",
     "name": "Обновить индекс символов",
     "project": "ide",
-    "worktree": "wt-ide-index",
     "pool": "p3",
     "status": "succeeded",
     "model": "GPT-6",
@@ -422,7 +270,6 @@ export const agents: Agent[] = [
     "id": "a8",
     "name": "Проверить приёмку результата",
     "project": "pool",
-    "worktree": "wt-pool-review",
     "pool": "p2",
     "status": "succeeded",
     "model": "GPT-6.1",
@@ -435,7 +282,6 @@ export const agents: Agent[] = [
     "id": "a9",
     "name": "Сохранить последние результаты",
     "project": "run",
-    "worktree": "wt-run-history",
     "status": "succeeded",
     "model": "GPT-6",
     "activity": "Сводка сохранена",
@@ -447,7 +293,6 @@ export const agents: Agent[] = [
     "id": "a10",
     "name": "Уточнить подписи интерфейса",
     "project": "hub",
-    "worktree": "wt-hub-ui",
     "status": "succeeded",
     "model": "GPT-6.1",
     "activity": "Русские подписи проверены",
@@ -459,7 +304,6 @@ export const agents: Agent[] = [
     "id": "a11",
     "name": "Проверить границы индекса",
     "project": "ide",
-    "worktree": "wt-ide-index",
     "status": "running",
     "model": "GPT-6",
     "activity": "Проверяет исключённые файлы",
@@ -471,7 +315,6 @@ export const agents: Agent[] = [
     "id": "a12",
     "name": "Описать принятые решения",
     "project": "pool",
-    "worktree": "wt-pool-review",
     "pool": "p2",
     "status": "succeeded",
     "model": "GPT-6.1",
@@ -711,22 +554,6 @@ export const tools: Tool[] = [
     "quota": "{plans} saved plans · observed {date}; current coverage unknown",
     "detail": "Estimates retain their dates and approximate stage progress. No fresh quota observation; the available remainder is unknown.",
     "observedAt": "2026-10-19T18:10:00+02:00"
-  },
-  {
-    "id": "worktree",
-    "name": "Agent Worktree",
-    "version": "0.2.0",
-    "quotaState": "unknown",
-    "metrics": {
-      "worktrees": 8,
-      "unknown": 2
-    },
-    "timestamps": {},
-    "purpose": "Working copies and state observations",
-    "state": "Incomplete coverage",
-    "quota": "Local observations without model requests; complete coverage unconfirmed",
-    "detail": "{worktrees} working copies in the prototype. Cleanliness or full coverage is unknown for {unknown} records. Real paths are not checked.",
-    "observedAt": "2026-10-20T10:42:00+02:00"
   }
 ];
 

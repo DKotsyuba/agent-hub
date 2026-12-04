@@ -68,18 +68,6 @@ pub enum Resource {
     /// Versioned pace view for all configured accounts, or the same closed scope.
     #[serde(rename = "quota.pace")]
     QuotaPace,
-    /// App-configured known repository paths; read from Hub config, never a source.
-    #[serde(rename = "hub.repositories")]
-    HubRepositories,
-    /// Structured Worktree product identity.
-    #[serde(rename = "worktree.identity")]
-    WorktreeIdentity,
-    /// Cheap paginated worktree inventory.
-    #[serde(rename = "worktree.list")]
-    WorktreeList,
-    /// On-demand worktree inspection.
-    #[serde(rename = "worktree.inspect")]
-    WorktreeInspect,
     /// Structured Tasks product identity.
     #[serde(rename = "tasks.identity")]
     TasksIdentity,
@@ -150,8 +138,6 @@ impl Resource {
             | Self::RunPools
             | Self::RunPool => "run",
             Self::QuotaStatus | Self::QuotaSnapshot | Self::QuotaPace => "quota",
-            Self::HubRepositories => "hub",
-            Self::WorktreeIdentity | Self::WorktreeList | Self::WorktreeInspect => "worktree",
             Self::TasksIdentity | Self::TasksPeek => "tasks",
             Self::PoolIdentity
             | Self::PoolList
@@ -190,10 +176,7 @@ impl Resource {
             Self::QuotaStatus => "status",
             Self::QuotaSnapshot => "snapshot",
             Self::QuotaPace => "pace_snapshot",
-            Self::HubRepositories => "repositories",
-            Self::WorktreeIdentity | Self::TasksIdentity => "get_status",
-            Self::WorktreeList => "list_worktrees",
-            Self::WorktreeInspect => "inspect_worktree",
+            Self::TasksIdentity => "get_status",
             Self::TasksPeek => "peek",
             Self::PoolIdentity | Self::BridgeIdentity => "identity",
             Self::PoolList => "list",
@@ -213,9 +196,6 @@ impl Resource {
     /// Returns the expected versioned producer envelope kind, or none for unwrapped Run/IDE reads.
     pub(crate) fn kind(self) -> Option<&'static str> {
         match self {
-            Self::WorktreeIdentity => Some("identity"),
-            Self::WorktreeList => Some("worktree_page"),
-            Self::WorktreeInspect => Some("worktree_detail"),
             Self::TasksIdentity => Some("product_identity"),
             Self::TasksPeek => Some("project_snapshot"),
             Self::PoolIdentity => Some("identity"),
@@ -240,11 +220,7 @@ impl Resource {
             Self::RunModels | Self::RunLimits => 60,
             Self::QuotaStatus | Self::QuotaSnapshot | Self::QuotaPace => 15,
             Self::PoolGet | Self::PoolRunProof | Self::SystemProcesses => 2,
-            Self::WorktreeIdentity
-            | Self::WorktreeList
-            | Self::WorktreeInspect
-            | Self::IdeIdentity
-            | Self::IdeObserve => 15,
+            Self::IdeIdentity | Self::IdeObserve => 15,
             _ => 5,
         })
     }

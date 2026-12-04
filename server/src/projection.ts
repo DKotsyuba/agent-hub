@@ -53,7 +53,7 @@ export function coverage(scope: Coverage['scope'], complete: boolean, consistenc
 /** Returns a safe observation for a correlated native envelope. */
 export function observed(result: ReadResponse, producerAtMs: number | null = null, scope?: Coverage): Observation {
   return {
-    source: (result.source === 'hub' ? 'worktree' : result.source) as Observation['source'],
+    source: result.source as Observation['source'],
     resource: result.resource, outcome: scope?.state === 'partial' && result.outcome === 'ok' ? 'partial' : result.outcome,
     producerAtMs, observedAtMs: result.observed_at_ms, coverage: scope,
     ...(result.error ? { issue: { code: 'source_' + result.outcome } } : {}),

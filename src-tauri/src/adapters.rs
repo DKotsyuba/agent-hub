@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 /// Dispatches one closed resource to its fixed product read, returning original data
-/// and whether Worktree reported a text-only presentation failure. Run sockets are
+/// and its presentation flag (currently always false). Run sockets are
 /// finite; helper cancellation always performs owned-child cleanup.
 pub(crate) async fn read(
     config: &Connections,
@@ -82,7 +82,7 @@ pub(crate) async fn read(
             };
             result.map(|data| (data, false))
         }
-        "worktree" | "tasks" => crate::mcp::read(config, request, cancel).await,
+        "tasks" => crate::mcp::read(config, request, cancel).await,
         "pool" | "bridge" | "ide" => cli(config, request, cancel).await.map(|data| (data, false)),
         _ => Err(ReadError::invalid("resource_source")),
     }

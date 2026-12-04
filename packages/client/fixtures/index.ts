@@ -20,7 +20,7 @@ const headers = { 'Cache-Control': 'no-store' };
 const ROUTE_SOURCE = {
   sessions: 'run', session: 'run', sessionProcesses: 'run', sessionProcessOutput: 'run', sessionHistory: 'run', initialTask: 'run', sessionResult: 'run', sessionExport: 'run',
   pools: 'pool', pool: 'pool', poolSection: 'pool', poolHistory: 'pool', poolContent: 'pool', poolRecord: 'pool',
-  quota: 'quota', worktrees: 'worktree', worktree: 'worktree', incidents: 'bridge', held: 'bridge',
+  quota: 'quota', incidents: 'bridge', held: 'bridge',
 } as const;
 
 /** Extracts the typed normalized query for a specific route. */
@@ -33,7 +33,7 @@ function sourcesFor(topic: Topic): (keyof FixtureCatalog['observations'])[] {
   if (topic === 'quota') return ['quota'];
   if (topic.startsWith('session')) return ['run'];
   if (topic.startsWith('pool')) return ['pool'];
-  return ['worktree', 'run'];
+  return [];
 }
 
 /** Opens a bounded synthetic stream and heartbeats until the consumer cancels. */
@@ -267,13 +267,6 @@ function handleFixture(catalog: FixtureCatalog, scenario: FixtureScenario, query
         : unchunked(data, query);
     }
     case 'quota': return json(catalog.quota);
-    case 'worktrees': {
-      const rows = catalog.worktrees.map(({ worktree }) => worktree).filter(row => query.project === null || row.projectId === query.project);
-      const projects = catalog.projects.filter(project => query.project === null || project.id === query.project);
-      const { items, page } = paginator(query, rows, 'worktree-inventory');
-      return json({ items, projects }, page, [...observations, catalog.observations.run]);
-    }
-    case 'worktree': return json(required(catalog.worktrees.find(({ worktree }) => worktree.id === query.id)), undefined, [...observations, catalog.observations.run]);
     // Fixtures hold no undelivered Bridge messages: the alarm stays hidden.
     case 'held': return json({ items: [], complete: true });
     case 'incidents': {

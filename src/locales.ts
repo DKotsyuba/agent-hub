@@ -1,6 +1,6 @@
 /** Explicit application-copy dictionaries; English message keys never accept arbitrary source prose. */
 export const ru = {
-  'Overview': 'Обзор', 'Agents': 'Агенты', 'Pools': 'Пулы', 'Worktree': 'Worktree', 'Projects': 'Проекты', 'Tools': 'Инструменты',
+  'Overview': 'Обзор', 'Agents': 'Агенты', 'Pools': 'Пулы', 'Projects': 'Проекты', 'Tools': 'Инструменты',
   'Ecosystem overview': 'Обзор экосистемы', 'Agent Hub — ecosystem overview': 'Agent Hub — обзор экосистемы',
   'What is happening across projects, in one calm overview.': 'Что происходит в проектах — в одном спокойном обзоре.',
   'Tasks, latest activity and saved execution results.': 'Задачи, последние действия и сохранённые результаты исполнений.',
@@ -53,7 +53,7 @@ export const ru = {
   'Could not copy. Select and copy the result text manually.': 'Не удалось скопировать. Выделите и скопируйте текст результата вручную.',
   'No information: the result is absent from the received subset.': 'Нет сведений: результат не входит в полученную часть данных.',
   'Observed: {date}. Delivery acceptance is recorded separately in the pool.': 'Наблюдение: {date}. Приёмка поставки отражается отдельно в пуле.',
-  'Working copy': 'Рабочая копия', 'Pool': 'Пул', 'Independent execution': 'Самостоятельное исполнение', 'Latest activity': 'Последнее действие', 'Source and time': 'Источник и время',
+  'Pool': 'Пул', 'Independent execution': 'Самостоятельное исполнение', 'Latest activity': 'Последнее действие', 'Source and time': 'Источник и время',
   'Demo': 'демонстрация', 'Technical metadata': 'Технические сведения', 'Identifier': 'Идентификатор', 'Synthetic': 'синтетический', 'Demonstration value': 'демонстрационное значение',
   'Coverage': 'Покрытие', 'Partial · some history is missing': 'Неполное · часть истории отсутствует', 'Only saved prototype messages': 'Только сохранённые сообщения из макета',
   'Agent Pool': 'Agent Pool', 'Agent Run · legacy pools': 'Agent Run · прежние пулы', 'Discussion': 'Обсуждение', 'Decision accepted · open': 'Решение принято · открыт', 'Awaiting information': 'Ожидание сведений',
@@ -87,7 +87,7 @@ export const ru = {
   'No live service connected': 'Живой сервис не подключён', 'Prototype observations do not confirm service availability.': 'Наблюдения макета не подтверждают доступность сервиса.',
   'Available in prototype': 'Доступен в макете', 'Findings recorded': 'Есть замечания', 'Delivery delayed': 'Задержка доставки', 'Incomplete coverage': 'Неполное покрытие',
   'Task execution and history': 'История и исполнение задач', 'Symbols, changes and diagnostics': 'Символы, изменения и диагностика', 'Discussions and decisions': 'Обсуждения и принятие решений',
-  'Messages between tools': 'Доставка сообщений между инструментами', 'Saved plans and outcome estimates': 'Сохранённые планы и оценки результата', 'Working copies and state observations': 'Рабочие копии и наблюдения состояния',
+  'Messages between tools': 'Доставка сообщений между инструментами', 'Saved plans and outcome estimates': 'Сохранённые планы и оценки результата',
   'Provider OpenAI: {used} of {limit} requests per {hours} hours; reset {reset} · observed {time}': 'Провайдер OpenAI: {used} из {limit} запросов за {hours} часов; сброс в {reset} · наблюдение {time}',
   'Concurrency is separate from quota: {slots} of {capacity} slots occupied. Execution states saved {time}. One execution has no fresh observation.': 'Конкурентность отдельно от квоты: {slots} из {capacity} слотов заняты. Состояния исполнений сохранены на {time}. Одно исполнение без свежего наблюдения.',
   'Index: {symbols} symbols in {files} files; excluded-file coverage unknown': 'Индекс содержит {symbols} символов в {files} файлах; покрытие исключённых файлов неизвестно',
@@ -98,7 +98,6 @@ export const ru = {
   '{plans} saved plans · observed {date}; current coverage unknown': '{plans} сохранённых плана · наблюдение {date}; свежий охват неизвестен',
   'Estimates retain their dates and approximate stage progress. No fresh quota observation; the available remainder is unknown.': 'Оценки сохранены с датой и приблизительным прогрессом этапов. Свежая квота не наблюдалась; доступный остаток неизвестен.',
   'Local observations without model requests; complete coverage unconfirmed': 'Локальные наблюдения без модельных запросов; полнота покрытия не подтверждена',
-  '{worktrees} working copies in the prototype. Cleanliness or full coverage is unknown for {unknown} records. Real paths are not checked.': 'В макете {worktrees} рабочих копий. Для {unknown} записей чистота неизвестна или покрытие неполно. Реальные пути не проверяются.',
   'Read-only refresh requested': 'Запрошено обновление наблюдений без изменений сервисов',
   'MiB': 'МиБ',
   'Changes observed · file count unavailable': 'Есть изменения · число файлов неизвестно',
@@ -114,7 +113,6 @@ export const en = {
   "Overview": "Overview",
   "Agents": "Agents",
   "Pools": "Pools",
-  "Worktree": "Worktree",
   "Projects": "Projects",
   "Tools": "Tools",
   "Ecosystem overview": "Ecosystem overview",
@@ -245,7 +243,6 @@ export const en = {
   "Could not copy. Select and copy the result text manually.": "Could not copy. Select and copy the result text manually.",
   "No information: the result is absent from the received subset.": "No information: the result is absent from the received subset.",
   "Observed: {date}. Delivery acceptance is recorded separately in the pool.": "Observed: {date}. Delivery acceptance is recorded separately in the pool.",
-  "Working copy": "Working copy",
   "Pool": "Pool",
   "Independent execution": "Independent execution",
   "Latest activity": "Latest activity",
@@ -348,7 +345,6 @@ export const en = {
   "Discussions and decisions": "Discussions and decisions",
   "Messages between tools": "Messages between tools",
   "Saved plans and outcome estimates": "Saved plans and outcome estimates",
-  "Working copies and state observations": "Working copies and state observations",
   "Provider OpenAI: {used} of {limit} requests per {hours} hours; reset {reset} · observed {time}": "Provider OpenAI: {used} of {limit} requests per {hours} hours; reset {reset} · observed {time}",
   "Concurrency is separate from quota: {slots} of {capacity} slots occupied. Execution states saved {time}. One execution has no fresh observation.": "Concurrency is separate from quota: {slots} of {capacity} slots occupied. Execution states saved {time}. One execution has no fresh observation.",
   "Index: {symbols} symbols in {files} files; excluded-file coverage unknown": "Index: {symbols} symbols in {files} files; excluded-file coverage unknown",
@@ -360,7 +356,6 @@ export const en = {
   "{plans} saved plans · observed {date}; current coverage unknown": "{plans} saved plans · observed {date}; current coverage unknown",
   "Estimates retain their dates and approximate stage progress. No fresh quota observation; the available remainder is unknown.": "Estimates retain their dates and approximate stage progress. No fresh quota observation; the available remainder is unknown.",
   "Local observations without model requests; complete coverage unconfirmed": "Local observations without model requests; complete coverage unconfirmed",
-  "{worktrees} working copies in the prototype. Cleanliness or full coverage is unknown for {unknown} records. Real paths are not checked.": "{worktrees} working copies in the prototype. Cleanliness or full coverage is unknown for {unknown} records. Real paths are not checked.",
   "Read-only refresh requested": "Read-only refresh requested",
   "MiB": "MiB",
   "Changes observed · file count unavailable": "Changes observed · file count unavailable"
@@ -370,7 +365,6 @@ export const en = {
 export const nouns = {
   ru: {
     agent: { one: 'агент', few: 'агента', many: 'агентов', other: 'агента' },
-    worktree: { one: 'рабочая копия', few: 'рабочие копии', many: 'рабочих копий', other: 'рабочей копии' },
     member: { one: 'участник', few: 'участника', many: 'участников', other: 'участника' },
     file: { one: 'файл', few: 'файла', many: 'файлов', other: 'файла' },
     stage: { one: 'этапа', few: 'этапов', many: 'этапов', other: 'этапа' },
@@ -379,7 +373,6 @@ export const nouns = {
   },
   en: {
     agent: { one: 'agent', few: 'agents', many: 'agents', other: 'agents' },
-    worktree: { one: 'working copy', few: 'working copies', many: 'working copies', other: 'working copies' },
     member: { one: 'member', few: 'members', many: 'members', other: 'members' },
     file: { one: 'file', few: 'files', many: 'files', other: 'files' },
     stage: { one: 'stage', few: 'stages', many: 'stages', other: 'stages' },

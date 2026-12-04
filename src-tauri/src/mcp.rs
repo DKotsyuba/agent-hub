@@ -82,7 +82,7 @@ impl Transport<RoleClient> for BoundedTransport {
                 Some("initialize" | "notifications/initialized") => true,
                 Some("tools/call") => matches!(
                     value.pointer("/params/name").and_then(Value::as_str),
-                    Some("get_status" | "list_worktrees" | "inspect_worktree" | "peek")
+                    Some("get_status" | "peek")
                 ),
                 _ => false,
             };
@@ -177,7 +177,7 @@ impl Transport<RoleClient> for BoundedTransport {
 }
 
 /// Calls exactly one structured MCP read, returning its unchanged payload and a
-/// presentation-degraded flag only for valid Worktree data with isError=true.
+/// presentation flag that stays false: a legacy isError reply is a source error.
 /// One deadline covers initialization/call. Every exit kills/reaps its frontend
 /// before joining the rmcp worker, so a blocked stdin send cannot hang cleanup.
 /// A failed non-protocol initialization gets at most 100 ms to observe a natural
@@ -212,9 +212,6 @@ pub(crate) async fn read(
     }
     args.push("mcp".into());
     let mut command = process::command(program, &args, source)?;
-    if let Some(home) = &connection.home {
-        command.env("AGENT_WORKTREE_HOME", home);
-    }
     let arguments = request
         .params
         .as_object()
@@ -272,7 +269,7 @@ pub(crate) async fn read(
                         let validated = result.structured_content.ok_or_else(|| if is_error { ReadError::unavailable("mcp_source_error") } else { ReadError::incompatible("structured_content_required") })
                             .and_then(|value| validate_structured(value, request.resource, true));
                         validated.and_then(|value| {
-                            if is_error && request.resource.source() != "worktree" { Err(ReadError::unavailable("mcp_source_error")) }
+                            if is_error { Err(ReadError::unavailable("mcp_source_error")) }
                             else { Ok((value, is_error)) }
                         })
                     },

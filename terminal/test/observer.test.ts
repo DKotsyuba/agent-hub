@@ -317,7 +317,7 @@ process.stdin.once('end', () => {
   }
 });
 
-test('server sweeps Bridge and Worktree descendants even with the real observer stopped', async () => {
+test('server sweeps Bridge descendants even with the real observer stopped', async () => {
   const { createNativeClient: createServerClient } = await import('../../server/src/observer.ts');
   const temp = process.env.TMPDIR;
   assert.ok(temp && path.isAbsolute(temp));
@@ -356,9 +356,9 @@ fs.renameSync(marker + '.pending', marker);
 process.stdin.resume();
 setInterval(() => {}, 1000);
 `, { mode: 0o700 });
-    await writeFile(config, JSON.stringify({ schema_version: 1, bridge: { program: helper }, worktree: { program: helper } }));
+    await writeFile(config, JSON.stringify({ schema_version: 1, bridge: { program: helper } }));
     process.env.AGENT_HUB_CONFIG = config;
-    for (const resource of ['bridge.overview', 'worktree.list'] as const) for (const stopped of [false, true]) {
+    for (const resource of ['bridge.overview'] as const) for (const stopped of [false, true]) {
       const controller = new AbortController();
       const result = client.read(resource, {}, controller.signal);
       const pids = (await waitForFile(marker)).split(' ').map(Number);

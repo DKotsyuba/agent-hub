@@ -38,10 +38,6 @@ import { quotaLines, quotaSnapshot, quotaStatus } from './quota.ts';
 import { barSpans, overviewRows, quotaRows } from './quota-view.ts';
 import { paceLines } from './pace-view.ts';
 import type { QuotaSnapshot, QuotaStatus, Tone } from './quota.ts';
-import { detailLines, linkedSessions, repositoriesData, worktreeDetail as parseWorktreeDetail, worktreeFacts as parseWorktreeFacts, worktreePage } from './worktree.ts';
-import { orderedWorktrees, projectViews, sizeSummary, tabSummary, tabSummaryText, technicalLines, worktreeBody } from './worktree-view.ts';
-import type { FactsEntry, ProjectView } from './worktree-view.ts';
-import type { WorktreeGroup, WorktreeRow } from './worktree.ts';
 import { COMPLETION_CAPABILITY, COMPLETION_SECTIONS, agreementRecord, agreementText, completionIdFromEvents, completionPage, completionText } from './completion.ts';
 import { poolFacts, poolKindLabel, poolSeat } from './pool-chat.ts';
 import type { CompletionPage, CompletionSection } from './completion.ts';
@@ -84,7 +80,7 @@ interface PoolStatusObservation { targetKey: string; evidence: RunStatusEvidence
 /** Page navigation stores source selection and focus without discarding underlying state. */
 interface Location { linkedAgent?: RunAgent | null; route: Route; selected: string | null; boundSequence: number | null; boundTarget: BoundTarget | null; detailFromRelated: boolean; focus: Focus; tab: SessionTab; full: boolean; pool: string | null; poolTab: PoolTab; poolMetadata: boolean; poolCursor: number; poolRevision: number | null; poolPrevious: number[]; poolProposalId: string | null; poolScroll: number; poolMemberIndex: number; poolDeliveryIndex: number; poolDecisionIndex: number; poolVoteIndex: number; poolVoteMember: string | null; bridgeAfter: number; bridgeThrough: number | null; bridgePeriod?: [number, number] | null; incidentScroll: number; query: string; filterFolder: string; filterProject: string; filterStatus: string; filterPeriodFailures: boolean; listTop: number; finishedOpen: boolean }
 /** Current read-only destination. */
-type Route = 'overview' | 'sessions' | 'pools' | 'quota' | 'worktree' | 'incidents';
+type Route = 'overview' | 'sessions' | 'pools' | 'quota' | 'incidents';
 /** Keyboard region within a session view. */
 type Focus = 'list' | 'tabs' | 'history';
 /** Selected session evidence kind. */
@@ -108,12 +104,6 @@ const poolTabs: PoolTab[] = ['members', 'discussion', 'decisions', 'criteria', '
 const terminalStates = new Set(['succeeded', 'failed', 'timed_out', 'cancelled', 'lost']);
 /** Bounds rendered line objects while retaining the complete hash-checked answer. */
 const RESULT_CHUNK = 8192;
-/** Worktree list/inspect reads spawn a helper per page; refresh them at most this often. */
-const WORKTREE_REFRESH_MS = 15000;
-/** Bounds one repository scope to 200 rows (10 pages of 20). */
-const WORKTREE_PAGES = 10;
-/** Status counts and sizes come from one bounded inspect per worktree; they are cached this long before the next lazy pass. */
-const WORKTREE_FACTS_TTL_MS = 10 * 60 * 1000;
 /** Minimum number of source blocks rendered per history window. */
 const HISTORY_WINDOW = 8;
 /** Bounds automatic prefetch when large fragments collapse into few visible rows. */
@@ -421,11 +411,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
   const poolTotals = slot<InventoryPage>();
   const bridge = slot<Record<string, unknown>>(), deliveries = slot<Record<string, unknown>>(), incidentMetric = slot<Record<string, unknown>>(), incidents = slot<Record<string, unknown>>();
   const quota = slot<QuotaSnapshot>(), quotaService = slot<QuotaStatus>(), quotaPaceView = slot<QuotaPace>();
-  const repositories = slot<string[]>(), worktreeInspect = slot<Record<string, unknown>>();
-  let worktreeGroups: WorktreeGroup[] = [], worktreesBusy = false, worktreesLoadedAt = 0, worktreeGeneration = 0, worktreeIndex = 0, worktreeScroll = 0;
-  let worktreeOpen: { row: WorktreeRow; repo: string } | null = null, worktreeSessionIndex = 0, worktreeInspectKey = '', worktreeInspectAt = 0;
-  let worktreeKey: string | null = null, worktreeDetails = false, worktreeFactsBusy = false;
-  const worktreeFacts = new Map<string, FactsEntry>(), worktreeFactsAt = new Map<string, number>();
   const histories = new Map<string, History>(), beginnings = new Map<string, Beginning>(), answers = new Map<string, Answer>(), initialTasks = new Map<string, InitialTaskState>();
   const historyPositions = new WeakMap<History, HistoryPosition>();
   const relatedKeys = new WeakMap<RunAgent, string>();
@@ -1506,15 +1491,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       // Pace only adds to the page: a Quota without it answers unavailable, and the snapshot keeps today's display.
       void observe(quotaPaceView, 'quota.pace', {}, value => client.http ? projectQuotaPace(value as NonNullable<ApiResponse<'quota'>['data']['pace']>) : quotaPace(value));
     }
-    if (route === 'worktree') {
-      void inventory(agents, 'run.agents', agentPages, runPage, agent => agent.id); void inventoryActiveAgents();
-      if (Date.now() - worktreesLoadedAt >= WORKTREE_REFRESH_MS) void loadWorktrees(); else void loadWorktreeFacts();
-      if (worktreeOpen) {
-        const params = { repo: worktreeOpen.repo, path: worktreeOpen.row.path, ...(client.http ? { id: worktreeOpen.row.key } : {}) }, key = JSON.stringify(params);
-        if (worktreeInspectKey !== key) { reset(worktreeInspect); worktreeInspectKey = key; worktreeInspectAt = 0; }
-        if (Date.now() - worktreeInspectAt >= WORKTREE_REFRESH_MS) { worktreeInspectAt = Date.now(); void observe(worktreeInspect, 'worktree.inspect', params, parseWorktreeDetail); }
-      }
-    }
     if (route === 'quota') void observe(quotaService, 'quota.status', {}, value => client.http ? projectQuotaStatus(value as NonNullable<ApiResponse<'quota'>['data']['status']>) : quotaStatus(value));
     if (route === 'incidents') void refreshIncidents();
 
@@ -1558,23 +1534,18 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       ...(filterPeriodFailures ? { from, to } : {}),
     };
   }
-  /** Resolves the startup project through the service's discovered stable IDs and paths. */
+  /** Accepts a startup project selector that is already a stable Run project ID; paths keep matching loaded sessions locally. */
   async function discoverStartupProject(selector: string): Promise<void> {
-    try {
-      const response = await client.http!.get('worktrees', { signal: httpLifetime.signal });
-      const project = response.data.projects.find(project => project.id === selector || project.path === selector);
-      if (!alive || !project) return;
-      startupProjectId = project.id;
-      if (route === 'sessions' && filterProject === selector) refresh();
-    } catch { /* The session inventory can still match a reported project ID. */ }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(selector)) return;
+    startupProjectId = selector;
+    if (alive && route === 'sessions' && filterProject === selector) refresh();
   }
   /** Keep a single subscription for the visible root and, when applicable, its selected resource. */
   function ensureSubscription(): void {
     if (!alive || !client.http) return;
-    const topics: Topic[] = [route === 'worktree' ? 'worktrees' : route];
+    const topics: Topic[] = [route];
     if (route === 'sessions' && selected) topics.push(`session:${selected}:detail`, `session:${selected}:history`, `session:${selected}:result`, `session:${selected}:initial-task`);
     if (route === 'pools' && pool && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(pool)) topics.push(`pool:${pool}:detail`, `pool:${pool}:${poolTab === 'discussion' ? 'history' : poolTab}`);
-    if (route === 'worktree' && worktreeOpen) topics.push(`worktree:${worktreeOpen.row.key}:detail`);
     const interval = pollingIntervals[pollingIndex], key = JSON.stringify([topics, interval]);
     if (key === eventKey) return;
     eventKey = key; eventController?.abort();
@@ -1889,82 +1860,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       if (width >= 65) textAt(attention, width - 12, row, 8, 'Open →', { color: C.accent, bg: background, click: () => openAttention(index) });
     }
   }
-  /** Lists every configured repository (or every repository Worktree knows) page by page. */
-  async function loadWorktrees(): Promise<void> {
-    if (!alive || worktreesBusy) return;
-    worktreesBusy = true; worktreesLoadedAt = Date.now(); const generation = ++worktreeGeneration; render();
-    await observe(repositories, 'hub.repositories', {}, value => client.http ? object(value).repositories as string[] : repositoriesData(value));
-    const repos: (string | null)[] = repositories.value?.length ? repositories.value : [null], groups: WorktreeGroup[] = [];
-    for (const repo of repos) {
-      const group: WorktreeGroup = { repo, rows: [], coverage: null, partial: false, error: null };
-      let cursor: string | null = null;
-      for (let page = 0; page < WORKTREE_PAGES; page++) {
-        const envelope = await read('worktree.list', { ...(repo ? { repo } : {}), limit: 20, ...(cursor ? { cursor } : {}) });
-        if (!alive || generation !== worktreeGeneration) { worktreesBusy = false; return; }
-        if (!usable(envelope)) { group.error = `${envelope.outcome}${envelope.error?.code ? ` [${safe(envelope.error.code)}]` : ''}: ${safe(envelope.error?.message ?? 'Read failed')}`; cursor = null; break; }
-        try {
-          const data = worktreePage(envelope.data);
-          group.rows.push(...data.rows); group.coverage = data.coverage; if (envelope.outcome === 'partial') group.partial = true;
-          cursor = data.hasMore && data.cursor ? data.cursor : null;
-        } catch { group.error = 'invalid [producer_schema]: Worktree page did not match the read contract.'; cursor = null; }
-        if (!cursor) break;
-      }
-      if (cursor) group.partial = true;
-      groups.push(group);
-    }
-    worktreeGroups = groups; worktreesBusy = false; worktreeIndex = Math.min(worktreeIndex, Math.max(0, worktreeRows().length - 1)); render();
-    void loadWorktreeFacts();
-  }
-  /** Reads each present worktree's status counts and size one at a time while the tab is open, nearest the selection first.
-   * One inspect per worktree is bounded by agent-worktree (deadline and entry budget, read-only); results are cached for
-   * {@link WORKTREE_FACTS_TTL_MS}, so the periodic refresh never rescans disks. Failures are cached too and shown as unknown. */
-  async function loadWorktreeFacts(): Promise<void> {
-    if (!alive || worktreeFactsBusy) return;
-    worktreeFactsBusy = true;
-    try {
-      for (;;) {
-        if (!alive || route !== 'worktree') break;
-        const entries = orderedWorktrees(worktreeProjects()), selectedRepo = entries.find(view => view.key === worktreeKey)?.repo;
-        const now = Date.now(), due = entries.filter(view => view.present && view.path && now - (worktreeFactsAt.get(view.key) ?? 0) >= WORKTREE_FACTS_TTL_MS);
-        const next = due.find(view => view.repo === selectedRepo) ?? due[0];
-        if (!next) break;
-        worktreeFactsAt.set(next.key, Date.now());
-        if (worktreeFacts.get(next.key)?.state !== 'ready') worktreeFacts.set(next.key, { state: 'pending' });
-        render();
-        const envelope = await read('worktree.inspect', { repo: next.repo ?? next.path, path: next.path, ...(client.http ? { id: next.key } : {}), checks: { status: true, size: true } });
-        if (!alive) break;
-        let entry: FactsEntry;
-        if (!usable(envelope)) entry = { state: 'failed', code: safe(envelope.error?.code ?? envelope.outcome) };
-        else { try { entry = { state: 'ready', facts: parseWorktreeFacts(parseWorktreeDetail(envelope.data)) }; } catch { entry = { state: 'failed', code: 'producer_schema' }; } }
-        const previous = worktreeFacts.get(next.key);
-        worktreeFacts.set(next.key, entry.state === 'failed' && previous?.state === 'ready' ? previous : entry);
-        render();
-      }
-    } finally { worktreeFactsBusy = false; if (alive) render(); }
-  }
-  /** Builds the project cards from the listed rows, cached facts and loaded Run sessions. */
-  function worktreeProjects(): ProjectView[] {
-    const listed = worktreeGroups.flatMap(group => group.rows), loaded = loadedAgents();
-    return projectViews(worktreeGroups, worktreeFacts, row => { const linked = linkedSessions(row, listed, loaded); return { total: linked.length, active: linked.filter(agent => activeStatus(agent.status)).length }; });
-  }
-  /** Index of the selected worktree in display order; the selection follows its key when the order changes as facts arrive. */
-  function worktreeSelected(count: number): number {
-    const found = worktreeKey === null ? -1 : orderedWorktrees(worktreeProjects()).findIndex(view => view.key === worktreeKey);
-    return Math.max(0, Math.min(count - 1, found >= 0 ? found : worktreeIndex));
-  }
-  /** Moves the selection by `delta` worktrees in display order. */
-  function moveWorktree(delta: number): void {
-    const entries = orderedWorktrees(worktreeProjects()); if (!entries.length) return;
-    worktreeIndex = Math.max(0, Math.min(entries.length - 1, worktreeSelected(entries.length) + delta)); worktreeKey = entries[worktreeIndex]!.key;
-  }
-  /** Flattens listed rows with their repository scope, in display order. */
-  function worktreeRows(): { row: WorktreeRow; repo: string | null }[] { return orderedWorktrees(worktreeProjects()).map(view => ({ row: view.row, repo: view.repo })); }
-  /** Opens the inspect detail for one listed row; orphan and missing rows have no Git registration to inspect. */
-  function openWorktree(index: number): void {
-    const entry = worktreeRows()[index]; if (!entry || !client.http && !entry.row.path) return;
-    worktreeIndex = index; worktreeKey = entry.row.key; worktreeOpen = { row: entry.row, repo: entry.repo ?? entry.row.path ?? entry.row.key }; worktreeSessionIndex = 0; worktreeScroll = 0; refresh(); render();
-  }
-  /** Opens one Run session from a worktree link, clearing list filters so it is visible. */
+  /** Opens one Run session, clearing list filters so it is visible. */
   function openSession(id: string, linked?: RunAgent): void {
     navigate('sessions', () => {
       filterStatus = ''; filterPeriodFailures = false; filterFolder = ''; filterProject = ''; query = ''; finishedOpen = true;
@@ -1973,55 +1869,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       if (currentBeginning()) jumpBeginning(false); else ensureDefaultHistory();
       void loadHistory();
     });
-  }
-  /** Reads only the links declared in the selected Worktree projection. */
-  function worktreeSessionLinks(): ApiResponse<'worktree'>['data']['worktree']['sessions'] {
-    const data = worktreeInspect.value;
-    return client.http && data?.key === worktreeOpen?.row.key && Array.isArray(data?.sessions) ? data.sessions : [];
-  }
-  /** Draws the per-repository worktree list or one worktree's detail with its linked sessions. */
-  function drawWorktree(parent: BoxRenderable): void {
-    const width = renderer.width - 4, height = renderer.height - 6, lines: Line[] = [], allRows = worktreeGroups.flatMap(group => group.rows), agentsLoaded = loadedAgents();
-    if (worktreeOpen) {
-      const open = worktreeOpen;
-      const links = worktreeSessionLinks();
-      const linked = client.http ? links.map(link => ({
-        ...link, agent: agentsLoaded.find(agent => agent.id === link.sessionId && (!link.execution || executionSelector(agent) === link.execution)),
-      })) : linkedSessions(open.row, allRows, agentsLoaded).map(agent => ({ sessionId: agent.id, execution: null, match: 'workdir', agent }));
-      worktreeSessionIndex = Math.max(0, Math.min(worktreeSessionIndex, linked.length - 1));
-      textAt(parent, 2, 2, width, `Agent Worktree · ${open.row.key}`, { bold: true });
-      lines.push({ text: notice(worktreeInspect), color: C.muted });
-      const measured = worktreeFacts.get(open.row.key), sizeText = measured?.state === 'ready' ? sizeSummary(measured).text.replace(/^size /, '') : undefined;
-      if (worktreeInspect.value) for (const line of detailLines(worktreeInspect.value, Date.now() / 1000, sizeText)) addWrapped(lines, safe(line), width);
-      lines.push({ text: '' }, { text: `Run sessions in this worktree (${linked.length}) · ${notice(agents)}`, bold: true, color: C.accent });
-      if (!linked.length) lines.push({ text: client.http ? 'No Run links reported in this Worktree observation.' : 'No loaded Run session has its workdir in this worktree.', color: C.muted });
-      linked.forEach(({ agent, sessionId, execution, match }, index) => lines.push({
-        text: `${index === worktreeSessionIndex ? '›' : ' '} ${safe(agent?.status ?? match).padEnd(10)} ${safe(agent?.name ?? sessionId)} · ${safe(agent?.workdir)}`,
-        color: agent && activeStatus(agent.status) ? C.good : C.text, bg: index === worktreeSessionIndex ? C.selected : undefined,
-        action: () => { if (client.http) openSeatSession(sessionId, execution); else openSession(sessionId); },
-      }));
-    } else {
-      const projects = worktreeProjects(), entries = orderedWorktrees(projects), selectedIndex = worktreeSelected(entries.length), selectedKey = entries[selectedIndex]?.key ?? null;
-      const toggle = `[d] Technical details ${worktreeDetails ? '▾' : '▸'}`;
-      textAt(parent, 2, 2, Math.max(1, width - toggle.length - 2), `Agent Worktree · ${repositories.value?.length ? `${repositories.value.length} configured repositories` : 'all repositories known to Worktree'}`, { bold: true });
-      textAt(parent, 2 + Math.max(0, width - toggle.length), 2, toggle.length, toggle, { color: C.accent, click: () => { worktreeDetails = !worktreeDetails; render(); } });
-      lines.push({ text: projects.length ? `${tabSummaryText(tabSummary(projects))}${worktreeFactsBusy ? ' · measuring size and changes…' : ''}` : worktreesBusy ? 'Loading worktrees…' : `Not observed · ${notice(repositories)}`, color: C.muted });
-      const indexOf = new Map(entries.map((view, index) => [view.key, index] as const));
-      let first = -1, last = -1;
-      for (const row of worktreeBody(projects, width, selectedKey)) {
-        const index = row.key === undefined ? undefined : indexOf.get(row.key), chosen = row.key !== undefined && row.key === selectedKey;
-        if (chosen) { if (first < 0) first = lines.length; last = lines.length; }
-        lines.push({ text: row.spans.map(item => item.text).join(''), bg: chosen ? C.selected : row.card ? C.panel : undefined, spans: row.spans.map(item => ({ text: item.text, color: toneColor(item.tone), bold: item.bold })), ...index === undefined ? {} : { action: () => openWorktree(index) } });
-      }
-      if (worktreeDetails) {
-        lines.push({ text: '' }, { text: 'Technical details (raw producer codes)', bold: true });
-        for (const line of technicalLines(worktreeGroups, projects, worktreeFacts)) addWrapped(lines, safe(line.text), width, { color: toneColor(line.tone), bold: line.bold });
-      }
-      if (first >= 0) { if (first < worktreeScroll) worktreeScroll = first; else if (last + 1 > worktreeScroll + height) worktreeScroll = Math.min(first, last + 1 - height); }
-      lines.push({ text: '' }, { text: 'Read-only: no worktree is created, removed or pruned.', color: C.muted });
-    }
-    worktreeScroll = Math.max(0, Math.min(worktreeScroll, Math.max(0, lines.length - height)));
-    lineViewport(parent, 2, 4, width, height, lines, worktreeScroll, delta => { worktreeScroll = Math.max(0, Math.min(Math.max(0, lines.length - height), worktreeScroll + delta)); render(); });
   }
   /** Maps a display tone to the active palette. */
   function toneColor(value: Tone): string { return value === 'muted' ? C.muted : value === 'good' ? C.good : value === 'warn' ? C.warn : value === 'error' ? C.error : value === 'accent' ? C.accent : value === 'priority' ? C.priority : C.text; }
@@ -2537,13 +2384,13 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
   /** Opens the Sessions view for a seat's Run agent when that agent is in the loaded Run inventory. */
   function openSeatSession(agentId: string, execution?: string | null): void {
     if (client.http) {
-      const source = location(), tree = worktreeOpen?.row.key;
+      const source = location();
       cancelPoolMemberRead();
       const controller = new AbortController();
       poolMemberRead = controller;
       void client.http.get('session', { params: { id: agentId }, query: { execution }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) })
         .then(response => {
-          if (!alive || controller.signal.aborted || route !== source.route || pool !== source.pool || poolTab !== source.poolTab || tree !== worktreeOpen?.row.key) return;
+          if (!alive || controller.signal.aborted || route !== source.route || pool !== source.pool || poolTab !== source.poolTab) return;
           if (response.data.session.id !== agentId || execution && response.data.session.execution !== execution) throw new Error('session_link_changed');
           openSession(agentId, runAgent(sessionRow(response.data.session)));
         })
@@ -2976,10 +2823,10 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     return [
       { name: 'Overview · 0', action: () => navigate('overview') }, { name: 'Sessions · 1', action: () => navigate('sessions') },
       { name: 'Agent Pool · 2', action: () => navigate('pools') },
-      { name: 'Quota · 3', action: () => navigate('quota') }, { name: 'Worktree · 4', action: () => navigate('worktree') },
+      { name: 'Quota · 3', action: () => navigate('quota') },
       { name: 'Refresh observations · r', action: () => refresh() }, { name: 'Cycle polling interval · u', action: cyclePolling }, { name: 'Back · Esc', action: back },
       { name: 'History fullscreen · z', action: toggleFull }, { name: 'Result · a', action: () => selectTab('result') },
-      { name: 'Details · d', action: () => selectTab('details') }, { name: 'Quota technical details · d (Quota tab)', action: () => { navigate('quota'); quotaDetails = !quotaDetails; render(); } }, { name: 'Worktree technical details · d (Worktree tab)', action: () => { navigate('worktree'); worktreeDetails = !worktreeDetails; render(); } }, { name: 'History beginning · i', action: jumpBeginning }, { name: 'Follow latest · G', action: followLatest },
+      { name: 'Details · d', action: () => selectTab('details') }, { name: 'Quota technical details · d (Quota tab)', action: () => { navigate('quota'); quotaDetails = !quotaDetails; render(); } }, { name: 'History beginning · i', action: jumpBeginning }, { name: 'Follow latest · G', action: followLatest },
       { name: 'Appearance · ,', action: () => { overlay = { kind: 'theme', query: '', index: themes.indexOf(theme), original: theme }; render(); } },
       { name: 'Quit · q', action: onQuit },
     ];
@@ -2998,7 +2845,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     if (active.kind === 'folder') return ['All working folders', ...folders().filter(path => path.toLocaleLowerCase().includes(active.query.toLocaleLowerCase()))];
     if (active.kind === 'status') return ['All statuses', ...new Set(loadedAgents().map(agent => agent.status))];
     if (active.kind === 'help') return [
-      '0 Overview · 1 Sessions · 2 Agent Pool · 3 Quota · 4 Worktree',
+      '0 Overview · 1 Sessions · 2 Agent Pool · 3 Quota',
       'Tab / Shift+Tab: move focus; Left / Right: switch focused tabs',
       'Up / Down or j / k: move selection or scroll',
       'Page Up / Down: scroll · Home / i: beginning · End: latest',
@@ -3009,7 +2856,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       'z: fullscreen · g: older · G: follow · f: pause · [ / ]: long message parts',
       'a: result · d: details · c: copy verified result · y: copy session lineage',
       'Quota: d / Enter: show or hide technical details · Up / Down / Page Up / Down: scroll',
-      'Worktree: Enter open · d raw codes · s measure size again',
       'Pool: m members · d decisions · c criteria · v votes · b deliveries · e purpose · s snapshot · l completion / agreement record',
       'r: refresh · u: polling interval · ,: appearance · Esc: back · F: forward · Ctrl+P: commands · q: quit',
     ];
@@ -3061,7 +2907,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     if ((route === 'sessions' || route === 'pools') && full) { full = false; focus = previousFocus; render(); return; }
     if (route === 'sessions' && renderer.width < 110 && focus !== 'list' && !detailFromRelated) { focus = 'list'; render(); return; }
     if (route === 'pools' && poolContent) { closePoolContent(); render(); return; }
-    if (route === 'worktree' && worktreeOpen) { cancelPoolMemberRead(); worktreeOpen = null; worktreeInspectKey = ''; reset(worktreeInspect); render(); return; }
     if (route === 'pools' && pool) { leavePoolDetail(); render(); return; }
     const previous = backStack.pop(); if (previous) { forwardStack.push(location()); restore(previous); }
   }
@@ -3173,11 +3018,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     }
     if (route === 'pools') { if (poolContent) { poolScroll = Math.max(0, poolScroll + amount); render(); return; } const journal = pool && poolTab === 'discussion' && poolHistorySupported() === true ? poolHistory(pool) : null; if ((!pool || focus === 'list') && !full) { poolIndex = Math.max(0, Math.min(visiblePools().length - 1, poolIndex + delta * (page ? Math.max(1, Math.floor((renderer.height - 7) / 3)) : 1))); revealPoolSelection = true; const item = visiblePools()[poolIndex]; if (pool && item && object(item.pool).pool_id !== pool) choosePool(String(object(item.pool).pool_id)); } else if (poolTab === 'deliveries' && !page && poolDetail.value?.view) { const rows = object(poolDetail.value.view).deliveries; if (Array.isArray(rows)) selectPoolDelivery(Math.max(0, Math.min(rows.length - 1, poolDeliveryIndex + delta))); revealPoolDetailSelection = true; } else if (poolTab === 'members' && !page && poolDetail.value?.view) { const members = object(poolDetail.value.view).members; if (Array.isArray(members)) { poolMemberIndex = Math.max(0, Math.min(members.length - 1, poolMemberIndex + delta)); void refreshPoolStatus(); } revealPoolDetailSelection = true; } else if (poolTab === 'decisions' && !page && Array.isArray(poolDetail.value?.decisions) && poolDetail.value.decisions.length) { poolDecisionIndex = Math.max(0, Math.min(poolDetail.value.decisions.length - 1, poolDecisionIndex + delta)); revealPoolDetailSelection = true; } else if (poolTab === 'votes' && !page && poolVoteRows().length) { poolVoteIndex = Math.max(0, Math.min(poolVoteRows().length - 1, poolVoteIndex + delta)); revealPoolDetailSelection = true; } else { if (journal) journal.follow = false; poolScroll = Math.max(0, poolScroll + amount); if (journal && poolScroll <= 2 && journal.previous) void olderPoolHistory(); } render(); return; }
     if (route === 'quota') { quotaScroll = Math.max(0, quotaScroll + amount); render(); }
-    if (route === 'worktree') {
-      if (worktreeOpen) worktreeSessionIndex = Math.max(0, worktreeSessionIndex + (page ? amount : delta));
-      else moveWorktree(page ? amount : delta);
-      render();
-    }
     if (route === 'incidents') { incidentScroll = Math.max(0, incidentScroll + amount); render(); }
   }
   /** Copies only a complete, bounded source snapshot for the originally selected target. */
@@ -3237,8 +3077,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     if (name === '1') { navigate('sessions'); return; }
     if (name === '2') { navigate('pools'); return; }
     if (name === '3') { navigate('quota'); return; }
-    if (name === '4') { navigate('worktree'); return; }
-    if (name === 'r') { if (client.http && connection !== 'connected') eventKey = ''; if (route === 'sessions') { const agent = selectedAgent(); if (agent) { const key = JSON.stringify([executionKey(agent), agent.answerSha]); answers.get(key)?.controller?.abort(); answers.delete(key); initialTasks.get(executionKey(agent))?.controller?.abort(); initialTasks.delete(executionKey(agent)); } if (detailFromRelated) { directStatus = null; relatedNextScan = 0; } } if (route === 'pools') poolStatusRetryAt = 0; if (route === 'worktree') { worktreesLoadedAt = 0; worktreeInspectAt = 0; worktreeFactsAt.clear(); } refresh(); return; }
+    if (name === 'r') { if (client.http && connection !== 'connected') eventKey = ''; if (route === 'sessions') { const agent = selectedAgent(); if (agent) { const key = JSON.stringify([executionKey(agent), agent.answerSha]); answers.get(key)?.controller?.abort(); answers.delete(key); initialTasks.get(executionKey(agent))?.controller?.abort(); initialTasks.delete(executionKey(agent)); } if (detailFromRelated) { directStatus = null; relatedNextScan = 0; } } if (route === 'pools') poolStatusRetryAt = 0; refresh(); return; }
     if (name === 'tab' && (route === 'sessions' || route === 'pools' && pool)) { const choices: Focus[] = full || renderer.width < 110 && focus !== 'list' ? ['tabs', 'history'] : ['list', 'tabs', 'history']; const current = choices.indexOf(focus); focus = choices[(current + (key.shift ? choices.length - 1 : 1)) % choices.length]; render(); return; }
     if (name === 'up' || name === 'k') { move(-1); return; }
     if (name === 'down' || name === 'j') { move(1); return; }
@@ -3261,11 +3100,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       if (route === 'pools' && poolContent) return;
       if (route === 'overview') openAttention(attentionIndex);
       else if (route === 'quota') { quotaDetails = !quotaDetails; render(); }
-      else if (route === 'worktree') {
-        if (!worktreeOpen) openWorktree(worktreeSelected(worktreeRows().length));
-        else if (client.http) { const link = worktreeSessionLinks()[worktreeSessionIndex]; if (link) openSeatSession(link.sessionId, link.execution); }
-        else { const linked = linkedSessions(worktreeOpen.row, worktreeRows().map(entry => entry.row), loadedAgents()); if (linked[worktreeSessionIndex]) openSession(linked[worktreeSessionIndex].id); }
-      }
       else if (route === 'sessions') { if (focus === 'list') { focus = 'history'; void loadHistory(); render(); } else if (focus === 'history' && tab === 'history') toggleMessage(); }
       else if (route === 'pools' && (!pool || focus === 'list')) { const item = visiblePools()[poolIndex]; if (item) { focus = 'history'; const id = String(object(item.pool).pool_id); if (pool !== id) choosePool(id); else render(); } }
       else if (route === 'pools' && poolTab === 'discussion') visiblePoolEvent?.();
@@ -3305,8 +3139,6 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     if (name === 'a') { selectTab('result'); return; }
     if (name === 'd' && route === 'sessions') { selectTab('details'); return; }
     if (name === 'd' && route === 'quota') { quotaDetails = !quotaDetails; render(); return; }
-    if (name === 'd' && route === 'worktree' && !worktreeOpen) { worktreeDetails = !worktreeDetails; render(); return; }
-    if (name === 's' && route === 'worktree' && !worktreeOpen) { worktreeFactsAt.clear(); void loadWorktreeFacts(); render(); return; }
     if (name === 'c' && route === 'sessions' && tab === 'result') { copyAnswer(); return; }
     if (name === 'y') { void copyHistory(); return; }
     if (name === 'i' && route === 'sessions' && tab === 'history') { jumpBeginning(); return; }
@@ -3341,7 +3173,7 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     textAt(frame, 2, 0, 12, 'agent-hub', { bold: true, color: C.text, bg: C.header });
     const modeLabel = mode === 'demo' ? 'DEMO DATA' : client.http && connection !== 'connected' ? connection === 'connecting' ? 'CONNECTING TO HUB' : 'HUB DISCONNECTED' : 'LIVE READ-ONLY', modeX = Math.max(15, w - stringWidth(modeLabel) - 2);
     let navX = 16;
-    for (const item of [{ route: 'overview' as const, label: 'Overview' }, { route: 'sessions' as const, label: 'Sessions' }, { route: 'pools' as const, label: 'Pools' }, { route: 'quota' as const, label: 'Quota' }, { route: 'worktree' as const, label: 'Worktree' }]) {
+    for (const item of [{ route: 'overview' as const, label: 'Overview' }, { route: 'sessions' as const, label: 'Sessions' }, { route: 'pools' as const, label: 'Pools' }, { route: 'quota' as const, label: 'Quota' }]) {
       const label = item.route === route ? `[${item.label}]` : item.label, width = Math.min(stringWidth(label), modeX - navX - 1);
       textAt(frame, navX, 0, width, label, { color: item.route === route ? C.text : C.muted, bg: C.header, click: () => navigate(item.route) });
       navX += stringWidth(label) + 3;
@@ -3359,9 +3191,8 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
     else if (route === 'sessions') drawSessions(frame);
     else if (route === 'pools') drawPools(frame);
     else if (route === 'quota') drawQuota(frame);
-    else if (route === 'worktree') drawWorktree(frame);
     else drawIncidents(frame);
-    const hint = route === 'overview' ? '↑↓ select   enter open   1 sessions   p period   r refresh   ? help' : route === 'sessions' ? (w < 105 ? '↑↓ select  enter open  i start  o finished  z full  esc back  ? help' : '↑↓ select   enter history   i start   o finished   z fullscreen   ctrl+p commands   ? help   q quit') : route === 'pools' ? (pool && focus !== 'list' ? '↑↓ scroll  enter expand  ←→ tabs  f follow  z full  esc back  ?' : '↑↓ select  enter history  o finished  z full  n pages  / search  ?') : route === 'quota' ? '↑↓ scroll   d details   n next   r refresh   esc back   ? help' : route === 'worktree' ? '↑↓ select   enter open   d details   s measure   r refresh   esc back   ? help' : '↑↓ scroll   n next   r refresh   esc back   ? help';
+    const hint = route === 'overview' ? '↑↓ select   enter open   1 sessions   p period   r refresh   ? help' : route === 'sessions' ? (w < 105 ? '↑↓ select  enter open  i start  o finished  z full  esc back  ? help' : '↑↓ select   enter history   i start   o finished   z fullscreen   ctrl+p commands   ? help   q quit') : route === 'pools' ? (pool && focus !== 'list' ? '↑↓ scroll  enter expand  ←→ tabs  f follow  z full  esc back  ?' : '↑↓ select  enter history  o finished  z full  n pages  / search  ?') : route === 'quota' ? '↑↓ scroll   d details   n next   r refresh   esc back   ? help' :'↑↓ scroll   n next   r refresh   esc back   ? help';
     textAt(frame, 2, h - 1, Math.max(1, w - 4), alert || hint, { color: alert ? C.accent : C.muted });
     if (overlay) { historyTrack.visible = false; poolTrack.visible = false; drawOverlay(frame); }
     requestVisibleToolTime();

@@ -9,7 +9,7 @@ import { Cursors } from './cursor.ts';
 import { HubError, errorResponse, logSourceFailure } from './errors.ts';
 import { Events } from './events.ts';
 import type { ObservationClient } from './observer.ts';
-import { held, incidents, overview, quota, worktree, worktrees, type WorktreeCache } from './observations.ts';
+import { held, incidents, overview, quota } from './observations.ts';
 import { pool, poolContent, poolHistory, poolRecord, pools, poolSection } from './pool.ts';
 import { ReadContext } from './projection.ts';
 import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProcesses, sessionProcessOutput, sessionResult, sessions } from './run.ts';
@@ -26,7 +26,7 @@ const FINITE_LIMIT = 24;
 const RESPONSE_LIMIT = 4 * 1024 * 1024;
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
-const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system|worktrees(?:/' + ID + ')?'
+const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system'
   + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
@@ -100,7 +100,6 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   const client = shareReads(native);
   const cursors = new Cursors();
   const events = new Events(client);
-  const worktreeCache: WorktreeCache = new Map();
   const systemState = systemCache();
   const bindings = new Map<string, RunStatusRequest>();
   const shutdown = new AbortController();
@@ -267,8 +266,6 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       case 'tasks': result = await readTasks(query, ctx.signal, options.statsSocket); break;
         case 'quota': result = await quota(ctx); break;
         case 'system': result = await system(ctx, query, systemState); break;
-        case 'worktrees': result = await worktrees(ctx, query, position, worktreeCache); break;
-        case 'worktree': result = await worktree(ctx, query, worktreeCache); break;
         case 'incidents': result = await incidents(ctx, query, position); break;
         case 'held': result = await held(ctx); break;
       }

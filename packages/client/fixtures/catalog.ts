@@ -1,6 +1,6 @@
 /** Validates the internal scenario format at load time so JSON drift fails before serving. */
 import { observation, capabilities } from '../../domain/src/common.ts';
-import { bridgeIncident, overview, quota, worktreeDetail, worktrees } from '../../domain/src/observations.ts';
+import { bridgeIncident, overview, quota } from '../../domain/src/observations.ts';
 import { poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from '../../domain/src/pools.ts';
 import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionResult } from '../../domain/src/sessions.ts';
 import { type Decoded, array, count, invalid, nullable, object, optional } from '../../domain/src/schema.ts';
@@ -17,7 +17,7 @@ export const SCENARIOS = { populated, empty, 'partial-stale': partialStale, inco
 export type FixtureScenario = keyof typeof SCENARIOS;
 
 /** Source keys are the independent observation sources retained in the catalog. */
-const sourceFields = { run: observation, pool: observation, quota: observation, worktree: observation, bridge: observation };
+const sourceFields = { run: observation, pool: observation, quota: observation, bridge: observation };
 
 /** Nested Pool sections use their public discriminated DTOs. */
 function sections(value: unknown, path = '$') {
@@ -30,7 +30,7 @@ const catalog = object({
   clockMs: count, observations: object(sourceFields),
   capabilities: object({
     run: optional(capabilities), pool: optional(capabilities), quota: optional(capabilities),
-    worktree: optional(capabilities), bridge: optional(capabilities),
+    bridge: optional(capabilities),
   }),
   overview: object({
     // Reuse the projection after adding the supplied bounds in catalogOverview.
@@ -45,8 +45,7 @@ const catalog = object({
   pools: array(object({ detail: poolDetail, history: poolHistory, sections, content: array(poolContent), records: array(poolRecord) })),
   poolTotals: (value, path) => pools({ items: [], totals: value }, path).totals,
   quota, bridgeAcceptedAtMs: array(count),
-  projects: (value, path) => worktrees({ items: [], projects: value }, path).projects,
-  worktrees: array(worktreeDetail), incidents: array(bridgeIncident),
+  incidents: array(bridgeIncident),
 });
 
 /** Validates one overview source without requiring the period for the entire catalog. */

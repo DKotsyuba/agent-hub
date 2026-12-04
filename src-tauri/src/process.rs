@@ -17,7 +17,6 @@ pub(crate) fn command(program: &Path, args: &[String], source: &str) -> Result<C
     let tool = match source {
         "pool" => "agent-pool",
         "bridge" => "agent-bridge",
-        "worktree" => "agent-worktree",
         "tasks" => "agent-tasks",
         "ide" => "agent-ide",
         _ => return Err(ReadError::invalid("program_source")),

@@ -10,7 +10,7 @@ import { createHubClient } from '../../packages/client/src/index.ts';
 import { createHttpClient } from '../src/client.ts';
 import { mountHub } from '../src/hub.ts';
 
-test('HTTP fixture shows history, agreement, Quota and Worktree, and detects lost connection', async () => {
+test('HTTP fixture shows history, agreement and Quota, and detects lost connection', async () => {
   const reserve = createServer();
   reserve.listen(0, '127.0.0.1');
   await once(reserve, 'listening');
@@ -101,12 +101,10 @@ test('HTTP fixture shows history, agreement, Quota and Worktree, and detects los
       assert.match(copied.at(-1) ?? '', /Synthetic discussion/);
       setup.mockInput.pressKey('3');
       await frame('acct-test');
+      // Agent Worktree is archived: key 4 no longer opens a Worktree view, so Quota stays.
       setup.mockInput.pressKey('4');
-      await frame('feat/review');
-      setup.mockInput.pressEnter();
-      await frame('Worktree wt-review');
-      setup.mockInput.pressEscape();
-      await frame('feat/review');
+      await frame('acct-test');
+      assert.ok(!requests.some(request => request.pathname.includes('/worktrees')));
       assert.equal(requests[0].pathname, '/api/v1/events');
       assert.ok(requests.every(request => request.pathname.startsWith('/api/v1/')));
       assert.ok(requests.some(request => request.pathname.endsWith('/history') && request.searchParams.get('cursor')));

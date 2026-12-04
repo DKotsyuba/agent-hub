@@ -1,7 +1,7 @@
 /** Runtime-checked producer observations and proof/pagination helpers; never source mutations. */
 
 /** Closed Rust read resources; no caller-supplied method, executable, path reader or HTTP endpoint. */
-export type Resource = 'run.identity' | 'run.agents' | 'run.status' | 'run.processes' | 'run.process_output' | 'run.agent_integration' | 'run.transcript' | 'run.transcript_exact' | 'run.answer' | 'run.answer_chunk' | 'run.models' | 'run.limits' | 'run.initial_task' | 'run.pools' | 'run.pool' | 'quota.status' | 'quota.snapshot' | 'hub.repositories' | 'worktree.identity' | 'worktree.list' | 'worktree.inspect' | 'tasks.identity' | 'tasks.peek' | 'pool.identity' | 'pool.list' | 'pool.get' | 'pool.run_proof' | 'pool.inventory_snapshot' | 'pool.completion_get' | 'pool.enrollment_get' | 'bridge.identity' | 'bridge.overview' | 'bridge.deliveries' | 'bridge.incidents' | 'ide.identity' | 'ide.observe' | 'quota.pace' | 'system.processes';
+export type Resource = 'run.identity' | 'run.agents' | 'run.status' | 'run.processes' | 'run.process_output' | 'run.agent_integration' | 'run.transcript' | 'run.transcript_exact' | 'run.answer' | 'run.answer_chunk' | 'run.models' | 'run.limits' | 'run.initial_task' | 'run.pools' | 'run.pool' | 'quota.status' | 'quota.snapshot' | 'tasks.identity' | 'tasks.peek' | 'pool.identity' | 'pool.list' | 'pool.get' | 'pool.run_proof' | 'pool.inventory_snapshot' | 'pool.completion_get' | 'pool.enrollment_get' | 'bridge.identity' | 'bridge.overview' | 'bridge.deliveries' | 'bridge.incidents' | 'ide.identity' | 'ide.observe' | 'quota.pace' | 'system.processes';
 /** Native classification, independent of any agent lifecycle. */
 export type Outcome = 'ok' | 'partial' | 'unavailable' | 'incompatible' | 'missing' | 'invalid';
 /** Exactly one read request; product argument validation remains authoritative in Rust/services. */
@@ -92,19 +92,6 @@ export interface RunAgent {
   /** Original complete record, including unknown fields. */
   raw: Record<string, unknown>;
 }
-/** Inventory working directory identity; cleanliness/size are not inspected on load. */
-export interface LiveWorktree {
-  /** Stable producer key. */
-  key: string;
-  /** Canonical repository identity. */
-  common: string;
-  /** Confirmed working directory. */
-  path: string;
-  /** Original branch, nullable for detached/unknown. */
-  branch: string | null;
-  /** Original row, including coverage and any producer-retained cached measurement. */
-  raw: Record<string, unknown>;
-}
 /** Plain transcript block, preserving source attribution and completeness markers. */
 export interface TranscriptBlock {
   /** Stable sequence/block identity scoped by source and execution in the owning hook. */
@@ -175,26 +162,6 @@ export function runPage(value: unknown): Page<RunAgent> {
   if (!Array.isArray(row.items) || typeof row.complete !== 'boolean' || (typeof row.revision !== 'number' && typeof row.revision !== 'string')) return invalid('run_page');
   integer(row.offset); integer(row.limit);
   return { items: row.items.map(runAgent), next: cursor(row.next_offset), total: integer(row.total), complete: row.complete, revision: row.revision, observed: number(row.observed_at), coverage: { revision: row.revision, message_revision: row.message_revision, offset: row.offset, complete: row.complete }, raw: row };
-}
-/** Validates Worktree inventory and its explicit partial/unknown discovery coverage. */
-export function worktreePage(value: unknown): Page<LiveWorktree> {
-  const row = product(value, 'worktree_page');
-  if (!Array.isArray(row.rows) || typeof row.has_more !== 'boolean') return invalid('worktree_page');
-  const coverage = object(row.coverage);
-  const partial = coverage.budget_exhausted === true || coverage.orphan_scan_truncated === true || coverage.root_unconfigured === true || (Array.isArray(coverage.failed) && coverage.failed.length > 0);
-  const items = row.rows.map(value => { const raw = object(value); if (typeof raw.key !== 'string' || typeof raw.repo_common_dir !== 'string' || typeof raw.path !== 'string') return invalid('worktree_row'); return { key: raw.key, common: raw.repo_common_dir, path: raw.path, branch: text(raw.branch), raw }; });
-  return { items, next: row.has_more ? cursor(row.cursor) ?? invalid('worktree_cursor') : null, total: null, complete: !row.has_more && !partial, revision: null, observed: null, coverage, raw: row };
-}
-/** Requires the producer's nested probe objects before an inspection can enter render state. */
-export function worktreeDetail(value: unknown): Record<string, unknown> {
-  const row = product(value, 'worktree_detail'); const probes = object(row.probes);
-  for (const key of ['status', 'integration', 'processes', 'submodules', 'size']) object(probes[key]);
-  return row;
-}
-/** Joins only confirmed paths, preferring the deepest working directory at a path boundary. */
-export function longestWorktree(workdir: string | null, trees: LiveWorktree[]): LiveWorktree | null {
-  if (!workdir) return null;
-  return trees.filter(tree => workdir === tree.path || workdir.startsWith(tree.path.replace(/\/$/, '') + '/')).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 /** Collects only requested coverage, checking every source cursor and mutable Run revision. */
 export async function collectPages<T>(first: Page<T>, pages: number, next: (cursor: Cursor) => Promise<Page<T>>, key: (item: T) => string, current: () => boolean): Promise<Page<T>> {

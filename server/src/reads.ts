@@ -38,12 +38,10 @@ export function shareReads(native: ObservationClient): SharedReads {
     let entry = flights.get(key);
     if (!entry || entry.controller.signal.aborted) {
       const count = active.get(source) ?? 0;
-      const inspecting = resource === 'worktree.inspect';
-      if (count >= 4 || inspecting && active.has('inspect')) {
+      if (count >= 4) {
         return Promise.reject(new HubError('saturated'));
       }
       active.set(source, count + 1);
-      if (inspecting) active.set('inspect', 1);
       const controller = new AbortController();
       const done = Promise.resolve().then(() => native.read(resource, params, controller.signal))
         .catch((error: unknown) => {
@@ -69,7 +67,6 @@ export function shareReads(native: ObservationClient): SharedReads {
         })
         .finally(() => {
           active.set(source, (active.get(source) ?? 1) - 1);
-          if (inspecting) active.delete('inspect');
           if (flights.get(key)?.controller === controller) flights.delete(key);
         });
       entry = { controller, done, consumers: 0 };

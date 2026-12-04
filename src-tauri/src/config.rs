@@ -36,7 +36,7 @@ pub(crate) struct ProgramConfig {
     pub program: Option<PathBuf>,
     /// Absolute product-owned observer config path; credentials are never read by Hub.
     pub config: Option<PathBuf>,
-    /// Absolute Worktree/IDE home override, supplied through the product's own environment.
+    /// Optional IDE home override, supplied through the product's own environment.
     pub home: Option<PathBuf>,
     /// Pool only: absolute group observer socket read directly instead of the program.
     #[serde(default)]
@@ -58,7 +58,7 @@ pub(crate) struct FileConfig {
     /// Optional Quota service endpoint override.
     #[serde(default)]
     pub quota: QuotaConfig,
-    /// Optional Worktree executable override.
+    /// Archived (Agent Worktree): accepted only so existing files keep loading; never routed.
     #[serde(default)]
     pub worktree: ProgramConfig,
     /// Optional Tasks executable override.
@@ -199,7 +199,6 @@ impl Connections {
     pub(crate) fn resolve(home: &Path, file: Option<FileConfig>) -> Result<Self, ReadError> {
         let mut programs = BTreeMap::new();
         for (source, name) in [
-            ("worktree", "agent-worktree"),
             ("tasks", "agent-tasks"),
             ("pool", "agent-pool"),
             ("bridge", "bridge"),
@@ -248,7 +247,6 @@ impl Connections {
             }
             resolved.repositories = file.repositories;
             for (source, input) in [
-                ("worktree", file.worktree),
                 ("tasks", file.tasks),
                 ("pool", file.pool),
                 ("bridge", file.bridge),
@@ -297,9 +295,7 @@ impl Connections {
         }) {
             return Err(ReadError::invalid("pool_socket_config"));
         }
-        if ["worktree", "ide"]
-            .iter()
-            .any(|source| resolved.programs[*source].config.is_some())
+        if resolved.programs["ide"].config.is_some()
             || ["tasks", "pool", "bridge"]
                 .iter()
                 .any(|source| resolved.programs[*source].home.is_some())

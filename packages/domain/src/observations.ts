@@ -1,6 +1,6 @@
-/** Projections for Overview, Bridge, Quota and Worktree. */
-import { coverage, evidenceCount, issue, resourceId } from './common.ts';
-import { session, sessionLink } from './sessions.ts';
+/** Projections for Overview, Bridge and Quota. */
+import { evidenceCount, resourceId } from './common.ts';
+import { session } from './sessions.ts';
 import { PLAN_PERIODS } from './plan.ts';
 import { type Decoded, type Decoder, array, bool, count, nullable, number, object, oneOf, optional, tagged, text } from './schema.ts';
 
@@ -207,56 +207,3 @@ export const quota = object({ status: nullable(quotaStatus), snapshot: nullable(
 
 /** Quota status, snapshot and pace projection. */
 export type Quota = Decoded<typeof quota>;
-
-/** A probe carries its own value and quality even when a sibling probe is unavailable. */
-function measured<T>(decode: Decoder<T>) {
-  return tagged('state', {
-    known: object({ state: oneOf('known'), value: decode, lowerBound: bool }),
-    unavailable: object({ state: oneOf('unavailable'), code: nullable(resourceId) }),
-    not_checked: object({ state: oneOf('not_checked'), code: nullable(resourceId) }),
-  });
-}
-
-/** Cached Worktree axes and age of the bounded inspection. */
-const worktreeFacts = object({
-  observedAtMs: nullable(count), expiresAtMs: nullable(count),
-  status: measured(object({ staged: count, unstaged: count, untracked: count, conflicts: count })),
-  size: measured(count),
-});
-
-/** Discovered project with a safe stable ID for filters and path-based startup matching. */
-const project = object({ id: resourceId, name: text, path: nullable(text), coverage });
-
-/** Listed row with source-reported activity and integration, cached facts and Run links. */
-export const worktree = object({
-  id: resourceId, projectId: resourceId, class: text, path: nullable(text),
-  branch: nullable(text), detached: nullable(bool), head: nullable(text),
-  activity: nullable(text), mtimeBased: bool, integration: nullable(text),
-  removalStarted: bool, creator: nullable(text), facts: worktreeFacts, sessions: array(sessionLink),
-});
-
-/** One listed Worktree row. */
-export type Worktree = Decoded<typeof worktree>;
-
-/** Listed inventory and project groups, including projects without retained rows. */
-export const worktrees = object({ projects: array(project), items: array(worktree) });
-
-/** Worktree inventory page data. */
-export type Worktrees = Decoded<typeof worktrees>;
-
-/** Curated display facts projected from Worktree's hygiene and managed record. */
-const inspectField = object({ key: text, value: nullable(text) });
-
-/** Bounded inspect outcome and recognized technical diagnostics for a listed row. */
-export const worktreeDetail = object({
-  worktree, coverage, warnings: array(issue),
-  inspectedAtMs: optional(nullable(count)), repositoryPath: optional(nullable(text)),
-  activitySignals: optional(object({
-    headMtimeMs: nullable(count), indexMtimeMs: nullable(count), reflogAtMs: nullable(count),
-  })),
-  hygiene: optional(array(inspectField)), managedRecord: optional(nullable(array(inspectField))),
-  probes: array(object({ name: text, state: text, code: nullable(resourceId), detail: nullable(text) })),
-});
-
-/** A listed worktree and its bounded inspect result. */
-export type WorktreeDetail = Decoded<typeof worktreeDetail>;

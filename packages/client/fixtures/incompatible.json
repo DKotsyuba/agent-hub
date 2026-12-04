@@ -40,19 +40,6 @@
         "code": "unsupported_producer"
       }
     },
-    "worktree": {
-      "source": "worktree",
-      "outcome": "incompatible",
-      "producerAtMs": null,
-      "observedAtMs": 1794011100000,
-      "coverage": {
-        "scope": "retained",
-        "state": "unknown"
-      },
-      "issue": {
-        "code": "unsupported_producer"
-      }
-    },
     "bridge": {
       "source": "bridge",
       "outcome": "incompatible",
@@ -80,8 +67,6 @@
     "status": null,
     "snapshot": null
   },
-  "projects": [],
-  "worktrees": [],
   "incidents": [],
   "bridgeAcceptedAtMs": []
 }

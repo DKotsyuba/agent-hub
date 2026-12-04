@@ -14,7 +14,9 @@ test('v1 route map has one response decoder for every non-stream route', () => {
   assert.deepEqual(request('/sessions?limit=999&status=failed&q=%20demo%20&from=0&to=1'), {
     route: 'sessions', limit: 200, status: 'failed', q: 'demo', project: null, from: 0, to: 1, cursor: null,
   });
-  assert.deepEqual(request('/worktrees'), { route: 'worktrees', limit: 20, project: null, cursor: null });
+  // Agent Worktree is archived: its former routes and topics are unknown.
+  assert.equal(request('/worktrees'), null);
+  assert.equal(request('/worktrees/one'), null);
   assert.deepEqual(request('/pools/one/history'), {
     route: 'poolHistory', id: 'one', limit: 50, edge: null, direction: null, cursor: null,
   });
@@ -22,8 +24,9 @@ test('v1 route map has one response decoder for every non-stream route', () => {
 
 test('invalid filters, IDs, cursors and topic combinations fail closed', () => {
   for (const input of [
-    '/worktrees?limit=0', '/sessions?limit=1&limit=1', '/overview?from=10&to=10',
-    '/pools?state=unknown', '/sessions/%2Fetc%2Fpasswd', '/worktrees/one?repo=/elsewhere',
+    '/sessions?limit=1&limit=1', '/overview?from=10&to=10',
+    '/pools?state=unknown', '/sessions/%2Fetc%2Fpasswd',
+    '/events?topic=worktrees', '/events?topic=worktree:one:detail',
     '/pools/one/sections/history', '/pools/one/sections/members?proposal=p',
     '/pools/one/content/purpose?proposal=p', '/pools?cursor=%20',
     '/bridge/incidents?includeClosed=1', '/events', '/events?topic=pool:one:unknown',
