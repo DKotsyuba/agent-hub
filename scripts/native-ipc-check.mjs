@@ -42,13 +42,8 @@ try {
   assert.equal(typeof agents.total, 'number');
   assert.equal(typeof agents.complete, 'boolean');
   results.at(-1).rows = agents.items.length;
-  const treesIdentity = await read('worktree.identity');
-  assert.equal(treesIdentity.kind, 'identity');
-  assert.equal(treesIdentity.data.product, 'agent-worktree');
-  const trees = await read('worktree.list', { limit: 20, discovery: false, size: false });
-  assert.equal(trees.kind, 'worktree_page');
-  assert.equal(trees.data.returned, trees.data.rows.length);
-  assert.equal(typeof trees.data.has_more, 'boolean');
+  const archived = await session.browser.execute(() => window.__TAURI_INTERNALS__.invoke('hub_read', { request: { resource: 'worktree.list', params: { limit: 20 } } }));
+  assert.ok(!['ok', 'partial'].includes(archived.outcome), 'archived Worktree must not be readable');
   assert.ok(trees.data.rows.every(row => typeof row.repo_common_dir === 'string'));
   results.at(-1).rows = trees.data.rows.length;
   const tasksIdentity = await read('tasks.identity');

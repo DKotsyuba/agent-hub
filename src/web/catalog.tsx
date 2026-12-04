@@ -1,7 +1,7 @@
-/** Overview, Bridge, Quota and Worktree presentation over v1 observations. */
+/** Overview, Bridge and Quota presentation over v1 observations. */
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { Overview as OverviewData, Topic, Worktree } from '@agent-hub/domain';
+import type { Overview as OverviewData, Topic } from '@agent-hub/domain';
 import { badgeVariants } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Progress } from '../components/ui/progress';
@@ -10,8 +10,8 @@ import { Panel } from '../components/hub-primitives';
 import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
-import { modelTitle, quotaAccountTitle, quotaAdviceKind, worktreeMeasurements, sessionTitle } from './model';
-import { accountTitle, branchLabel, formatBytes, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { modelTitle, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
+import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
 import { SystemOverviewWidget } from './system';
 import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
@@ -514,40 +514,4 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
       </Expand>}
     </>;
   }}</ReadState>;
-}
-
-/** Worktree probe values preserve lower bounds and distinguish unavailable from pending. */
-export function WorktreeFacts({ row }: { row: Worktree }) {
-  const { clock, label, n } = useWebText();
-  const facts = row.facts;
-  const measurements = worktreeMeasurements(row, label, bytes => formatBytes(bytes, n));
-  return <Facts rows={[[ 'Changes', measurements.changes], ['Size', measurements.size], ['Class', label('worktree-class:' + row.class)],
-    ['Measured', clock(facts.observedAtMs)], ['Expires', clock(facts.expiresAtMs)]]} />;
-}
-
-/** Inspects only the selected Worktree and exposes the independent bounded probe evidence. */
-export function WorktreeDetails({ id }: { id: string }) {
-  const { label, clock } = useWebText();
-  const [topic, key]: [Topic, string] = [`worktree:${id}:detail`, id];
-  const read = useRead(key, signal => client.get('worktree', { params: { id }, signal }), topic);
-  return <ReadState read={read}>{({ data, observations }) => <>
-    <h2>{label(branchLabel(data.worktree, true))}</h2>
-    <div className="web-row-meta">{data.worktree.integration && <StatusBadge state={data.worktree.integration} />}{data.worktree.activity && <StatusBadge state={data.worktree.activity} />}</div>
-    <WorktreeFacts row={data.worktree} />
-    {data.warnings.map((warning, i) => <p className="web-warning" key={i}>{warning.message ?? label(warning.code)}</p>)}
-    <CoverageLine value={data.coverage} />
-    {data.worktree.sessions.map((item, i) => <Link className="web-inline-row web-link" key={i}
-      href={sessionHref(item.sessionId, item.execution)}>{item.sessionId} · {label(item.match)}</Link>)}
-    <Expand title="Technical evidence"><Facts rows={[
-      ['Branch', data.worktree.branch], ['Path', data.worktree.path], ['Head', data.worktree.head], ['Detached', data.worktree.detached],
-      ['Activity', data.worktree.activity && label(data.worktree.activity)], ['mtime-derived', data.worktree.mtimeBased],
-      ['Integration', data.worktree.integration && label(data.worktree.integration)], ['Removal started', data.worktree.removalStarted], ['Creator', data.worktree.creator],
-      ['Repository path', data.repositoryPath], ['Inspected', clock(data.inspectedAtMs)],
-      ['HEAD mtime', clock(data.activitySignals?.headMtimeMs)], ['Index mtime', clock(data.activitySignals?.indexMtimeMs)],
-      ['Reflog time', clock(data.activitySignals?.reflogAtMs)],
-      ...(data.hygiene ?? []).map(item => [item.key, item.value] as [string, ReactNode]),
-      ...(data.managedRecord ?? []).map(item => [item.key, item.value] as [string, ReactNode]),
-      ...data.probes.map(item => [item.name, [label(item.state), item.code, item.detail].filter(Boolean).join(' · ')] as [string, ReactNode]),
-    ]} /></Expand><Sources items={observations} topic={topic} title="Details" />
-  </>}</ReadState>;
 }

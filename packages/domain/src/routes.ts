@@ -3,7 +3,7 @@ import { API_PREFIX, API_VERSION, PAGE_LIMITS, opaque, pagedResponse, resourceId
 import { INTERVALS, detailScope, topic } from './events.ts';
 import { modelSeries, modelStats, speedBucket, speedGrouping, speedWindow, statsLabel } from './model-speed.ts';
 import { taskGrouping, taskStats, taskWindow } from './tasks.ts';
-import { bridgeIncident, heldMessages, overview, quota, worktreeDetail, worktrees } from './observations.ts';
+import { bridgeIncident, heldMessages, overview, quota } from './observations.ts';
 import { POOL_SECTIONS, poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from './pools.ts';
 import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionHistory, sessionResult } from './sessions.ts';
 import { processBoundary, processId, processSourceId, sessionProcesses, sessionProcessOutput } from './processes.ts';
@@ -25,8 +25,7 @@ export const API_ROUTES = {
   pools: '/pools', pool: '/pools/:id', poolSection: '/pools/:id/sections/:section',
   poolHistory: '/pools/:id/history', poolContent: '/pools/:id/content/:field',
   poolRecord: '/pools/:id/records/:record', modelSpeed: '/model-speed', modelSpeedSeries: '/model-speed/series', tasks: '/tasks',
-  quota: '/quota', system: '/system', worktrees: '/worktrees',
-  worktree: '/worktrees/:id', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
+  quota: '/quota', system: '/system', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
 } as const;
 
 /** A supported v1 route name. */
@@ -40,7 +39,7 @@ export const API_RESPONSES = {
   pools: pagedResponse(pools), pool: response(poolDetail), poolSection: pagedResponse(poolSection),
   poolHistory: pagedResponse(poolHistory), poolContent: pagedResponse(poolContent), poolRecord: pagedResponse(poolRecord),
   modelSpeed: response(nullable(modelStats)), modelSpeedSeries: response(nullable(modelSeries)), tasks: response(nullable(taskStats)),
-  quota: response(quota), system: response(nullable(systemSnapshot)), worktrees: pagedResponse(worktrees), worktree: response(worktreeDetail),
+  quota: response(quota), system: response(nullable(systemSnapshot)),
   incidents: pagedResponse(object({ items: array(bridgeIncident) })), held: response(heldMessages),
 } as const;
 
@@ -181,8 +180,6 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
         filter: get('filter', systemFilter) ?? 'all', q: get('q', search) ?? '', limit: Math.min(limit, SYSTEM_LIMITS.max),
       });
     }
-    case 'worktrees': return done(route, { project: project(), ...pagination(PAGE_LIMITS.worktrees) });
-    case 'worktree': return done(route, { id: id() });
     case 'incidents': return done(route, {
       ...period(), includeClosed: (get('includeClosed', oneOf('true', 'false')) ?? 'false') === 'true', ...pagination(),
     });

@@ -80,9 +80,6 @@ fn exact_closed_read_allowlist() {
         ("run.limits", "limits"),
         ("run.pools", "list_pools"),
         ("run.pool", "pool"),
-        ("worktree.identity", "get_status"),
-        ("worktree.list", "list_worktrees"),
-        ("worktree.inspect", "inspect_worktree"),
         ("tasks.identity", "get_status"),
         ("tasks.peek", "peek"),
         ("pool.identity", "identity"),
@@ -118,7 +115,7 @@ fn exact_closed_read_allowlist() {
         "tasks.status",
         "tasks.plan-save",
         "ide.check",
-        "worktree.create",
+        "worktree.list",
         "answer_chunk",
         "tools/call",
     ] {
@@ -753,34 +750,32 @@ async fn shutdown_closes_read_admission_and_joins_cleanup() {
     server.await.expect("fake sees close");
 }
 
-/// Valid Worktree structured data survives its legacy text-presentation isError flag.
+/// An MCP isError reply with structured data is a source error, never partial data.
 #[tokio::test]
-async fn worktree_presentation_failure_preserves_data_as_partial() {
+async fn mcp_presentation_failure_is_a_source_error() {
     let directory = directory();
-    let structured = json!({"schema_version":1,"kind":"worktree_page","data":{"returned":0,"has_more":false,"cursor":null,"rows":[],"coverage":{"failed":[]}}});
     let program = mcp_executable(
         directory.path(),
-        &json!({"content":[{"type":"text","text":"formatter failed"}],"structuredContent":structured,"isError":true}),
+        &json!({"content":[{"type":"text","text":"formatter failed"}],"structuredContent":{"schema_version":1,"kind":"product_identity","data":{}},"isError":true}),
     );
     let mut config = connections(&directory.path().join("absent.sock"));
     config
         .programs
-        .get_mut("worktree")
-        .expect("worktree")
+        .get_mut("tasks")
+        .expect("tasks")
         .program = Some(program);
     let hub = Hub::new(Ok(config));
     let response = hub
         .read_once(ReadRequest {
-            resource: Resource::WorktreeList,
+            resource: Resource::TasksIdentity,
             params: json!({}),
         })
         .await;
-    assert_eq!(response.outcome, Outcome::Partial);
+    assert_eq!(response.outcome, Outcome::Unavailable);
     assert_eq!(
-        response.error.expect("presentation warning").code,
-        "presentation_degraded"
+        response.error.expect("source error").code,
+        "mcp_source_error"
     );
-    assert_eq!(response.data, structured);
     hub.close().await.expect("all owned readers closed");
 }
 
@@ -1200,7 +1195,7 @@ fn pool_observer_envelope_preserves_namespace_and_coverage() {
         );
         assert!(
             adapters::validate_structured(
-                json!({"schema_version":1,"kind":"worktree_page","data":{}}),
+                json!({"schema_version":1,"kind":"identity","data":{}}),
                 resource,
                 true
             )

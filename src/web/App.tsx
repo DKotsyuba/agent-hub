@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useViewportInsets } from './viewport';
-import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, GitBranch, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
+import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
 import { version as webVersion } from '../../package.json';
 import type { Topic } from '@agent-hub/domain';
 import { Button } from '../components/ui/button';
@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip';
 import { Choice } from '../components/hub-primitives';
 import { client, LiveContext, useLive, useRead } from './data';
-import { Incidents, Overview, Period, Quota, WorktreeDetails } from './catalog';
+import { Incidents, Overview, Period, Quota } from './catalog';
 import { PoolDetails, SessionDetails, type DetailHeading } from './details';
 import { InventoryList, inventoryHref } from './lists';
 import type { Inventory } from './lists';
@@ -27,7 +27,6 @@ import { heldState } from '../../packages/view-model/src/index';
 const navigation = [
   ['overview', '/', 'Overview', LayoutDashboard], ['sessions', '/sessions', 'Sessions', Bot],
   ['pools', '/pools', 'Pools', Layers3], ['quota', '/quota', 'Quota', Gauge],
-  ['worktrees', '/worktrees', 'Worktree', GitBranch],
   ['stats', STATISTICS_PATH, 'Statistics', ChartNoAxesCombined],
   ['system', '/system', 'System monitor', Cpu],
 ] as const;
@@ -37,7 +36,7 @@ function locationView() {
   const [, base, selected, suffix] = location.pathname.split('/');
   const stats = statisticsRoute(base, selected);
   const kind: typeof navigation[number][0] | 'incidents' = stats ? 'stats' : navigation.find(item => item[0] === base)?.[0] ?? (base === 'incidents' ? 'incidents' : 'overview');
-  const inventory = kind === 'sessions' || kind === 'pools' || kind === 'worktrees' ? kind : null;
+  const inventory = kind === 'sessions' || kind === 'pools' ? kind : null;
   const id = inventory && selected && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(selected) ? selected : null;
   const options = kind === 'sessions' ? ['history', 'result', 'details', 'processes'] : ['discussion', 'members', 'details', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries', 'record'];
   return { kind, inventory, id, tab: options.includes(suffix) ? suffix : options[0], query: new URLSearchParams(location.search),
@@ -96,7 +95,7 @@ function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | n
   if (kind === 'pools') return [...new Set<Topic>([kind, `pool:${id}:detail`, `pool:${id}:members`,
     `pool:${id}:${({ discussion: 'history', details: 'content', record: 'records' } as Record<string, string>)[tab] ?? tab}` as Topic,
     ...(tab === 'proposals' ? [`pool:${id}:content` as Topic] : [])])];
-  return ['worktrees', `worktree:${id}:detail`];
+  return [];
 }
 
 /** Renders the same selected URL in a desktop split or phone full-screen detail. */
@@ -304,7 +303,7 @@ export default function App() {
   }, [address, inventory, settings]);
 
   const title = kind === 'stats' ? statisticsTitle(statsTab) : kind === 'incidents' ? 'Bridge incidents' : navigation.find(item => item[0] === kind)![2];
-  const fallbackTitle = label(kind === 'sessions' ? 'Session detail' : kind === 'pools' ? 'Pool detail' : 'Worktree detail');
+  const fallbackTitle = label(kind === 'sessions' ? 'Session detail' : 'Pool detail');
   const backLink = (id || kind === 'incidents') && <Link href={parent} data-focus-key="back" className="web-back web-link" onClick={event => {
     if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) { event.preventDefault(); back(); }
   }} aria-label={label('Back')} title={label('Back')}><ArrowLeft size={18} aria-hidden="true" /><span>{label('Back')}</span></Link>;
@@ -387,7 +386,7 @@ export default function App() {
             </Button></DialogTrigger></RailHint>
             <DialogContent className="settings-dialog">
               <DialogTitle>{label('Settings')}</DialogTitle>
-              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–7 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
+              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–5 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
               <div className="web-settings-fields">
                 <span>{label('Appearance')}</span>
                 <Choice label={label('Appearance')} value={theme} options={['system', 'light', 'dark'].map(value => [value, label(value)])} onChange={setTheme} />
@@ -415,8 +414,7 @@ export default function App() {
           </section>
           {id && <section ref={detail} tabIndex={immersive ? undefined : 0} className="web-detail-pane" aria-label={label('Details')} key={kind + ':' + id + ':' + query.get('execution')}>
             {inventory === 'sessions' ? <SessionDetails id={id} execution={query.get('execution')} tab={tab} tabs={tabs} heading={compactHeader} now={Math.max(now, lastRead ?? 0)} />
-              : inventory === 'pools' ? <PoolDetails id={id} tab={tab} tabs={tabs} heading={compactHeader} proposal={query.get('proposal')} select={proposal => update({ proposal }, true)} now={Math.max(now, lastRead ?? 0)} />
-              : <WorktreeDetails id={id} />}
+              : inventory === 'pools' ? <PoolDetails id={id} tab={tab} tabs={tabs} heading={compactHeader} proposal={query.get('proposal')} select={proposal => update({ proposal }, true)} now={Math.max(now, lastRead ?? 0)} /> : null}
           </section>}
         </div> : <>
           {kind === 'incidents' && <Period query={query} update={update} />}

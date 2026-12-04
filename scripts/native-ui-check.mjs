@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import { createNativeSession, activateOwnedWindow } from './native-support.mjs';
 import { accessibility, geometry } from './browser-support.mjs';
 import { createFixtures, helperReply, answerContent, digest, agentCount, sourceProse, runModels, runLimits } from './native-fixtures.mjs';
-import { answerText, runPage, worktreePage, poolPage, poolDetail, legacyPoolDetail, bridgeData, ideData, modelsData, limitsData, tasksData, reportObserved, reportCompleted } from '../src/live/protocol.ts';
+import { answerText, runPage, poolPage, poolDetail, legacyPoolDetail, bridgeData, ideData, modelsData, limitsData, tasksData, reportObserved, reportCompleted } from '../src/live/protocol.ts';
 
 /** Every test-owned temporary path is under the approved project root. @type {string} */
 const tempRoot = os.tmpdir();
@@ -52,14 +52,10 @@ async function checkFixtures() {
     return Buffer.concat(output).toString().trim().split('\n').map(line => JSON.parse(line));
   }
   try {
-    const tree = worktreePage(helperReply('worktree', 'list_worktrees', { limit: 20, size: false }, fixture.directory));
-    const second = worktreePage(helperReply('worktree', 'list_worktrees', { limit: 20, size: false, cursor: tree.next }, fixture.directory));
-    assert.equal(tree.items.length + second.items.length, 23); assert.equal(second.complete, false);
     const pools = poolPage(helperReply('pool', 'list', {}, fixture.directory)); assert.equal(pools.next, 'standalone-1');
     assert.equal(poolDetail(helperReply('pool', 'get', { pool_id: 'standalone-1', section: 'decisions' }, fixture.directory)).cursor, '41');
     assert.throws(() => helperReply('tasks', 'plan', {}, fixture.directory), /Forbidden/);
     assert.throws(() => helperReply('pool', 'create', {}, fixture.directory), /Forbidden/);
-    assert.throws(() => helperReply('worktree', 'list_worktrees', { limit: 20, size: true }, fixture.directory));
     const models = runModels(), limits = runLimits(); assert.equal(models.schema_version, 2); assert.equal(models.providers.length, 2);
     assert.equal(limits.items.length, 2); assert.equal(limits.items[1].known, false); assert.equal(limits.items[1].remaining_percent, null); assert.ok(limits.items[0].valid_until > Date.now() / 1000);
     const expired = runLimits(true, limits.items[0].observed_at); limitsData(expired); assert.equal(expired.items[0].known, false); assert.equal(expired.items[0].remaining_percent, null); assert.ok(expired.items[0].valid_until < Date.now() / 1000);
@@ -87,8 +83,6 @@ async function checkFixtures() {
     legacyPoolDetail(await rpc('pool', { pool_id: 'legacy-1', after_seq: 0, limit: 50 }), 'legacy-1');
     const replies = await helper('tasks', ['--config', path.join(fixture.directory, 'producer.json'), 'mcp'], [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'synthetic-contract-check', version: '1' } } }, { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'peek', arguments: { repository: fixture.repository } } }]);
     tasksData(replies[1].result.structuredContent, fixture.common);
-    const treesReply = await helper('worktree', ['mcp'], [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }, { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_worktrees', arguments: { limit: 20, size: false } } }]);
-    worktreePage(treesReply[1].result.structuredContent);
     const poolReply = await helper('pool', ['observe', '--config', path.join(fixture.directory, 'producer.json')], [{ schema_version: 1, operation: 'list', params: {} }]); assert.equal(poolReply.length, 1); poolPage(poolReply[0]);
     const bridgeReply = await helper('bridge', ['observe', '--config', path.join(fixture.directory, 'producer.json')], [{ schema_version: 1, operation: 'overview', params: {} }]); assert.equal(bridgeReply.length, 1); bridgeData(bridgeReply[0], 'bridge_overview');
     const doctor = await helper('ide', ['doctor', '--read-only'], []); assert.equal(doctor[0].read_only, true);
@@ -454,19 +448,6 @@ async function checkNative(binary) {
       fixture.set({ empty: false, revision: 6, messageRevision: 6 });
       await until(async () => (await browser.$$('.agent-row')).length === agentCount, 'run.restore-after-empty');
     });
-    await check('worktree-cheap-pages-explicit-inspection', async () => {
-      const before = await fixture.logs(); assert.equal(before.filter(row => row.source === 'worktree' && row.method === 'inspect_worktree').length, 0);
-      await navigate('worktrees'); await button('Load more'); await until(async () => (await browser.$$('[data-focus-key^="worktrees:wt:"]')).length === 23, 'worktree.pages');
-      assert.match(await body(), /Coverage is incomplete or unknown/); assert.match(await body(), /Source timestamp not reported/);
-      await (await record('worktrees:wt:tree-0')).click(); await until(async () => (await fixture.logs()).some(row => row.source === 'worktree' && row.method === 'inspect_worktree' && row.size === false), 'worktree.inspect');
-      assert.equal((await fixture.logs()).filter(row => row.source === 'worktree' && row.method === 'inspect_worktree' && row.size === true).length, 0);
-      await browser.$('h3=Status').waitForDisplayed();
-      assert.match(await (await browser.$('h3=Status').$('..')).getText(), /known/);
-      await button('Measure size read-only'); await until(async () => (await fixture.logs()).some(row => row.source === 'worktree' && row.method === 'inspect_worktree' && row.size === true), 'worktree.size');
-      await until(async () => (await (await browser.$('h3=Size measurement').$('..')).getText()).includes('lower bound'), 'worktree.size-visible');
-      assert.match(await (await browser.$('h3=Size measurement').$('..')).getText(), /At least .*lower bound/);
-      await inspect('worktree-detail'); await button('Back');
-    });
     await check('projects-saved-tasks-refresh-only-peek', async () => {
       await navigate('projects'); await until(async () => (await browser.$$('[data-focus-key^="projects:repo:"]')).length === 1, 'projects.identity');
       await browser.$('[data-focus-key^="projects:repo:"]').click();
@@ -506,7 +487,7 @@ async function checkNative(binary) {
         for (const theme of ['Light', 'Dark']) {
           await settings({ theme });
           assert.equal(await browser.execute(() => document.documentElement.classList.contains('dark')), theme === 'Dark');
-          for (const section of ['overview', 'agents', 'pools', 'worktrees', 'projects', 'tools']) { await navigate(section); await inspect(`${width}x${height}-${theme.toLowerCase()}-${section}`); }
+          for (const section of ['overview', 'agents', 'pools', 'projects', 'tools']) { await navigate(section); await inspect(`${width}x${height}-${theme.toLowerCase()}-${section}`); }
         }
       }
       await navigate('agents'); await browser.execute(() => document.querySelector('.agent-name')?.focus()); await trustedKey('Enter', 'matrix-row-enter', async () => await browser.$('.detail-screen').isExisting()); await browser.$('.detail-screen').waitForDisplayed();
@@ -517,7 +498,7 @@ async function checkNative(binary) {
       await setNativeViewport(1100, 720); await settings({ theme: 'Light' });
       await browser.execute(() => { document.documentElement.style.fontSize = '200%'; });
       try {
-        for (const section of ['overview', 'agents', 'worktrees', 'projects', 'pools', 'tools']) {
+        for (const section of ['overview', 'agents', 'projects', 'pools', 'tools']) {
           await navigate(section); await inspect('200-percent-' + section);
           const layout = await browser.execute(() => {
             const kbd = document.querySelector('.search-box kbd'), input = document.querySelector('.search-box input');

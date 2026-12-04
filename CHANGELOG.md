@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.3.50] - 2026-12-04
+
+### Removed
+
+- The Worktrees view (web and terminal). Agent Worktree is archived: Hub no longer reads it, its routes, resources and observer dispatch are gone, and old `/worktrees…` URLs fall back to Overview. An archived `worktree` section in `connections.json` is accepted but ignored.
+
 ## [0.3.49] - 2026-12-03
 
 ### Fixed
@@ -465,6 +471,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.3.50]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.50
 [0.3.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.49
 [0.3.48]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.48
 [0.3.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.47

@@ -4,7 +4,7 @@ import type { JsonRoute, ReadOptions } from '../../packages/client/src/index.ts'
 import { createUnixHubClient } from '../../packages/client/src/unix.ts';
 import type { Capabilities, Observation, PoolSection } from '../../packages/domain/src/index.ts';
 import type { ObservationClient, ReadResponse, Resource } from './api.ts';
-import { journalRow, memberRow, poolRow, productPage, seconds, sessionBlocks, sessionRow, treeDetail, treeRow } from './http-projection.ts';
+import { journalRow, memberRow, poolRow, productPage, seconds, sessionBlocks, sessionRow } from './http-projection.ts';
 
 /** Local terminal state for mapping legacy page positions to opaque continuations. */
 function continuations() {
@@ -22,7 +22,7 @@ function continuations() {
 
 /** Builds one terminal envelope while preserving the observed source outcome and clock. */
 function envelope(resource: Resource, info: readonly Observation[], data: unknown): ReadResponse {
-  const source = resource === 'hub.repositories' ? 'worktree' : resource.split('.')[0];
+  const source = resource.split('.')[0]!;
   const observed = info.find(item => item.source === source && item.resource === resource)
     ?? (source === 'quota' && info.some(item => item.source === source && item.resource) ? undefined : info.find(item => item.source === source));
   const outcome = observed?.outcome ?? 'unavailable';
@@ -74,7 +74,6 @@ export function createHttpClient(server?: URL, injected?: ReturnType<typeof crea
       return owned(transport.watch(topics, interval, handlers, AbortSignal.any([close.signal, signal])));
     },
   };
-  const projects = new Map<string, string>();
 
   /** Dispatch a finite compatibility read via the frozen public route map. */
   async function read(resource: Resource, params: Record<string, unknown> = {}, caller?: AbortSignal): Promise<ReadResponse> {
@@ -192,27 +191,6 @@ export function createHttpClient(server?: URL, injected?: ReturnType<typeof crea
           return { ...receipt, outcome: 'unavailable' };
         }
         return receipt;
-      }
-      if (resource === 'worktree.list' || resource === 'hub.repositories') {
-        const project = projects.get(String(params.repo)) ?? null;
-        if (params.repo && project === null) throw new HubHttpError('not_found', 404);
-        const response = await http.get('worktrees', { query: { project, limit: Number(params.limit ?? 20), cursor: typeof params.cursor === 'string' ? params.cursor : null }, signal });
-        for (const project of response.data.projects) {
-          projects.set(project.id, project.id);
-          if (project.path) projects.set(project.path, project.id);
-        }
-        if (resource === 'hub.repositories') return wrap(response, { repositories: response.data.projects.map(row => row.path ?? row.id) });
-        const coverage = response.data.projects.find(row => row.id === project)?.coverage ?? response.observations[0]?.coverage;
-        return wrap(response, productPage('worktree_page', {
-          rows: response.data.items.map(treeRow), cursor: response.page.next, has_more: response.page.next !== null, coverage,
-        }));
-      }
-      if (resource === 'worktree.inspect') {
-        const id = typeof params.id === 'string' ? params.id : null;
-        if (!id) throw new HubHttpError('not_found', 404);
-        const response = await http.get('worktree', { params: { id }, signal });
-        if (response.data.worktree.id !== id) throw new Error('worktree_identity_changed');
-        return wrap(response, productPage('worktree_detail', treeDetail(response.data)));
       }
       if (resource === 'bridge.incidents') {
         const offset = Number(params.after_seq ?? 0), from = typeof params.from === 'number' ? params.from : null, to = typeof params.to === 'number' ? params.to : null;

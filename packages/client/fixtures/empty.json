@@ -31,16 +31,6 @@
         "state": "complete"
       }
     },
-    "worktree": {
-      "source": "worktree",
-      "outcome": "ok",
-      "producerAtMs": 1794011099000,
-      "observedAtMs": 1794011100000,
-      "coverage": {
-        "scope": "retained",
-        "state": "complete"
-      }
-    },
     "bridge": {
       "source": "bridge",
       "outcome": "ok",
@@ -71,9 +61,6 @@
       "completionRecord": "supported",
       "agreementRecord": "supported",
       "formerMember": "supported"
-    },
-    "worktree": {
-      "worktreeInspect": "supported"
     },
     "bridge": {
       "bridgeIncidents": "supported"
@@ -153,8 +140,6 @@
       "accounts": []
     }
   },
-  "projects": [],
-  "worktrees": [],
   "incidents": [],
   "bridgeAcceptedAtMs": []
 }

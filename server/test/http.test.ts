@@ -134,9 +134,6 @@ test('supported GET routes project native fixtures through the frozen contract',
     assert.equal((await get(http, 'poolHistory', '/pools/demo-pool/history')).data.items.length, 1);
     assert.equal((await get(http, 'poolContent', '/pools/demo-pool/content/purpose')).data.content.text, 'A pinned synthetic goal.');
     assert.equal((await get(http, 'quota', '/quota')).data.snapshot?.accounts.length, 2);
-    const trees = await get(http, 'worktrees', '/worktrees');
-    const main = trees.data.items.find(item => item.path === '/demo/agent-hub')!;
-    assert.equal((await get(http, 'worktree', '/worktrees/' + main.id)).data.worktree.facts.size.state, 'known');
     assert.equal((await get(http, 'incidents', '/bridge/incidents')).data.items.length, 1);
   } finally { await http.close(); }
 });
@@ -328,8 +325,10 @@ test('unsafe methods, paths, hosts, origins and cursor mutations stop before obs
     for (const [item, status] of [
       [request(mount + '/sessions/id/cancel', { method: 'POST' }), 405],
       [request(mount + '/sessions/id/cancel'), 404],
-      [request(mount + '/worktrees/%2Fetc%2Fpasswd'), 400],
-      [request(mount + '/worktrees?repo=%2Fetc'), 400],
+      // Agent Worktree is archived: former routes and topics are unknown and never reach the observer.
+      [request(mount + '/worktrees'), 404],
+      [request(mount + '/worktrees/%2Fetc%2Fpasswd'), 404],
+      [request(mount + '/events?topic=worktrees'), 400],
       [request(mount + '/pools/demo-pool/sections/binding'), 400],
       [request(mount + '/sessions?limit=1&status=finished&cursor=' + cursor), 400],
       [request(mount + '/sessions?limit=1&cursor=' + cursor.slice(0, -1) + (cursor.endsWith('A') ? 'B' : 'A')), 400],
@@ -580,31 +579,14 @@ test('completion requires intact field bytes and keeps the frozen Run evidence',
   } finally { await http.close(); }
 });
 
-test('Worktree status and size are cached only after a listed, validated inspect', async () => {
+test('session and pool routes still resolve after the Worktrees removal', async () => {
   const source = await producer();
-  let inspections = 0;
-  const http = handler({ close: source.close, async read(resource, params, signal) {
-    if (resource === 'worktree.inspect') {
-      inspections++;
-      assert.equal(params?.repo, '/demo/agent-hub');
-      assert.equal(params?.path, '/demo/agent-hub');
-    }
-    return source.read(resource, params, signal);
-  } });
+  const http = handler(source);
   try {
-    const first = await get(http, 'worktrees', '/worktrees');
-    const row = first.data.items.find(item => item.path === '/demo/agent-hub')!;
-    assert.equal(inspections, 0);
-    assert.equal((await http.fetch(request(mount + '/worktrees/unknown'))).status, 404);
-    assert.equal(inspections, 0);
-    await get(http, 'worktree', '/worktrees/' + row.id);
-    await get(http, 'worktree', '/worktrees/' + row.id);
-    const after = await get(http, 'worktrees', '/worktrees');
-    assert.equal(after.data.items.find(item => item.id === row.id)?.facts.size.state, 'known');
-    assert.equal(inspections, 1);
+    assert.equal((await get(http, 'pools', '/pools')).data.items[0].id, 'demo-pool');
+    assert.equal((await get(http, 'sessions', '/sessions?limit=2')).data.items.length, 2);
   } finally { await http.close(); }
 });
-
 test('terminal result, current task and retained export loaders accept real handler proofs', async () => {
   const http = handler(await producer());
   try {

@@ -1,6 +1,6 @@
 /** Focused offline check: node src/live/read-check.mjs. No native services, browsers or frameworks. */
 import assert from 'node:assert/strict';
-import { answerText, collectPages, longestWorktree, response, runPage, sha256, worktreePage, worktreeDetail, repositoryLabels, reportObserved, reportCompleted, decimalCursor, limitsData, modelsData, bridgeData, ideData, activeStatus, runStatuses, runAgent, attentionAgent, recentAnswers, nextObservation } from './protocol.ts';
+import { answerText, collectPages, response, runPage, sha256, repositoryLabels, reportObserved,reportCompleted, decimalCursor, limitsData, modelsData, bridgeData, ideData, activeStatus, runStatuses, runAgent, attentionAgent, recentAnswers, nextObservation } from './protocol.ts';
 import { read, readCurrent, selectMode, watch } from './native.ts';
 
 /** Constructs a producer page with stable identities and an explicit revision. */
@@ -18,12 +18,7 @@ assert.equal(selectMode(false, '?demo=1'), 'demo');
 assert.equal(selectMode(false, '', 'demo'), 'demo');
 assert.throws(() => response({ ...envelope({}), source: 'pool' }, 'run.agents'));
 assert.throws(() => runPage({ items: [], complete: true, revision: 1 }));
-assert.throws(() => worktreePage({ schema_version: 2, kind: 'worktree_page', data: {} }));
-/** Actual Worktree probes live under data.probes, never flat display fields. */
-const probe = { state: 'not_checked', value: null, code: null, reason: null };
-const inspection = { schema_version: 1, kind: 'worktree_detail', data: { observed_at: 100, probes: { status: probe, integration: probe, processes: probe, submodules: probe, size: { state: 'incomplete', value: { bytes: 123456, quality: 'lower_bound' }, code: null, reason: 'budget' } } } };
-assert.equal(worktreeDetail(inspection).probes.size.value.bytes, 123456);
-assert.throws(() => worktreeDetail({ ...inspection, data: { status: probe, size: probe } }));
+assert.deepEqual([...repositoryLabels(['/repo/one', '/repo/two'])], [['/repo/one', 'one'], ['/repo/two', 'two']]);
 /** The producer's outer diagnostic timeout remains usable explicitly unavailable evidence. */
 const ideUnavailable = { schema_version: 1, kind: 'ide_observation', data: { product: 'agent-ide', repository: { common_dir: '/repo/.git', source_path: '/repo' }, instances: [{ instance_id: 'unknown-generation', health: 'unavailable', runtime: 'unavailable', endpoint: 'unavailable', lock: 'unavailable', daemon_version: null }], checks: { availability: 'unavailable', snapshots: [], next_cursor: null } } };
 assert.equal(ideData(ideUnavailable).instances[0].runtime, 'unavailable');
@@ -44,8 +39,6 @@ gate.resolve(page(200, 221, null));
 await assert.rejects(obsolete, /obsolete/);
 assert.equal(current.revision, 8);
 assert.equal(current.items.length, 1);
-assert.equal(longestWorktree('/repo/deep/src', [{ key: 'a', path: '/repo', common: '/r/.git', branch: null, raw: {} }, { key: 'b', path: '/repo/deep', common: '/r/.git', branch: null, raw: {} }]).key, 'b');
-assert.equal(longestWorktree('/repository', [{ key: 'a', path: '/repo', common: '/r/.git', branch: null, raw: {} }]), null);
 
 const unicode = '🙂Код・你好\n'.repeat(18000);
 const digest = await sha256(unicode);

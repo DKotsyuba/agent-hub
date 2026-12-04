@@ -23,5 +23,3 @@
   the soonest genuine run-out and `paceOrderView` ages the quota-only order.
   `PACE_TONE` maps each producer state to a tone; burn is the distinct
   `priority` colour and warning stays reserved for depletion.
-- `branchLabel` and `formatBytes` are pure Worktree display helpers. Labels
-  use the same binary units and detached-HEAD representation as the terminal.

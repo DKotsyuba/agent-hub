@@ -1,12 +1,11 @@
-/** Independent Quota, Bridge, Overview and Worktree projections. */
-import { quotaPace as decodeQuotaPace, worktreeDetail as decodeWorktreeDetail, type Coverage, type Observation, type Overview, type Quota, type Worktree, type WorktreeDetail } from '@agent-hub/domain';
-import { activeStatus, basename, bridgeData, heldRow, integer, longestWorktree, object, pendingCount, scanDeliveriesNewestFirst, text, usable, type LiveWorktree } from '../../src/live/protocol.ts';
+/** Independent Quota, Bridge and Overview projections. */
+import { quotaPace as decodeQuotaPace, type Observation, type Overview, type Quota } from '@agent-hub/domain';
+import { activeStatus, bridgeData, heldRow, integer, pendingCount, scanDeliveriesNewestFirst, text, usable } from '../../src/live/protocol.ts';
 import { quotaSnapshot, quotaStatus } from '../../terminal/src/quota.ts';
 import { paceDto, paceForSnapshot, paceRunOut, projectQuotaPace, projectQuotaSnapshot, quotaPace, quotaWindowForecast } from '../../packages/view-model/src/index.ts';
-import { repositoriesData, worktreeDetail, worktreeFacts, worktreePage } from '../../terminal/src/worktree.ts';
 import { digest, type Position } from './cursor.ts';
 import { HubError } from './errors.ts';
-import { coverage, inPeriod, ms, noPage, observed, optionalObject, projectId, records, requireData, type Input, type ReadContext } from './projection.ts';
+import { coverage, inPeriod, ms, noPage, observed, records, requireData, type Input, type ReadContext } from './projection.ts';
 import { runInventory } from './run.ts';
 
 /** Builds a Quota snapshot while preserving nullable values and producer-specific clocks. */
@@ -268,126 +267,4 @@ export async function overview(ctx: ReadContext, query: Input<'overview'>) {
     throw new HubError('source_unavailable');
   }
   return { data, observations };
-}
-
-/** A source-attested Worktree row with a private inventory identity. */
-interface Listed {
-  repo: string;
-  key: string;
-  row: Worktree;
-}
-
-/** Inspected details expire after ten minutes and are never eagerly refreshed. */
-export type WorktreeCache = Map<string, { expires: number; details: WorktreeDetail; observation: Observation }>;
-
-/** Derives IDs from configured inventory and labels the bounded coverage of each project. */
-async function worktreeInventory(ctx: ReadContext, cache: WorktreeCache, project: string | null) {
-  const configured = await ctx.read('hub.repositories');
-  const knownRepos = [...new Set(ctx.project(configured, repositoriesData))];
-  const repos = knownRepos.length ? knownRepos.filter(repo => project === null || projectId(repo) === project).sort() : [null];
-  const projects: { id: string; name: string; path: string; coverage: Coverage }[] = [];
-  const listed: Listed[] = [];
-  const observations: Observation[] = [];
-  let inventoryBudget = 20;
-  for (const repo of repos.slice(0, 20)) {
-    let next: string | null = null, complete = true;
-    let source: Observation | undefined;
-    const seen = new Set<string>();
-    for (let index = 0; index < 3 && inventoryBudget > 0; index++) {
-      inventoryBudget--;
-      const envelope = await ctx.read('worktree.list', { ...(repo ? { repo } : {}), limit: 20, ...(next ? { cursor: next } : {}) });
-      source = observed(envelope);
-      if (!usable(envelope)) { complete = false; break; }
-      const page = ctx.project(envelope, worktreePage);
-      complete &&= envelope.outcome === 'ok' && page.coverage.budget_exhausted !== true && page.coverage.root_unconfigured !== true
-        && page.coverage.orphan_scan_truncated !== true && !(Array.isArray(page.coverage.failed) && page.coverage.failed.length);
-      for (const row of page.rows) {
-        const repoPath = repo ?? row.repoCommonDir?.replace(/\/\.git$/, '') ?? null;
-        if (!repoPath?.startsWith('/') || project !== null && project !== projectId(repoPath)) continue;
-        const id = 'wt-' + digest([repoPath, row.key]);
-        const facts = cache.get(id);
-        const current = facts && facts.expires > Date.now() && facts.details.worktree.path === row.path ? facts.details.worktree.facts : null;
-        listed.push({ repo: repoPath, key: row.key, row: { id, projectId: projectId(repoPath), class: row.class, path: row.path,
-          branch: row.branch, detached: row.detached, head: row.head, activity: row.activity, mtimeBased: row.mtimeBased,
-          integration: row.integration, removalStarted: row.removalStarted, creator: row.creator, sessions: [],
-          facts: current ?? { observedAtMs: null, expiresAtMs: null, status: { state: 'not_checked', code: null }, size: { state: 'not_checked', code: null } },
-        } });
-      }
-      next = page.cursor;
-      if (!page.hasMore) { next = null; break; }
-      if (!next || seen.has(next)) throw new HubError('invalid_projection');
-      seen.add(next);
-    }
-    const scope = coverage('listed_inventory', complete && next === null && !!source, 'offset_unfenced');
-    for (const path of repo ? [repo] : [...new Set(listed.map(item => item.repo))].sort()) {
-      projects.push({ id: projectId(path), name: basename(path), path, coverage: scope });
-    }
-    if (source) observations.push({ ...source, coverage: scope, outcome: scope.state === 'partial' && source.outcome === 'ok' ? 'partial' : source.outcome });
-  }
-  if ((!observations.length && repos.length > 0) || observations.length && observations.every(row => !['ok', 'partial'].includes(row.outcome))) {
-    throw new HubError(observations.every(row => row.outcome === 'incompatible') ? 'unsupported_capability' : 'source_unavailable');
-  }
-  if (knownRepos.length && projects.length < repos.length || inventoryBudget === 0) observations.push(observed(configured, null, coverage('listed_inventory', false)));
-  if (!observations.length) observations.push(observed(configured, null, coverage('listed_inventory', true)));
-  const rows = [...new Map(listed.map(item => [item.row.id, item])).values()].sort((a, b) => a.row.id.localeCompare(b.row.id));
-  try {
-    const run = await runInventory(ctx);
-    observations.push(run.observation);
-    const agents = run.rows.filter(agent => !agent.projectInferred);
-    const publicRows: LiveWorktree[] = rows.flatMap(({ row, repo }) => row.path ? [{ key: row.id, common: repo, path: row.path, branch: row.branch, raw: {} }] : []);
-    const byId = new Map(rows.map(item => [item.row.id, item.row]));
-    for (const agent of agents) {
-      const id = longestWorktree(agent.workdir, publicRows)?.key;
-      if (id) byId.get(id)?.sessions.push({ sessionId: agent.id, execution: agent.execution, match: 'unverified' });
-    }
-  } catch (error) { observations.push(failed('run', error)); }
-  return { rows, projects, observations };
-}
-
-/** Lists a stable bounded set without performing Worktree inspection. */
-export async function worktrees(ctx: ReadContext, query: Input<'worktrees'>, position: Position | null, cache: WorktreeCache) {
-  const result = await worktreeInventory(ctx, cache, query.project);
-  const items = result.rows.map(item => item.row);
-  const page = ctx.cursors.slice(query, position, items, digest(items.map(({ id, path, branch, head }) => [id, path, branch, head])), query.limit);
-  return { data: { projects: result.projects, items: page.items }, page: page.page, observations: result.observations };
-}
-
-/** Resolves an exact listed ID before issuing a single private, bounded status/size probe. */
-export async function worktree(ctx: ReadContext, query: Input<'worktree'>, cache: WorktreeCache) {
-  const result = await worktreeInventory(ctx, cache, null);
-  const listed = result.rows.find(item => item.row.id === query.id);
-  if (!listed) throw new HubError('not_found');
-  const row = listed.row;
-  const cached = cache.get(query.id);
-  if (cached && cached.expires > Date.now() && cached.details.worktree.path === row.path) {
-    return { data: { ...cached.details, worktree: { ...row, facts: cached.details.worktree.facts } }, observations: [...result.observations, cached.observation] };
-  }
-  if (!row.path?.startsWith('/')) return { data: { worktree: row, coverage: coverage('current', false), probes: [], warnings: [] }, observations: result.observations };
-  const envelope = await ctx.read('worktree.inspect', { repo: listed.repo, path: row.path, checks: { status: true, size: true } });
-  const observation = observed(envelope);
-  if (!usable(envelope)) return { data: { worktree: row, coverage: coverage('current', false), probes: [], warnings: [{ code: 'inspect_unavailable' }] }, observations: [...result.observations, observation] };
-  const data = ctx.project(envelope, worktreeDetail);
-  if (data.key !== listed.key || data.path !== row.path) throw new HubError('stale_boundary');
-  const facts = worktreeFacts(data), expires = envelope.observed_at_ms + 600_000;
-  for (const axis of [facts.status, facts.size]) {
-    if (axis.state !== 'known' && axis.code && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(axis.code)) axis.code = null;
-  }
-  const signals = optionalObject(data.activity_signals), record = optionalObject(data.record), hygiene = optionalObject(data.hygiene);
-  const details = decodeWorktreeDetail({ worktree: { ...row, facts: { ...facts, observedAtMs: envelope.observed_at_ms, expiresAtMs: expires } },
-    coverage: coverage('current', envelope.outcome === 'ok'),
-    warnings: Array.isArray(data.warnings) ? records(data.warnings).flatMap(warning =>
-      typeof warning.code === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(warning.code) ? [{ code: warning.code }] : []) : [],
-    inspectedAtMs: ms(data.observed_at), repositoryPath: listed.repo,
-    activitySignals: { headMtimeMs: ms(signals.head_mtime), indexMtimeMs: ms(signals.index_mtime), reflogAtMs: ms(signals.last_reflog_entry) },
-    hygiene: ['stale_activity', 'large', 'missing'].flatMap(key => typeof hygiene[key] === 'boolean' ? [{ key, value: String(hygiene[key]) }] : []),
-    managedRecord: data.record == null ? null : ['creator', 'purpose', 'session', 'revision'].flatMap(key =>
-      typeof record[key] === 'string' || typeof record[key] === 'number' ? [{ key, value: String(record[key]) }] : []),
-    probes: Object.entries(object(data.probes)).map(([name, value]) => {
-      const probe = optionalObject(value);
-      return { name, state: text(probe.state) ?? 'unknown', code: text(probe.code), detail: null };
-    }),
-  });
-  if (cache.size >= 256 && !cache.has(query.id)) cache.delete(cache.keys().next().value!);
-  cache.set(query.id, { expires, details, observation });
-  return { data: details, observations: [...result.observations, observation], capabilities: { worktreeInspect: 'supported' } };
 }

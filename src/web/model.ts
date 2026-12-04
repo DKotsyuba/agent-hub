@@ -1,5 +1,5 @@
 /** Web history and presentation projections. */
-import { poolLifecycle, type Pool, type PoolHistory, type PoolMember, type Session, type SessionHistory, type Worktree } from '@agent-hub/domain';
+import { poolLifecycle, type Pool, type PoolHistory, type PoolMember, type Session, type SessionHistory } from '@agent-hub/domain';
 import { accountTitle, type QuotaAccount, type QuotaSnapshot } from '../../packages/view-model/src/index';
 
 /** Maps pool lifecycle to singular row labels while retaining the badge tone. */
@@ -175,15 +175,4 @@ export function modelTitle(model: string) {
   const claude = /^claude-(fable|haiku|opus|sonnet)-(\d+)-(\d+)$/i.exec(model);
   if (claude) return `Claude ${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}.${claude[3]}`;
   return model.replace(/^gpt-/i, 'GPT-').replace(/^glm-/i, 'GLM-').replace(/^deepseek-/i, 'DeepSeek ');
-}
-
-/** Draws status and size independently from the cached Worktree axes. */
-export function worktreeMeasurements(row: Worktree, label: (text: string) => string, size: (bytes: number) => string) {
-  const { status, size: bytes } = row.facts;
-  const missing = (value: { state: 'not_checked' | 'unavailable'; code: string | null }) => label(value.state) + (value.code ? ' · ' + value.code : '');
-  return {
-    changes: status.state === 'known' ? (status.lowerBound ? '≥ ' : '') + Object.entries(status.value)
-      .map(([key, count]) => label(key) + ' ' + count).join(' · ') : missing(status),
-    size: bytes.state === 'known' ? (bytes.lowerBound ? '≥ ' : '') + size(bytes.value) : missing(bytes),
-  };
 }

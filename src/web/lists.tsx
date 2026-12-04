@@ -7,13 +7,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import { Input } from '../components/ui/input';
 import { Choice } from '../components/hub-primitives';
 import { client, usePagedRead } from './data';
-import { modelTitle, poolBadge, poolTitle, sessionPhase, sessionTitle, worktreeMeasurements } from './model';
-import { branchLabel, formatBytes } from '../../packages/view-model/src/index';
+import { modelTitle, poolBadge, poolTitle, sessionPhase, sessionTitle } from './model';
 import { Next, period, Period } from './catalog';
 import { EmptyRows, Expand, href, Link, ReadState, SessionFooter, SessionStatus, sessionHref, Sources, StatusBadge, useWebText } from './ui';
 import type { Session } from '@agent-hub/domain';
 
-export type Inventory = 'sessions' | 'pools' | 'worktrees';
+export type Inventory = 'sessions' | 'pools';
 
 /** Passes only the contract filters for the selected inventory. */
 function filters(kind: Inventory, query: URLSearchParams) {
@@ -21,8 +20,7 @@ function filters(kind: Inventory, query: URLSearchParams) {
   const q = query.get('q');
   const project = query.get('project');
   if (kind === 'sessions') return { ...period(query), status: query.get('status') ?? 'active', q, project, cursor };
-  if (kind === 'pools') return { state: query.get('state') ?? 'live', q, cursor };
-  return { project, cursor };
+  return { state: query.get('state') ?? 'live', q, cursor };
 }
 
 /** A stable record link or static row with an optional custody warning and focus tooltip. */
@@ -72,25 +70,23 @@ export function InventoryList({ kind, query, id, now, update }: {
     return '/' + kind + '/' + encodeURIComponent(row) + (target.size ? '?' + target : '');
   };
   return <>
-    {kind !== 'worktrees' && <>
-      <div className="web-list-filters" role="group" aria-label={label('Status')}>
-        {(kind === 'pools' && (selected === 'open' || selected === 'closed') ? [...keys, selected] : keys).map(key => {
-          const text = label(key === 'active' || key === 'live' ? 'Live' : key === 'finished' ? 'Finished' : key);
-          return <Button size="sm" key={key} variant="ghost" aria-label={text} title={text} aria-pressed={selected === key}
-            onClick={() => update({ [groupKey]: key })}>{key === 'finished' ? label('Finished short') : text}</Button>;
-        })}
-      </div>
-      <label className="web-search">{label('Search')}<Input type="search" maxLength={200} value={query.get('q') ?? ''} onChange={event => update({ q: event.target.value })} /></label>
-      {kind === 'sessions' && <>
-        <Button variant="ghost" size="sm" aria-expanded={technical} onClick={() => setTechnical(value => !value)}>{label('Filters')}</Button>
-        {technical && <>
-          <Choice label={label('Status')} value={selected} options={[...new Set([...keys, 'created', 'starting', 'running', 'cancelling', 'succeeded', 'timed_out', 'cancelled', 'lost', selected])].map(key => [key, label(key)])}
-            onChange={value => update({ status: value })} />
-          <label className="web-search">{label('Project ID')}<Input value={query.get('project') ?? ''} onChange={event => update({ project: event.target.value })} /></label>
-          <label className="web-search">{label('Working directory')}<Input value={folder} onChange={event => update({ folder: event.target.value })} /></label>
-          <Period query={query} update={update} />
-          <Button variant="ghost" onClick={() => update({ q: null, project: null, folder: null, from: null, to: null, status: null })}>{label('Reset filters')}</Button>
-        </>}
+    <div className="web-list-filters" role="group" aria-label={label('Status')}>
+      {(kind === 'pools' && (selected === 'open' || selected === 'closed') ? [...keys, selected] : keys).map(key => {
+        const text = label(key === 'active' || key === 'live' ? 'Live' : key === 'finished' ? 'Finished' : key);
+        return <Button size="sm" key={key} variant="ghost" aria-label={text} title={text} aria-pressed={selected === key}
+          onClick={() => update({ [groupKey]: key })}>{key === 'finished' ? label('Finished short') : text}</Button>;
+      })}
+    </div>
+    <label className="web-search">{label('Search')}<Input type="search" maxLength={200} value={query.get('q') ?? ''} onChange={event => update({ q: event.target.value })} /></label>
+    {kind === 'sessions' && <>
+      <Button variant="ghost" size="sm" aria-expanded={technical} onClick={() => setTechnical(value => !value)}>{label('Filters')}</Button>
+      {technical && <>
+        <Choice label={label('Status')} value={selected} options={[...new Set([...keys, 'created', 'starting', 'running', 'cancelling', 'succeeded', 'timed_out', 'cancelled', 'lost', selected])].map(key => [key, label(key)])}
+          onChange={value => update({ status: value })} />
+        <label className="web-search">{label('Project ID')}<Input value={query.get('project') ?? ''} onChange={event => update({ project: event.target.value })} /></label>
+        <label className="web-search">{label('Working directory')}<Input value={folder} onChange={event => update({ folder: event.target.value })} /></label>
+        <Period query={query} update={update} />
+        <Button variant="ghost" onClick={() => update({ q: null, project: null, folder: null, from: null, to: null, status: null })}>{label('Reset filters')}</Button>
       </>}
     </>}
     {cursor && <Button variant="ghost" onClick={() => update({ cursor: null }, true)}>{label('Beginning')}</Button>}
@@ -98,23 +94,13 @@ export function InventoryList({ kind, query, id, now, update }: {
       const { data, observations, page } = response;
       const shown = data.items.filter(row => !('workdir' in row) || !folder || row.workdir === folder);
       return <>
-        {'projects' in data && !!data.projects.length && <div className="web-projects">
-          <Choice label={label('Project')} value={request.project ?? 'all'}
-            options={[[ 'all', label('All projects')], ...data.projects.map(project => [project.id, project.name] as [string, string])]}
-            onChange={value => update({ project: value === 'all' ? null : value })} />
-        </div>}
         <p className="web-muted web-loaded">{label('Loaded')} {n(shown.length)}{shown.length !== data.items.length && ' / ' + n(data.items.length)}</p>
         <EmptyRows count={shown.length} observations={observations} />
         <div className="web-records">{shown.map(row => {
           if ('workdir' in row) return <SessionCard key={row.id + ':' + row.execution} row={row} now={now} target={detailUrl(row.id, row.execution)}
             selected={id === row.id && (!query.has('execution') || row.execution === query.get('execution'))} />;
-          if ('purposePreview' in row) return <Row key={row.id} id={row.id} target={detailUrl(row.id)} selected={id === row.id} title={poolTitle(row) ?? label('Pool detail')} status={<StatusBadge state={poolBadge(row)} />}>
+          return <Row key={row.id} id={row.id} target={detailUrl(row.id)} selected={id === row.id} title={poolTitle(row) ?? label('Pool detail')} status={<StatusBadge state={poolBadge(row)} />}>
             <span>{row.kind && label(row.kind)}</span><span className="web-record-preview">{row.name && row.purposePreview}</span>
-          </Row>;
-          const project = 'projects' in data && !request.project ? data.projects.find(item => item.id === row.projectId)?.name : null;
-          const measurements = worktreeMeasurements(row, label, bytes => formatBytes(bytes, n));
-          return <Row key={row.id} id={row.id} target={detailUrl(row.id)} selected={id === row.id} title={[label(branchLabel(row, true)), project].filter(Boolean).join(' · ')} status={row.integration && <StatusBadge state={row.integration} />}>
-            <span>{measurements.changes} · {measurements.size}</span><span>{label('worktree-class:' + row.class)} · {label(row.activity ?? 'Unknown')}</span>
           </Row>;
         })}</div>
         <Next cursor={page.next} update={cursor => update({ cursor }, true)} />

@@ -31,16 +31,6 @@
         "state": "complete"
       }
     },
-    "worktree": {
-      "source": "worktree",
-      "outcome": "ok",
-      "producerAtMs": 1794011099000,
-      "observedAtMs": 1794011100000,
-      "coverage": {
-        "scope": "retained",
-        "state": "complete"
-      }
-    },
     "bridge": {
       "source": "bridge",
       "outcome": "ok",
@@ -71,9 +61,6 @@
       "completionRecord": "supported",
       "agreementRecord": "supported",
       "formerMember": "supported"
-    },
-    "worktree": {
-      "worktreeInspect": "supported"
     },
     "bridge": {
       "bridgeIncidents": "supported"
@@ -2331,178 +2318,6 @@
       ]
     }
   },
-  "projects": [
-    {
-      "id": "hub",
-      "name": "Agent Hub",
-      "path": "/demo/agent-hub",
-      "coverage": {
-        "scope": "listed_inventory",
-        "state": "complete"
-      }
-    }
-  ],
-  "worktrees": [
-    {
-      "worktree": {
-        "id": "wt-main",
-        "projectId": "hub",
-        "class": "main",
-        "path": "/demo/agent-hub",
-        "branch": "main",
-        "detached": false,
-        "head": "1234abcd",
-        "activity": "recent",
-        "mtimeBased": true,
-        "integration": "merged",
-        "removalStarted": false,
-        "creator": null,
-        "facts": {
-          "observedAtMs": 1794011097000,
-          "expiresAtMs": 1794011697000,
-          "status": {
-            "state": "known",
-            "value": {
-              "staged": 1,
-              "unstaged": 2,
-              "untracked": 3,
-              "conflicts": 0
-            },
-            "lowerBound": false
-          },
-          "size": {
-            "state": "known",
-            "value": 1288490189,
-            "lowerBound": false
-          }
-        },
-        "sessions": [
-          {
-            "sessionId": "demo-inspect",
-            "execution": "exec-inspect",
-            "match": "unverified"
-          }
-        ]
-      },
-      "coverage": {
-        "scope": "listed_inventory",
-        "state": "complete"
-      },
-      "warnings": [],
-      "probes": [
-        {
-          "name": "status",
-          "state": "known",
-          "code": null,
-          "detail": null
-        },
-        {
-          "name": "size",
-          "state": "known",
-          "code": null,
-          "detail": null
-        }
-      ],
-      "inspectedAtMs": 1794011097000,
-      "repositoryPath": "/demo/agent-hub/.git",
-      "activitySignals": {
-        "headMtimeMs": 1794011090000,
-        "indexMtimeMs": 1794011085000,
-        "reflogAtMs": null
-      },
-      "hygiene": [
-        {
-          "key": "integration",
-          "value": "merged"
-        }
-      ],
-      "managedRecord": null
-    },
-    {
-      "worktree": {
-        "id": "wt-review",
-        "projectId": "hub",
-        "class": "managed",
-        "path": "/demo/agent-hub/.worktrees/review",
-        "branch": "feat/review",
-        "detached": false,
-        "head": "1234abcd",
-        "activity": "recent",
-        "mtimeBased": true,
-        "integration": "unmerged",
-        "removalStarted": false,
-        "creator": null,
-        "facts": {
-          "observedAtMs": 1794011097000,
-          "expiresAtMs": 1794011697000,
-          "status": {
-            "state": "known",
-            "value": {
-              "staged": 1,
-              "unstaged": 2,
-              "untracked": 3,
-              "conflicts": 0
-            },
-            "lowerBound": false
-          },
-          "size": {
-            "state": "known",
-            "value": 1288490189,
-            "lowerBound": true
-          }
-        },
-        "sessions": [
-          {
-            "sessionId": "demo-finished",
-            "execution": "exec-finished",
-            "match": "unverified"
-          }
-        ]
-      },
-      "coverage": {
-        "scope": "listed_inventory",
-        "state": "partial"
-      },
-      "warnings": [
-        {
-          "code": "unmerged"
-        }
-      ],
-      "probes": [
-        {
-          "name": "status",
-          "state": "known",
-          "code": null,
-          "detail": null
-        },
-        {
-          "name": "size",
-          "state": "incomplete",
-          "code": null,
-          "detail": null
-        }
-      ],
-      "inspectedAtMs": 1794011097000,
-      "repositoryPath": "/demo/agent-hub/.git",
-      "activitySignals": {
-        "headMtimeMs": 1794011090000,
-        "indexMtimeMs": 1794011085000,
-        "reflogAtMs": null
-      },
-      "hygiene": [
-        {
-          "key": "integration",
-          "value": "unmerged"
-        }
-      ],
-      "managedRecord": [
-        {
-          "key": "state",
-          "value": "registered"
-        }
-      ]
-    }
-  ],
   "incidents": [
     {
       "id": "1",
