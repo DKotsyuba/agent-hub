@@ -106,16 +106,18 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
         {crumbs.map((crumb, index) => <button key={index} type="button" onClick={() => setPath('/' + crumbs.slice(0, index + 1).join('/'))}
           aria-current={index === crumbs.length - 1 ? 'location' : undefined}><ChevronRight size={12} aria-hidden="true" />{crumb}</button>)}
       </nav>
-      <button type="button" className="disk-hidden" role="switch" aria-checked={hidden} onClick={() => setHidden(value => !value)}>
-        <span aria-hidden="true" />{label('Disk hidden')}
-      </button>
-      {(!data || data.scanned_at_ms !== null) && scanButton}
+      <div className="disk-toolbar-actions">
+        <button type="button" className="disk-hidden" role="switch" aria-checked={hidden} onClick={() => setHidden(value => !value)}>
+          <span aria-hidden="true" />{label('Disk hidden')}
+        </button>
+        {scanButton}
+      </div>
     </div>
     {scanError && <p className="web-warning" role="status">{label('Disk scan failed')}</p>}
     {read.error && <EmptyState title={denied(read.error) ? 'System access denied' : 'System source unavailable'} description="Disk unavailable description" />}
     {!data && !read.error && <p className="web-muted" role="status">{label('Loading')}</p>}
     {data && (data.access === 'denied' ? <EmptyState title="System access denied" description="Disk unavailable description" />
-      : data.scanned_at_ms === null ? <EmptyState title="Disk no scan" description="Disk no scan description" action={scanButton} />
+      : data.scanned_at_ms === null ? <EmptyState title="Disk no scan" description="Disk no scan description" />
       : <>
         <p className="collector-meta">{bytes(data.size_bytes, tag)} · {n(data.files)} {label('Disk files')} · {clock(data.scanned_at_ms)}</p>
         {uncounted > 0 && <div className="disk-uncounted">{label('Disk uncounted')} · <code>{bytes(uncounted, tag)}</code></div>}

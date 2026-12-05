@@ -8,6 +8,9 @@ const SCAN_LIMIT_MS = 120_000;
 const SNAPSHOT_LIMIT = 16 * 1024 * 1024;
 const CACHE_FILE = 'disk-tree-v1.json';
 
+/** Linux service disk inventory refresh cadence, in milliseconds. */
+export const DISK_SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 /** A retained directory and its physical allocation, including aggregated descendants. */
 export interface DiskNode {
   name: string;
@@ -99,11 +102,13 @@ export function diskWorker(executable: string): Scan {
   });
 }
 
-/** Restores an optional prior result and owns at most one scan until it is reaped. */
-export function createDiskTree(scan?: Scan, stateDir?: string) {
+/** Restores an optional prior result and owns at most one scan until it is reaped.
+ * When an interval is supplied, refreshes a missing or expired result and schedules subsequent scans. */
+export function createDiskTree(scan?: Scan, stateDir?: string, scanIntervalMs?: number) {
   const abort = new AbortController();
   const file = stateDir && join(stateDir, CACHE_FILE);
   let snapshot: DiskSnapshot | undefined;
+  let scheduled: ReturnType<typeof setTimeout> | undefined;
   let running: { started: number; work: Promise<void> } | undefined;
 
   const ready = file ? lstat(file).then(async stat => {
@@ -112,7 +117,7 @@ export function createDiskTree(scan?: Scan, stateDir?: string) {
     if (error.code !== 'ENOENT') console.error('Disk tree snapshot could not be restored.');
   }) : Promise.resolve();
 
-  // Capture capacity for the never-scanned view without starting a directory walk.
+  // Capture capacity for the never-scanned view without waiting for a directory walk.
   const capacity = scan ? statfs('/').then(stat => ({
     total_bytes: stat.blocks * stat.bsize,
     used_bytes: (stat.blocks - stat.bfree) * stat.bsize,
@@ -168,9 +173,28 @@ export function createDiskTree(scan?: Scan, stateDir?: string) {
     return { scan_started_at_ms: started };
   }
 
+  if (scan && scanIntervalMs !== undefined) {
+    const interval = scanIntervalMs;
+    /** Shares the manual scan slot and arms the next run even after a worker failure. */
+    function runScheduledScan() {
+      if (abort.signal.aborted) return;
+      start();
+      scheduled = setTimeout(runScheduledScan, interval).unref();
+    }
+    void ready.then(() => {
+      if (abort.signal.aborted) return;
+      const age = snapshot ? Math.max(0, Date.now() - snapshot.scanned_at_ms) : interval;
+      const delay = Math.max(0, interval - age);
+      if (delay === 0) runScheduledScan();
+      else scheduled = setTimeout(runScheduledScan, delay).unref();
+    });
+  }
+
   /** Stops the worker and waits for publication or cleanup already in flight. */
   async function close(): Promise<void> {
     abort.abort();
+    clearTimeout(scheduled);
+    await ready;
     await running?.work;
   }
 

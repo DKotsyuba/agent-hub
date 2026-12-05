@@ -1,10 +1,10 @@
 /** Disk and Docker v1 HTTP contracts with local fixtures and no live producer. */
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createDiskTree, type DiskNode, type DiskSnapshot } from '../src/disk-tree.ts';
+import { createDiskTree, DISK_SCAN_INTERVAL_MS, type DiskNode, type DiskSnapshot } from '../src/disk-tree.ts';
 import { createHttp, type HttpOptions } from '../src/http.ts';
 
 const prefix = '/api/v1/system';
@@ -79,6 +79,8 @@ test('disk tree validates paths, filters dot entries, restores snapshots and coa
     assert.deepEqual(denied.children, []);
     assert.equal((await http.request('/disk-tree?path=/unknown')).status, 404);
     await http.close();
+    assert.deepEqual(await readdir(directory), ['disk-tree-v1.json']);
+    assert.equal((await stat(join(directory, 'disk-tree-v1.json'))).mode & 0o777, 0o600);
     const restored = hub({ diskTree: createDiskTree(undefined, directory) });
     try {
       const result = await (await restored.request('/disk-tree')).json();
@@ -90,6 +92,40 @@ test('disk tree validates paths, filters dot entries, restores snapshots and coa
     await http.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('scheduled scans keep a fresh persisted result and refresh stale or missing results on startup', async () => {
+  const directory = await mkdtemp(join(process.env.TMPDIR!, 'disk-age-'));
+  const file = join(directory, 'disk-tree-v1.json');
+  const current: DiskSnapshot = {
+    schema_version: 1, scanned_at_ms: Date.now(), total_bytes: 4096, used_bytes: 512, root: node('', 512),
+  };
+  const query = { path: '/', hidden: true };
+  try {
+    for (const age of [null, 0, DISK_SCAN_INTERVAL_MS + 1]) {
+      const saved = age === null ? null : { ...current, scanned_at_ms: current.scanned_at_ms - age };
+      if (saved) await writeFile(file, JSON.stringify(saved), { mode: 0o600 });
+      let calls = 0;
+      let completed!: (result: DiskSnapshot) => void;
+      const pending = new Promise<DiskSnapshot>(resolve => { completed = resolve; });
+      const disk = createDiskTree(() => { calls++; return pending; }, directory, DISK_SCAN_INTERVAL_MS);
+      try {
+        const initial = await disk.read(query);
+        assert.equal(initial.scanned_at_ms, saved?.scanned_at_ms ?? null);
+        assert.equal(initial.scanning, age !== 0);
+        if (age !== 0) {
+          assert.equal(disk.start().scan_started_at_ms, initial.scan_started_at_ms);
+          assert.equal(calls, 1);
+        } else {
+          assert.equal(calls, 0);
+        }
+      } finally {
+        completed(current);
+        await disk.close();
+        await rm(file, { force: true });
+      }
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test('Docker uses GET only, groups containers, maps legacy df and shares its cache', async () => {

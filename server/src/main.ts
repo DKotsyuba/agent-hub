@@ -1,9 +1,10 @@
 /** Bun executable entry for the private Unix listener and explicit loopback development mode. */
+import { mkdirSync } from 'node:fs';
 import { chmod, lstat, realpath, unlink } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDiskTree, diskWorker } from './disk-tree.ts';
+import { createDiskTree, DISK_SCAN_INTERVAL_MS, diskWorker } from './disk-tree.ts';
 import { createHttp } from './http.ts';
 import { errorResponse, HubError } from './errors.ts';
 import { createNativeClient } from './observer.ts';
@@ -119,9 +120,9 @@ async function main(): Promise<void> {
   const root = compiled ? releaseRoot : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const executable = compiled ? resolve(root, 'libexec/agent-hub-observer')
     : resolve(process.env.CARGO_TARGET_DIR ?? resolve(root, 'server/observer/target'), 'debug/agent-hub-observer');
-  const stateDir = process.env.AGENT_HUB_STATE_DIR ?? process.env.STATE_DIRECTORY;
+  const stateDir = process.env.STATE_DIRECTORY ?? process.env.AGENT_HUB_STATE_DIR ?? userStateDir();
   const diskTree = createDiskTree(process.platform === 'linux' ? diskWorker(executable) : undefined,
-    stateDir && isAbsolute(stateDir) ? stateDir : undefined);
+    stateDir && isAbsolute(stateDir) ? stateDir : undefined, DISK_SCAN_INTERVAL_MS);
   const http = createHttp(createNativeClient(executable), {
     localHost: unix !== null ? 'localhost' : '127.0.0.1:' + Number(value),
     publicOrigin: publicOrigin(process.env.AGENT_HUB_PUBLIC_ORIGIN), release: project.version,
@@ -144,3 +145,16 @@ if (import.meta.main) void main().catch(() => {
   console.error('Hub server startup failed. Verify the listener arguments, socket directory and public origin.');
   process.exitCode = 1;
 });
+
+/** Per-user state directory when systemd provides none: `$XDG_STATE_HOME/agent-hub` or `~/.local/state/agent-hub`, created 0700. */
+function userStateDir(): string | undefined {
+  const base = process.env.XDG_STATE_HOME ?? (process.env.HOME ? resolve(process.env.HOME, '.local/state') : undefined);
+  if (!base || !isAbsolute(base)) return undefined;
+  const dir = resolve(base, 'agent-hub');
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  } catch {
+    return undefined;
+  }
+}
