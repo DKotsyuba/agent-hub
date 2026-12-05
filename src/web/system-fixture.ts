@@ -13,7 +13,7 @@ export const diskFixture = {
   "children": [
     {
       "name": "projects",
-      "path": "/home/user/projects",
+      "path": "/srv/user/projects",
       "size_bytes": 100300000000,
       "files": 1900000,
       "modified_at_ms": 1796499000000,
@@ -28,8 +28,8 @@ export const diskFixture = {
 /** Projects the fixture hierarchy with the same hidden-entry filter as the collector. */
 export function fixtureDiskTree(path: string, hidden: boolean, scannedAt: number | null) {
   const example = diskFixture.children[0];
-  const home = { ...example, name: 'home', path: '/home', access: 'partial' };
-  const user = { ...example, name: 'user', path: '/home/user' };
+  const home = { ...example, name: 'srv', path: '/srv', access: 'partial' };
+  const user = { ...example, name: 'user', path: '/srv/user' };
   const hierarchy = new Map([
     ['/', [home, { ...example, name: 'root', path: '/root', size_bytes: 4096, files: 0, has_children: false, access: 'denied' }]],
     [home.path, [user]],
