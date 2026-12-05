@@ -1,5 +1,7 @@
 /** Russian translations for v1-specific chrome and normalized producer enum values. */
 export const translations: Record<string, string> = {
+  'Disk scanned': 'скан', 'Disk files one': 'файл', 'Disk files few': 'файла', 'Disk files many': 'файлов', 'Disk files other': 'файлов',
+  Information: 'Сведения', 'Information title': '{title} — сведения',
   'Agents working': 'Агенты в работе', 'Open pools': 'Открытые пулы',
   Size: 'Размер', Project: 'Проект', Palette: 'Палитра', neutral: 'Нейтральная', zinc: 'Цинк', stone: 'Камень',
   'Disk tree': 'Дерево диска', 'Disk scan': 'Сканировать', 'Disk scanning': 'Сканирование…', 'Disk scan failed': 'Не удалось запустить сканирование.',
@@ -305,6 +307,8 @@ export const translations: Record<string, string> = {
 
 /** Human-readable v1 machine codes and English labels for normalized UI values. */
 export const english: Record<string, string> = {
+  'Information title': '{title} — information', 'Disk scanned': 'scan',
+  'Disk files one': 'file', 'Disk files other': 'files',
   "neutral": "Neutral",
   "zinc": "Zinc",
   "stone": "Stone",

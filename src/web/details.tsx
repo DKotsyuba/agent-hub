@@ -11,7 +11,7 @@ import { SessionProcesses } from './SessionProcesses';
 import { Discussion, Transcript } from './history';
 import { memberTitle, mergeChat, sessionModel, poolTitle, sessionTitle } from './model';
 import { Row, SessionCard } from './lists';
-import { CoverageLine, EmptyRows, Expand, Facts, Link, ReadState, sessionHref, SessionFooter, SessionStatus, Sources, StatusBadge, Text, type EvidenceScope, useWebText } from './ui';
+import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, SourceEvidence, Link, ReadState, sessionHref, SessionFooter, SessionStatus, SourceInfo, StatusBadge, Text, type EvidenceScope, useWebText } from './ui';
 
 /** Clipboard output is only released after the complete read validates; Escape aborts the operation. */
 function CopyAction({ title, load }: { title: string; load: (signal: AbortSignal) => Promise<string> }) {
@@ -78,30 +78,32 @@ function SessionText({ id, execution, initial, evidence = [] }: { id: string; ex
   const read = useRead(id + ':' + execution + ':' + initial, signal => readSessionText(initial ? 'initialTask' : 'sessionResult', id, { execution }, signal),
     `session:${id}:${initial ? 'initial-task' : 'result'}`);
   return <ReadState read={read}>{value => <>
+    {!initial && <div className="web-info-heading"><h2>{label('result')}</h2>
+      <SourceInfo heading={label('result')} items={value.observations} topic={`session:${id}:result`} title="result" additional={evidence} />
+    </div>}
     <p className="web-muted">{value.reason ? label('Initial task unverified · see retained history') + ' · ' + value.reason : label(value.provenance)}</p>
     {value.text !== null && <Text>{value.text}</Text>}
     {!initial && value.text !== null && !read.error && <CopyAction title="Copy result" load={async () => value.text!} />}
-    <Sources items={value.observations} topic={`session:${id}:${initial ? 'initial-task' : 'result'}`} title={initial ? 'Initial task' : 'result'} additional={evidence} />
+    {initial && <SourceEvidence items={value.observations} />}
+
   </>}</ReadState>;
 }
 
 /** Shows the verified task proof on demand and leaves unverified history clearly attributed. */
 function InitialTaskProof({ id, execution, capabilities }: { id: string; execution: string | null; capabilities?: Capabilities }) {
   const { label } = useWebText();
-  const [open, setOpen] = useState(false);
   const supported = capabilities?.initialTaskCurrent === 'supported' || capabilities?.initialTaskStrict === 'supported';
-  return <details className="web-expand" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{label('Initial task')}</summary>
-    {open && (supported ? <SessionText id={id} execution={execution} initial />
-      : <p>{label('Initial task unverified · see retained history')}</p>)}
-  </details>;
+  return <InfoSection title="Initial task">
+    {supported ? <SessionText id={id} execution={execution} initial />
+      : <p>{label('Initial task unverified · see retained history')}</p>}
+  </InfoSection>;
 }
 
 /** Tab selection is rendered through the shell's shareable detail navigation. */
 type DetailTabs = (tabs: string[], content: ReactNode) => ReactNode;
 
 /** The shell supplies actions and focus while details supply source-reported metadata. */
-export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean }) => ReactNode;
+export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean; info?: ReactNode }) => ReactNode;
 
 /** Sessions display one selected execution, independent lineage evidence, and its retained transcript. */
 export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
@@ -109,9 +111,19 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
 }) {
   const { label, clock, duration } = useWebText();
   const read = useRead(id + ':' + execution, signal => client.get('session', { params: { id }, query: { execution }, signal }), `session:${id}:detail`);
-  const session = read.value?.data.session;
+  const detail = read.value;
+  const session = detail?.data.session;
+  const info = detail && (tab === 'details' || tab === 'result' && detail.capabilities?.verifiedResult !== 'supported')
+    ? <SourceInfo heading={session && sessionTitle(session) || label('Session detail')} items={detail.observations} topic={`session:${id}:detail`} title="Details">
+      {tab === 'details' && <>
+        {detail.data.lineage && <InfoSection title="Execution lineage"><Lineage value={detail.data.lineage} /></InfoSection>}
+        {(['executionUsage', 'cumulativeUsage', 'toolCounts'] as const).map(key =>
+          <InfoSection key={key} title={key}><Facts rows={detail.data[key].map(item => [item.metric, item.count])} /></InfoSection>)}
+        <InitialTaskProof id={id} execution={execution} capabilities={detail.capabilities} />
+      </>}
+    </SourceInfo> : undefined;
   return <>{heading(session && sessionTitle(session), session && <SessionStatus row={session} now={now} />,
-    session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true })}
+    session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true, info })}
     <ReadState read={read}>{({ data, observations, capabilities }) => {
       const row = data.session;
       return tabs(['history', 'result', 'details', 'processes'], <>
@@ -127,17 +139,13 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
             ['Last progress', clock(row.progressAtMs)], ['Elapsed', duration(row.elapsedMs)], ['Silence', duration(row.silenceMs)], ['Last action', row.lastAction],
             ['Failure kind', row.failureKind], ['Failure', row.failureText], ['Delivery', data.delivery], ['Cleanup', data.cleanup],
             ['History attribution', label(data.historyAttribution)], ['Answer attribution', label(data.answerAttribution)]]} />
-          {data.lineage && <Expand title="Execution lineage"><Lineage value={data.lineage} /></Expand>}
-          {(['executionUsage', 'cumulativeUsage', 'toolCounts'] as const).map(key => <Expand key={key} title={key}><Facts rows={data[key].map(item => [item.metric, item.count])} /></Expand>)}
           <CopyAction title="Copy retained history" load={async signal => {
             const value = await readSessionText('sessionExport', id, { execution, mode: 'retained' }, signal);
             return label('Retained history') + ' · ' + label(value.coverage?.state ?? 'Unknown') + '\n\n' + value.text;
           }} />
           {capabilities?.exactExport === 'supported' && execution && data.lineage?.storeFenced && data.lineage.pinState === 'active' && <CopyAction title="Copy exact execution" load={async signal =>
             (await readSessionText('sessionExport', id, { execution, mode: 'exact' }, signal)).text!} />}
-          <InitialTaskProof id={id} execution={execution} capabilities={capabilities} />
         </>}
-        {(tab === 'details' || tab === 'result' && capabilities?.verifiedResult !== 'supported') && <Sources items={observations} topic={`session:${id}:detail`} title="Details" />}
       </>);
     }}</ReadState></>;
 }
@@ -168,10 +176,18 @@ function PoolSectionView({ id, section, capabilities, proposal, select, evidence
   return <>
     {cursor && <Button variant="ghost" onClick={() => setCursor(null)}>{label('Beginning')}</Button>}
     <ReadState read={read}>{({ data, observations, page, capabilities: own }) => <>
+    <div className="web-info-heading"><h2>{label(section)}</h2>
+      <SourceInfo heading={label(section)} items={observations} topic={`pool:${id}:${section}`} title={section} additional={evidence}>
+        <InfoSection title="Revision"><p>{data.revision ?? '—'}</p></InfoSection>
+      </SourceInfo>
+    </div>
     <EmptyRows count={data.items.length} observations={observations} title={'Pool empty ' + section} />
     {data.section === 'members' ? <div className="web-records">{data.items.map(item => <Member key={item.id} item={item} caps={own ?? capabilities} now={now} />)}</div>
       : data.items.map(item => <article className="web-subcard" key={item.id}>
-        <h3>{('title' in item ? item.title : null) ?? item.id}</h3>
+        <div className="web-info-heading"><h3>{('title' in item ? item.title : null) ?? item.id}</h3>
+          {'formerLineage' in item && item.formerLineage && (own ?? capabilities)?.runProofs === 'supported' &&
+            <InfoDialog title={item.id}><InfoSection title="Execution lineage"><Lineage value={item.formerLineage} /></InfoSection></InfoDialog>}
+        </div>
         {'voters' in item ? <>
           <Facts rows={[[ 'State', item.state], ['Roster key', item.rosterKey], ['Voters', item.voters.join(', ')],
             ['Criteria', item.criteriaText], ['Snapshot bytes', item.snapshotBytes], ['Time', clock(item.atMs)]]} />
@@ -185,11 +201,10 @@ function PoolSectionView({ id, section, capabilities, proposal, select, evidence
           <Facts rows={[[ 'Member', item.memberId], ['State', item.state], ['Kind', item.kind], ['Former member', item.formerMemberId], ['Time', clock(item.atMs)]]} />
           <Text>{item.text}</Text>
           {item.formerSession && (own ?? capabilities)?.formerMember === 'supported' && <Link className="web-link" href={sessionHref(item.formerSession.sessionId, item.formerSession.execution)}>{item.formerSession.sessionId} · {label(item.formerSession.match)}</Link>}
-          {item.formerLineage && (own ?? capabilities)?.runProofs === 'supported' && <Expand title="Execution lineage"><Lineage value={item.formerLineage} /></Expand>}
         </> : <><Facts rows={[[ 'Proposal', item.proposalId], ['State', item.state], ['Time', clock(item.atMs)], ['Evidence', item.evidence]]} /><Text>{item.text}</Text></>}
       </article>)}
     {page.next && <Button variant="outline" onClick={() => setCursor(page.next)}>{label('Next page')}</Button>}
-    <p className="web-muted">{label('Revision')} {data.revision ?? '—'}</p><Sources items={observations} topic={`pool:${id}:${section}`} title={section} additional={evidence} />
+
   </>}</ReadState></>;
 }
 
@@ -207,7 +222,17 @@ function RecordView({ id, record, evidence, now }: { id: string; record: NonNull
   const { label, clock } = useWebText();
   const read = useRead(id + ':' + record.id, signal => readPoolRecord(id, record, signal), `pool:${id}:records`);
   return <ReadState read={read}>{value => <section className="web-subcard">
-    <h3>{label(value.kind === 'agreement' ? 'Agreement recorded by Pool' : 'Completion record')}</h3>
+    <div className="web-info-heading"><h3>{label(value.kind === 'agreement' ? 'Agreement recorded by Pool' : 'Completion record')}</h3>
+      <SourceInfo heading={label(value.kind === 'agreement' ? 'Agreement recorded by Pool' : 'Completion record')}
+        items={value.observations} topic={`pool:${id}:records`} title="record" additional={evidence}>
+        {value.kind !== 'agreement' && <>
+      {value.fields.map(([field, text, digest]) => <InfoSection key={field} title={field}><Text>{text}</Text><Facts rows={[[ 'SHA-256', digest]]} /></InfoSection>)}
+      <InfoSection title="Members">{value.roster.map(item => <Member key={item.id} item={item} now={now} />)}</InfoSection>
+      <InfoSection title="Votes">{value.ballots.map(item => <Facts key={item.id} rows={[[ 'Member', item.memberId], ['Vote', item.choice], ['Checks met', item.checksMet], ['Validity', item.validity]]} />)}</InfoSection>
+      <InfoSection title="Execution lineage">{value.facts.map((item, i) => <Lineage key={i} value={item} />)}</InfoSection>
+        </>}
+      </SourceInfo>
+    </div>
     {value.kind === 'agreement' ? <>
       <Facts rows={[[ 'Event ID', value.data.eventId], ['Proposal', value.data.proposalId], ['Roster key', value.data.rosterKey], ['Recorded', clock(value.data.recordedAtMs)]]} />
       <Text>{value.text}</Text>
@@ -216,18 +241,13 @@ function RecordView({ id, record, evidence, now }: { id: string; record: NonNull
       <Facts rows={[[ 'Record digest', value.data.recordDigest], ['Version', value.data.header.version], ['Commit position', value.data.header.commitPosition],
         ['Proposal', value.data.header.proposalId], ['Leader', value.data.header.leader], ['Roster count', value.data.header.rosterCount],
         ['Ballot count', value.data.header.ballotCount], ['Absent fields', value.data.header.absentFields.map(label).join(', ')], ['Completed', clock(value.data.completedAtMs)]]} />
-      {value.fields.map(([field, text, digest]) => <Expand key={field} title={field}><Text>{text}</Text><Facts rows={[[ 'SHA-256', digest]]} /></Expand>)}
       <Text>{value.data.notice}</Text>
-      <Expand title="Members">{value.roster.map(item => <Member key={item.id} item={item} now={now} />)}</Expand>
-      <Expand title="Votes">{value.ballots.map(item => <Facts key={item.id} rows={[[ 'Member', item.memberId], ['Vote', item.choice], ['Checks met', item.checksMet], ['Validity', item.validity]]} />)}</Expand>
-      <Expand title="Execution lineage">{value.facts.map((item, i) => <Lineage key={i} value={item} />)}</Expand>
     </>}
     {!read.error && <CopyAction title="Copy record" load={async () => {
       if (value.kind === 'agreement') return JSON.stringify({ ...value.data, result: value.text, ballots: value.seats }, null, 2);
       return JSON.stringify({ ...value.data, roster: value.roster, ballots: value.ballots, runFacts: value.facts,
         content: Object.fromEntries(value.fields.map(([field, text, sha256]) => [field, { text, sha256 }])) }, null, 2);
     }} />}
-    <Sources items={value.observations} topic={`pool:${id}:records`} title="record" additional={evidence} />
   </section>}</ReadState>;
 }
 
@@ -237,13 +257,20 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
 }) {
   const { label, clock } = useWebText();
   const read = useRead(id, signal => client.get('pool', { params: { id }, signal }), `pool:${id}:detail`);
-  const selected = read.value?.data.pool;
+  const detail = read.value;
+  const selected = detail?.data.pool;
+  const record = selected?.record &&
+    (selected.record.kind === 'agreement' ? detail?.capabilities?.agreementRecord : detail?.capabilities?.completionRecord) === 'supported'
+    ? selected.record : null;
+  const info = detail && (tab === 'details' || tab === 'record' && !record)
+    ? <SourceInfo heading={poolTitle(detail.data.pool) ?? label('Pool detail')} items={detail.observations} topic={`pool:${id}:detail`} title="Details">
+      {tab === 'details' && <InfoSection title="Coverage"><CoverageLine value={detail.data.coverage} /></InfoSection>}
+    </SourceInfo> : undefined;
   return <>{heading(selected && poolTitle(selected), selected && <StatusBadge state={selected.state} />,
-    selected?.kind ? label(selected.kind) : undefined)}
+    selected?.kind ? label(selected.kind) : undefined, { info })}
     <ReadState read={read}>{({ data, observations, capabilities }) => {
-      const { pool, proposalId, coverage } = data;
+      const { pool, proposalId } = data;
       const capable = capabilities?.bidirectionalHistory === 'supported';
-      const record = pool.record && (pool.record.kind === 'agreement' ? capabilities?.agreementRecord : capabilities?.completionRecord) === 'supported' ? pool.record : null;
       const sections = ['members', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries'];
       const tabsInOrder = ['discussion', 'members', 'details', ...sections.slice(1), 'record'];
       const evidence: EvidenceScope[] = [{ title: 'Details', topic: `pool:${id}:detail`, items: observations }];
@@ -268,8 +295,7 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
           {tab === 'proposals' && (proposal ?? proposalId) && <PoolContentView id={id} field="snapshot" proposal={proposal ?? proposalId} />}
           <PoolSectionView key={tab + ':' + proposal} id={id} section={tab as PoolSection} capabilities={capabilities} evidence={evidence} proposal={tab === 'proposals' ? null : proposal} select={select} now={now} />
         </>}
-        {tab === 'details' && <CoverageLine value={coverage} />}
-        {(tab === 'details' || tab === 'record' && !record) && <Sources items={observations} topic={`pool:${id}:detail`} title="Details" />}
+
       </>);
     }}</ReadState></>;
 }

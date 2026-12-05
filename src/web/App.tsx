@@ -15,7 +15,7 @@ import { Incidents, Overview, Period, Quota } from './catalog';
 import { PoolDetails, SessionDetails, type DetailHeading } from './details';
 import { InventoryList, inventoryHref } from './lists';
 import type { Inventory } from './lists';
-import { Expand, href, Link, Navigation, relativeTime, useWebText } from './ui';
+import { Expand, href, Link, Navigation, PageInfoSlot, relativeTime, useWebText } from './ui';
 import { useAppUpdate } from './pwa';
 import { Statistics } from './statistics';
 import { STATISTICS_PATH, statisticsHref, statisticsRoute, statisticsTitle, type StatisticsTab } from './stats-route';
@@ -108,6 +108,7 @@ export default function App() {
   }, []);
   const [interval, setInterval] = useState<1 | 3 | 5 | 10>(3);
   const [refresh, setRefresh] = useState(0);
+  const [infoSlot, setInfoSlot] = useState<HTMLDivElement | null>(null);
   const [settings, setSettings] = useState(false);
   const viewport = useViewportInsets();
   const [now, setNow] = useState(Date.now);
@@ -294,15 +295,13 @@ export default function App() {
     aria-label={label(appUpdate.updating ? 'Updating app' : 'Update app')} title={label(appUpdate.updating ? 'Updating app' : 'Update app')}>
     <Download size={16} aria-hidden="true" /><span>{label(appUpdate.updating ? 'Updating app' : 'Update app')}</span>
   </Button>;
-  const connectionStatus = <span className="web-connection" title={label(connection)}>
-    <span className={connection === 'connected' ? 'online' : ''} aria-hidden="true" /><span>{label(connection)}</span>
-  </span>;
+  const connectionLabel = label(connection) + ' · ' + updated.toLocaleLowerCase(tag);
+  const connectionTone = connection === 'connected' ? 'good' : connection === 'connecting' ? 'warning' : 'error';
   /** Builds the refresh action with an optional title for the phone header. */
   const refreshButton = (title = label('Refresh data')) => <Button variant="ghost" size="icon" onClick={() => setRefresh(value => value + 1)}
     aria-label={label('Refresh data')} title={title}><RefreshCw size={16} /></Button>;
   const headerControls = <div className="web-controls web-header-controls">
     {updateButton}
-    {connectionStatus}
     {refreshButton()}
   </div>;
   const fixtureBadge = health.value?.mode === 'fixture' && <span className="web-fixture">{label('Fixture data')}</span>;
@@ -321,6 +320,7 @@ export default function App() {
       {!options?.statusFirst && status}
       {model && <span className="web-heading-model" title={model}>{model}</span>}
       {headerControls}
+      {options?.info}
     </div>
     <div className="web-detail-identity">
       {id && <CopyId key={id} id={id} />}
@@ -334,7 +334,7 @@ export default function App() {
       <div className="web-title-line"><h1 ref={heading} tabIndex={-1}>{id ? fallbackTitle : label(title)}</h1></div>
       {fixtureBadge}
     </div>
-    {headerControls}
+    <div className="web-heading-actions">{headerControls}<div ref={setInfoSlot} className="web-page-info-slot" /></div>
   </div>;
 
   /** Renders the same navigation links in the rail and phone tab bar. */
@@ -349,12 +349,19 @@ export default function App() {
     <TooltipProvider delayDuration={250}><div className="web-shell" data-sidebar={expanded ? 'expanded' : 'collapsed'} data-immersive={immersive || undefined}>
       <a className="skip-link" href="#web-main">{label('Skip to content')}</a>
       <aside className="web-rail" id="web-sidebar">
-        <RailHint label="Agent Hub"><Link className="web-brand" href="/" aria-label="Agent Hub" data-focus-key="brand"><span><Activity size={20} aria-hidden="true" /></span><strong>Agent Hub
-          <small className="web-phone-version">Hub {webVersion} · {label('Server version')} {serverRelease ?? '—'}</small>
-        </strong></Link></RailHint>
+        <Tooltip><TooltipTrigger asChild>
+          <Link className="web-brand" href="/" aria-label="Agent Hub" data-focus-key="brand">
+            <span className="web-brand-icon"><Activity size={20} aria-hidden="true" />
+              <i className="web-brand-status" data-tone={connectionTone} role="img" aria-label={connectionLabel} />
+            </span>
+            <strong>Agent Hub<small className="web-brand-version">{webVersion}
+              {serverRelease && serverRelease !== webVersion && ' · ' + label('Server version').toLocaleLowerCase(tag) + ' ' + serverRelease}
+            </small></strong>
+          </Link>
+        </TooltipTrigger><TooltipContent side="right">{connectionLabel}</TooltipContent></Tooltip>
         {sectionNav('web-section-nav')}
         <div className="web-preferences">
-          <div className="web-phone-actions">{connectionStatus}{refreshButton(label('Refresh data') + ' · ' + updated)}</div>
+          <div className="web-phone-actions">{refreshButton(label('Refresh data') + ' · ' + updated)}</div>
           <Dialog open={settings} onOpenChange={setSettings}>
             <RailHint label={label('Settings')}><DialogTrigger asChild><Button className="web-settings-trigger" variant="ghost" aria-label={label('Settings')}>
               <Settings size={18} aria-hidden="true" /><span>{label('Settings')}</span>
@@ -389,7 +396,7 @@ export default function App() {
         <HeldAlert alarm={alarm} stale={heldSummary.stale} />
         {unreachable && <p className="web-warning web-offline" role="status">{label('Offline shell')}</p>}
         {appUpdate.error && <p className="web-warning" role="status">{label('Update failed')}</p>}
-        <div ref={page} className="web-page" tabIndex={inventory ? undefined : 0}>
+        <PageInfoSlot.Provider value={infoSlot}><div ref={page} className="web-page" tabIndex={inventory ? undefined : 0}>
         {inventory ? <div className={'web-split' + (id ? ' web-has-detail' : '') + (immersive && !listVisible ? ' web-list-collapsed' : '')}>
           <section id="web-inventory" ref={list} tabIndex={0} className="web-list-pane" aria-label={label(title)}>
             <InventoryList key={inventory} kind={inventory as Inventory} query={query} id={id} now={Math.max(now, lastRead ?? 0)} update={update} />
@@ -407,12 +414,8 @@ export default function App() {
             ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}
         </div>
-        {!immersive && <footer className="web-footer">
-          <span>Hub {webVersion}</span>
-          <span>{label('Server version')} {serverRelease ?? '—'}</span>
-          <span>{label(connection)}</span>
-          <span title={lastRead ? clock(lastRead) : undefined}>{updated}</span>
-        </footer>}
+        </PageInfoSlot.Provider>
+
       </main>
       {!id && sectionNav('web-section-nav web-phone-nav')}
     </div></TooltipProvider>

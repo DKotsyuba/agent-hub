@@ -53,7 +53,7 @@ test('folds columns without a sample into one note and keeps the phone card to i
   const full = render(<TaskTable data={taskStats({ window: '7d', group_by: 'model', groups: fixtureTaskGroups('model') })} />);
   assert.doesNotMatch(full, /tasks-notes/);
   assert.equal(full.match(/class="tasks-cell tasks-num" data-primary="true"/g)?.length, fixtureTaskGroups('model').length * 4);
-  assert.equal(full.match(/aria-expanded="false"/g)?.length, fixtureTaskGroups('model').length);
+  assert.equal(full.match(/aria-haspopup="dialog"/g)?.length, fixtureTaskGroups('model').length);
 });
 test('names the added grouping dimension and the log-bucket percentile method', () => {
   const html = render(<TaskTable data={taskStats({ window: '30d', group_by: 'model+tier', percentile_method: 'log_buckets_1pct',
@@ -61,7 +61,8 @@ test('names the added grouping dimension and the log-bucket percentile method', 
   assert.match(html, /30 дн · с [^·]+ · перцентили из лог-гистограмм с шагом 1\s*%/);
   assert.ok(html.includes('<strong>glm-5.4</strong><small>Уровень C</small>'));
   assert.ok(html.includes('<strong>gpt-6.2-sol</strong><small>Уровень —</small>'));
-  assert.ok(html.includes('Вызовы инструментов</span><strong>—</strong>'));
+  assert.match(html, /data-column="tool_calls"/);
+  assert.doesNotMatch(html, /<td[^>]*data-column="tool_calls"/);
   const providers = render(<TaskTable data={taskStats({ window: '7d', group_by: 'provider+model', groups: fixtureTaskGroups('provider+model') })} />);
   for (const provider of ['<small>zai</small>', '<small>Anthropic</small>', '<small>OpenAI</small>']) assert.ok(providers.includes(provider), provider);
 });

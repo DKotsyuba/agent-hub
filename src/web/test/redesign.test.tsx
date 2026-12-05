@@ -48,3 +48,12 @@ test('the System card exposes three named tabs and a separate collapse control',
   assert.match(html, />Docker</);
   assert.match(html, /aria-expanded="true"[^>]*aria-controls="system-collector-body"/);
 });
+
+test('disk tiles split at 58 percent and retain the trailing uncounted allocation', async () => {
+  Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
+  const { diskMapRows } = await import('../SystemStorage');
+  assert.deepEqual(diskMapRows([46, 22, 18, 14]), [
+    { start: 0, end: 2, sum: 68 }, { start: 2, end: 4, sum: 32 },
+  ]);
+  assert.deepEqual(diskMapRows([100]), [{ start: 0, end: 1, sum: 100 }]);
+});

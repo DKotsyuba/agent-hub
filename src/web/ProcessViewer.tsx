@@ -1,4 +1,6 @@
 /** Shared owner process list and plain-text tail UI. */
+import { InfoDialog, InfoSection } from './ui';
+import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
@@ -111,7 +113,7 @@ function Output({ boundary, process, source, lines, subscribe }: {
   const connect = useCallback<Subscribe<ProcessTail>>(accept =>
     subscribe(boundary, process, source, lines, accept), [boundary, process, source, lines, subscribe]);
   const read = useVisibleProcessRead(connect);
-  if (!read) return <p role="status">{l('Loading process output…')}</p>;
+  if (!read) return <Loading count={2} />;
   if ('error' in read) return <p role="status">{l(errorLabels[read.error])}</p>;
   const tail = read.value;
   if (tail.availability !== 'available' || tail.text === null) return <p role="status">{l(tail.reason === 'file_output_disabled' ? 'Process output is disabled.' : 'Process output is unavailable.')}</p>;
@@ -132,7 +134,7 @@ export function ProcessViewer({ list, tail }: {
   const { l } = useProcessText();
   const read = useVisibleProcessRead(list);
   const [selection, setSelection] = useState<{ boundary: string; process: string | null } | null>(null);
-  if (!read) return <p role="status">{l('Loading processes…')}</p>;
+  if (!read) return <Loading />;
   if ('error' in read) return <p role="status">{l(errorLabels[read.error])}</p>;
   const { boundary } = read.value;
   return <ProcessRows key={boundary} snapshot={read.value} tail={tail}
@@ -172,6 +174,7 @@ function ProcessRows({ snapshot, tail, selected, select }: {
         const summary = row.state === 'exited' ? [state, exit].filter(Boolean).join(', ')
           : [elapsed, 'CPU ' + cpu, memory].join(' · ');
         return <li key={row.process_id} className="process-row">
+          <div className="process-heading">
           <Button type="button" variant="ghost" className="process-trigger" aria-expanded={open} onClick={() => select(open ? null : row.process_id)}>
             <span className="process-identity">
               <span className="process-state-dot" data-state={row.state} title={state} aria-hidden="true" />
@@ -186,7 +189,7 @@ function ProcessRows({ snapshot, tail, selected, select }: {
             <ChevronDown className="process-chevron" aria-hidden="true" />
             <span className="process-mobile-summary">{summary}</span>
           </Button>
-          {open && <div className="process-expanded">
+            <InfoDialog title={title}><InfoSection title="Technical evidence">
             <dl className="process-details">
               {row.label && row.label !== title && <div><dt>{l('Process column')} </dt><dd>{row.label}</dd></div>}
               <div><dt>{l('Attribution')} </dt><dd>{l(attributionLabels[row.attribution])}</dd></div>
@@ -194,6 +197,9 @@ function ProcessRows({ snapshot, tail, selected, select }: {
               <div><dt>PID </dt><dd>{row.pid}</dd></div>
             </dl>
             {row.command_line && <code className="process-command-full">{row.command_line}</code>}
+            </InfoSection></InfoDialog>
+          </div>
+          {open && <div className="process-expanded">
             <Tail row={row} boundary={snapshot.boundary} subscribe={tail} />
           </div>}
         </li>;

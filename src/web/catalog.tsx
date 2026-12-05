@@ -11,13 +11,14 @@ import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
-import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
-import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
+import { forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
 import { PlanLine, usePlanList, type PlanSource } from './plan';
-import { CoverageLine, EmptyRows, Expand, Facts, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, SourceEvidence, Sources, StatusBadge, Text, useEvidence, useWebText } from './ui';
+import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, PageInfo, SourceInfo, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, StatusBadge, Text, useWebText } from './ui';
 
 /** URL period bounds are shared with the Bridge and failed execution drill-downs. */
 export function period(query: URLSearchParams) {
@@ -53,13 +54,16 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
   const held = useContext(HeldContext);
   const bridgeLink = <Link className="web-link" href={href('/incidents', bounds)}>{label('Incidents')}</Link>;
   return <>
-    <ReadState read={read}>{({ data, observations }) => {
+    <ReadState read={read} pending={<><Loading shape="tiles" /><Loading shape="cards" count={2} /></>}>{({ data, observations }) => {
       const bridge = data.bridge;
       const openPools = pools.value;
       const snapshot = quota.value?.data.snapshot;
       const pace = paceForSnapshot(quota.value?.data.pace, snapshot);
       return <>
-        <SystemOverviewWidget>
+        <SystemOverviewWidget info={totals => <PageInfo><SourceInfo heading={label('Overview')} items={observations} topic="overview">
+          {totals && <InfoSection title="System overview">{totals}</InfoSection>}
+          {bridgeLink}
+        </SourceInfo></PageInfo>}>
           <Metric name="Agents working" value={data.run?.active ?? { kind: 'unknown', value: null }} />
           <div className="web-metric"><span>{label('Open pools')}</span><strong>{openPools ? (openPools.page.next || openPools.observations.some(item => item.coverage?.state !== 'complete') ? '≥ ' : '')
               + openPools.data.items.length : '—'}</strong>
@@ -102,7 +106,6 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
 
       </>;
     }}</ReadState>
-    <Sources items={read.value?.observations ?? []} topic="overview" strip bridgeLink={bridgeLink} />
   </>;
 }
 
@@ -239,7 +242,7 @@ export function Incidents({ query, next }: { query: URLSearchParams; next: (curs
         </TableRow>)}</TableBody>
       </Table>
     </div>}
-    <Next cursor={page.next} update={next} /><Sources items={observations} topic="incidents" />
+    <Next cursor={page.next} update={next} /><PageInfo><SourceInfo heading={label('Bridge incidents')} items={observations} topic="incidents" /></PageInfo>
   </>}</ReadState></>;
 }
 
@@ -396,7 +399,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   </div>;
 }
 
-/** Renders one account with compact samples, a model disclosure and a single evidence section.
+/** Renders one account with compact samples and an information dialog.
  * `pace` is the producer's view of this account; without it the card keeps the legacy balance forecast. */
 export function QuotaCard({ account, title, discriminator, now, pace, selected = false, plans, onPlanSaved }: {
   account: QuotaAccount; title: string; discriminator?: string; now: number; pace?: PaceAccount; selected?: boolean;
@@ -432,25 +435,8 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
     {(observeOnly(account) || observeOnly(pace)) && <StatusBadge state="Observe only" tone="neutral" title={label('Observe only title')} />}
     {discriminator && <span className="web-muted web-account-discriminator" title={account.account}>{discriminator}</span>}
     {exhausted && <StatusBadge state="exhausted" />}
-  </div>}>
-    <div className="web-panel-body" ref={body}>
-      <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
-        reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
-      <QuotaResetCredits account={account} title={title} now={now} />
-      {reserve && <PaceReserveLine reserve={reserve} fresh={judged.some(view => view?.fresh)} />}
-      {windows.length === 0 && <EmptyState title="No account windows reported" />}
-      {windows.map((window, i) => <QuotaRow key={i} title={quotaWindowName(window, label, windows.some(other => other !== window && other.window === window.window && !other.lane.startsWith('model:')))}
-        value={samples[i].remaining} reset={samples[i].resetAt} now={now} risk={window.risk} forecast={samples[i]}
-        state={judged[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined} />)}
-      {!!account.models.length && <Expand title={label('Models') + ' · ' + account.models.length}>
-        {account.models.map((model, i) => <QuotaRow key={i} title={modelTitle(model.model)} value={quotaModelRemaining(model)}
-          reset={model.state === 'unknown' ? null : model.resetAt} now={now}
-          state={modelPace[i] ? undefined : model.state === 'exhausted' ? model.state : model.evidence === 'stale' ? 'Stale' : undefined} risk={model.risk}
-          pace={modelPace[i] && { view: modelPace[i]!.view, marker: false, exclusion: paceExclusion(modelPace[i]!.binding, label) }} />)}
-      </Expand>}
-      {/* The producer's risk advice restates the legacy forecast; pace already says whether to burn or conserve. */}
-      {!pace && [...new Set(account.advice.map(quotaAdviceKind))].map(kind => kind && <p key={kind} className="web-muted web-quota-advice">{label(kind)}</p>)}
-      <Expand title="Technical evidence">
+    <InfoDialog title={title} health={samples.some(sample => sample.stale) ? 'warning' : undefined}>
+      <InfoSection title="Technical evidence">
         <Facts rows={[[ 'Account', account.account]]} />
         {!!account.advice.length && <><h3>{label('Producer advice')}</h3>{account.advice.map((advice, i) => <Text key={i}>{advice}</Text>)}</>}
         {windows.map((window, i) => <section className="web-subcard" key={i}><h3>{[window.pool, window.source, window.window].join(' · ')}</h3>
@@ -465,7 +451,21 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
             ['Burn', model.burn != null ? Math.round(model.burn / 60 * 100) / 100 + ' ' + label('pp/hour') : null], ['Risk', label(model.risk)], ['Pools', model.pools.join(', ')],
             ['Window', model.window && [model.window.pool, model.window.source, model.window.window].join(' · ')]]} /></section>)}
         {account.latches.map((latch, i) => <p className="web-warning" key={i}>{label('Exhaustion latch')} · {latch.window} · {label(latch.active ? 'active' : 'Inactive')} · {quotaClock(latch.observedAt)} → {quotaClock(latch.resetAt)}</p>)}
-      </Expand>
+      </InfoSection>
+    </InfoDialog>
+  </div>}>
+    <div className="web-panel-body" ref={body}>
+      <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
+        reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
+      <QuotaResetCredits account={account} title={title} now={now} />
+      {reserve && <PaceReserveLine reserve={reserve} fresh={judged.some(view => view?.fresh)} />}
+      {windows.length === 0 && <EmptyState title="No account windows reported" />}
+      {windows.map((window, i) => <QuotaRow key={i} title={quotaWindowName(window, label, windows.some(other => other !== window && other.window === window.window && !other.lane.startsWith('model:')))}
+        value={samples[i].remaining} reset={samples[i].resetAt} now={now} risk={window.risk} forecast={samples[i]}
+        state={judged[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined} />)}
+      {/* The producer's risk advice restates the legacy forecast; pace already says whether to burn or conserve. */}
+      {!pace && [...new Set(account.advice.map(quotaAdviceKind))].map(kind => kind && <p key={kind} className="web-muted web-quota-advice">{label(kind)}</p>)}
+
     </div>
   </Panel>;
 }
@@ -476,12 +476,11 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
   const { label, clock, tag } = useWebText();
   const read = useRead('quota', signal => client.get('quota', { signal }), 'quota');
   const quotaClock = (seconds: number | null) => clock(seconds === null ? null : seconds * 1000);
-  const evidence = useEvidence([{ topic: 'quota', items: read.value?.observations ?? [] }]);
   const plans = usePlanList();
   const { requestRefresh } = useContext(LiveContext);
   if (read.error && !read.value) return <EmptyState title="Quota data unavailable" description="Quota unavailable description"
     action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />;
-  return <ReadState read={read}>{({ data, observations }) => {
+  return <ReadState read={read} pending={<Loading shape="cards" count={2} />}>{({ data, observations }) => {
     const status = data.status && projectQuotaStatus(data.status);
     const snapshot = data.snapshot && projectQuotaSnapshot(data.snapshot);
     // Pace only annotates a snapshot it is not older than; otherwise the page keeps today's balance forecast.
@@ -510,25 +509,22 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
               plans={plans} onPlanSaved={() => requestRefresh?.()} /></div>)}
         </div>)}</div>
       </> : <EmptyState title="Quota data unavailable" description="Quota unavailable description" action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />}
-      {(status || snapshot || evidence.some(scope => scope.items.length > 0)) && <Expand title="Quota source evidence">
+      <PageInfo><SourceInfo heading={label('Quota')} items={observations} topic="quota">
         {status && <><h2>{label('Service status')}</h2><Facts rows={[[ 'Status', label(status.status)], ['Started', quotaClock(status.startedAt)],
           ['Last collection', quotaClock(status.lastCollectionAt)], ['Collection successful', status.lastCollectionOk], ['Sources', status.sourceCount]]} />
-          {!!status.external.length && <Expand title="External collections">{status.external.map((entry, i) => <Facts key={i} rows={[
+          {!!status.external.length && <InfoSection title="External collections">{status.external.map((entry, i) => <Facts key={i} rows={[
             ['Account', label(accountTitle(entry.account, [entry.provider]))], ['Provider', entry.provider], ['Source', entry.source],
             ['Accepted', quotaClock(entry.acceptedAt)], ['Revision', entry.revision],
-          ]} />)}</Expand>}
+          ]} />)}</InfoSection>}
         </>}
         {snapshot && <><h2>{label('Collection coverage')}</h2><Facts rows={[[ 'Status', label(snapshot.coverage.state)],
           ['Evaluated', quotaClock(snapshot.evaluatedAt)], ['Last collection', quotaClock(snapshot.coverage.lastCollectionAt)],
           ['Collection successful', snapshot.coverage.lastCollectionOk], ['Unobserved', snapshot.coverage.unobserved.join(', ') || '—']]} />
-          {snapshot.coverage.sources.map((entry, i) => <Expand key={i} title={entry.source + ' · ' + label(accountTitle(entry.account, [entry.provider]))}><Facts rows={[
+          {snapshot.coverage.sources.map((entry, i) => <InfoSection key={i} title={entry.source + ' · ' + label(accountTitle(entry.account, [entry.provider]))}><Facts rows={[
             ['Status', label(entry.status)], ['Provider', entry.provider], ['Windows', entry.windows], ['Issues', entry.issues.join(', ') || '—'],
-          ]} /></Expand>)}
+          ]} /></InfoSection>)}
         </>}
-        {evidence.map((scope, i) => scope.items.length > 0 && <section key={i}>
-          <h2>{label(scope.title ?? 'Source observations')}</h2><SourceEvidence items={scope.items} />
-        </section>)}
-      </Expand>}
+      </SourceInfo></PageInfo>
     </>;
   }}</ReadState>;
 }

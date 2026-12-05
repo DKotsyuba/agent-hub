@@ -1,6 +1,7 @@
 /** Owner priority controls on the Quota page: a chip per provider row, a small inline editor and the change history.
  * Agent Quota owns the rules and decides who may write; the Hub only proxies the owner's action and refreshes the order. */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Loading } from './loading';
 import { LoaderCircle } from 'lucide-react';
 import { PRIORITY_MULTIPLIERS, type PriorityAuditEntry, type PriorityExpiry, type PriorityRule } from '../../packages/domain/src/index';
 import { accountTitle, activePriority, priorityState, priorityView, type PaceOrderProviderView, type PriorityRuleView,
@@ -9,7 +10,7 @@ import { Button } from '../components/ui/button';
 import { HubHttpError, type PriorityList, type PriorityWrite } from './client';
 import { LiveContext, priorityClient } from './data';
 import { QuotaOrder, type QuotaOrderRow } from './pace';
-import { useWebText } from './ui';
+import { InfoDialog, InfoSection, useWebText } from './ui';
 
 type Text = Pick<ReturnType<typeof useWebText>, 'label' | 'tag'>;
 
@@ -101,17 +102,17 @@ export function PriorityHistory({ revision, now, entries, onOpen }: {
 }) {
   const text = useWebText();
   const { label } = text;
-  const [open, setOpen] = useState(false);
-  useEffect(() => { if (open) onOpen(revision); }, [open, revision]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <details className="web-expand web-priority-history" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{label('Priority history')}</summary>
+  const load = useRef(onOpen);
+  load.current = onOpen;
+  useEffect(() => { load.current(revision); }, [revision]);
+  return <div className="web-priority-history">
     {entries === 'error' ? <p className="web-muted">{label('Priority unavailable')}</p>
-      : entries === null ? <p className="web-muted"><LoaderCircle className="web-spin inline" size={14} aria-hidden="true" /></p>
+      : entries === null ? <Loading count={2} />
       : entries.length === 0 ? <p className="web-muted">{label('Priority history empty')}</p>
       : <ol>{entries.map(entry => <li key={entry.id}>
         <time dateTime={new Date(entry.at * 1000).toISOString()}>{priorityTime(entry.at, now, text.tag)}</time>
         {' · '}<strong>{label(accountTitle(entry.provider, [entry.provider]))}</strong>{' · '}{historyLine(entry, now, text)}</li>)}</ol>}
-  </details>;
+  </div>;
 }
 
 /** Outcome line of the latest write. */
@@ -204,5 +205,7 @@ export function QuotaPriorityOrder({ order, now }: { order: PaceOrderProviderVie
     {label(view.writesEnabled ? 'Priority read-only unauthorized' : 'Priority read-only disabled')}</p>
     : !view && error && error !== 'unsupported_capability' ? <p className="web-muted web-priority-hint">{label('Priority unavailable')}</p> : null;
   return <QuotaOrder order={order} row={row} notice={notice}
-    footer={view && <PriorityHistory revision={view.revision} now={now} entries={history} onOpen={loadHistory} />} />;
+    extra={view && <InfoDialog title={label('Quota order')}><InfoSection title="Priority history">
+      <PriorityHistory revision={view.revision} now={now} entries={history} onOpen={loadHistory} />
+    </InfoSection></InfoDialog>} />;
 }

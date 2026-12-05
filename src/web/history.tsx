@@ -1,4 +1,5 @@
 /** Virtualized transcript and discussion feeds with independent older and live continuations. */
+import { Loading } from './loading';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
@@ -187,7 +188,7 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
               }}>{render(item)}</li>;
           })}
         </ol> : current ? <EmptyRows count={0} observations={current.observations} />
-          : !liveError && <p role="status">{label('Loading')}</p>}
+          : !liveError && <Loading shape="cards" count={3} />}
       </div>
       {unread && <div className="web-history-follow">
         <Button size="sm" onClick={() => {

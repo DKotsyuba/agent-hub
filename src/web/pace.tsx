@@ -131,12 +131,12 @@ export interface QuotaOrderRow { chip?: ReactNode; action?: ReactNode; below?: R
 /** The quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
  * and a badge with its binding window while the evidence holds. Scores are technical details and stay out of the primary view.
  * `row` adds the owner priority chip and editor; the badge column keeps its fixed place. */
-export function QuotaOrder({ order, row, notice, footer }: {
-  order: PaceOrderProviderView[]; row?: (provider: string) => QuotaOrderRow; notice?: ReactNode; footer?: ReactNode;
+export function QuotaOrder({ order, row, notice, extra }: {
+  order: PaceOrderProviderView[]; row?: (provider: string) => QuotaOrderRow; notice?: ReactNode; extra?: ReactNode;
 }) {
   const { label } = useWebText();
   const badged = (state: PaceState) => state !== 'steady' && state !== 'unknown';
-  return <Panel title={label('Quota order')}>
+  return <Panel title={label('Quota order')} extra={extra}>
     <div className="web-panel-body">{notice}<ol className="web-quota-order">{order.map(({ provider, state, models, bindingWindow }, index) => {
       const usable = models.some(({ model }) => model.eligibility === 'eligible');
       const window = bindingWindow && quotaWindowName(bindingWindow,
@@ -157,6 +157,6 @@ export function QuotaOrder({ order, row, notice, footer }: {
         <span className="web-quota-order-state">{usable && badged(state) && <><PaceBadge state={state} />
           {window && <span className="web-quota-order-window">{label('Pace order window').replace('{window}', () => window)}</span>}</>}</span>
       </li>;
-    })}</ol>{footer}</div>
+    })}</ol></div>
   </Panel>;
 }

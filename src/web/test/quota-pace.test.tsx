@@ -159,8 +159,8 @@ test('the owner reserve is an independent label with its own exclusions', () => 
   assert.equal(tone(body, 'Дожечь'), 'priority');
   assert.match(body, /Запас владельца 10\s%: ниже на 1 % — новые запуски заблокированы/);
   assert.match(body, /web-quota-reserve" data-tone="warning"/);
-  // The model disclosure names the exclusion in text ahead of the priority the window would otherwise have.
-  assert.match(html, /исключён: запас владельца · приоритет расхода/);
+  assert.doesNotMatch(html, /Модели ·/);
+  assert.match(html, /aria-label="Сведения"/);
   assert.doesNotMatch(body, /Средний/);
 });
 

@@ -1,6 +1,7 @@
 /** Tasks tab: task-level model statistics from Agent Stats `task_stats`, one sortable table per grouping. */
+import { Loading } from './loading';
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, HelpCircle, Timer, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Check, HelpCircle, Timer, X } from 'lucide-react';
 import type { Observation, TaskGroup, TaskStats } from '@agent-hub/domain';
 import { Panel } from '../components/hub-primitives';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../../packages/view-model/src/index';
 import { EmptyState } from './empty';
 import { client, useRead } from './data';
-import { ReadState, SegmentedFilter, useWebText } from './ui';
+import { InfoDialog, InfoSection, Facts, ReadState, SegmentedFilter, useWebText } from './ui';
 
 /** Status-tone dot of each outcome; the text carries identity and the color only repeats it. */
 const OUTCOME_TONE: Record<TaskOutcomePart['name'], string> = {
@@ -38,11 +39,10 @@ export function TasksNotice({ observation }: { observation: Observation | undefi
   return <EmptyState title={message} />;
 }
 
-/** One sortable table per grouping. The header names each column once; phones keep the key numbers as expandable cards. */
+/** One sortable table per grouping. The header names each column once; phones keep key numbers on the card and secondary metrics in its dialog. */
 export function TaskTable({ data }: { data: TaskStats }) {
   const { label, n, percent, date, tag } = useWebText();
   const [sort, setSort] = useState<{ column: TaskSort; dir: TaskDirection }>({ column: 'count', dir: 'desc' });
-  const [open, setOpen] = useState<string | null>(null);
   const groups = data.groups;
   const periods = taskQuotaPeriods(groups);
   const hasCost = groups.some(group => (group.priced ?? 0) > 0);
@@ -124,11 +124,31 @@ export function TaskTable({ data }: { data: TaskStats }) {
         const reasoning = group.dist.reasoning_tokens.p50 ?? 0;
         const sub = detail(group);
         const id = JSON.stringify(group.key);
-        const expanded = open === id;
-        return <tr key={id} className="tasks-row" role="row" data-open={expanded || undefined}>
-          <th scope="row" className="tasks-key"><strong>{group.key.model}</strong>{sub !== null && <small>{sub}</small>}
-            <button type="button" className="tasks-more" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : id)}>
-              {label('More metrics')}<ChevronDown size={14} aria-hidden="true" /></button>
+        return <tr key={id} className="tasks-row" role="row">
+          <th scope="row" className="tasks-key"><div className="web-info-heading">
+            <div><strong>{group.key.model}</strong>{sub !== null && <small>{sub}</small>}</div>
+            <InfoDialog title={group.key.model}><InfoSection title="More metrics"><Facts rows={[
+              ['Model time', taskDuration(group.dist.model_s.p50, units)],
+              ['Tool time', taskDuration(group.dist.tool_s.p50, units)],
+              ['Tool calls', shown(group.work.tool_calls.p50, median)],
+              ['Rereads', shown(group.work.rereads.p50, median)],
+              ['Test reruns without edit', shown(group.work.test_reruns_without_edit.p50, median)],
+              ['Shell reads', shown(group.work.shell_reads.p50, median)],
+            ]} /></InfoSection>
+              <div className="tasks-phone-info"><InfoSection title="Technical evidence"><Facts rows={[
+                ...(hasCost ? [['Cost per task', shown(group.dist.cost_usd.p50, money) +
+                  (group.priced === undefined || group.priced >= group.count ? '' : ' · ' + fill(label('{priced} of {count} priced'), { priced: n(group.priced), count: n(group.count) }))] as [string, string]] : []),
+                ...periods.map((period): [string, string] => {
+                  const estimate = group.quota_pct.find(item => item.period === period);
+                  return [quotaTitle(period), !estimate || estimate.p50 === null ? '—' : '≈ ' + percent(estimate.p50) + ' · ' +
+                    (estimate.median_rel_error == null ? label('Quota error unknown') : fill(label('Quota error ~{error}'), { error: percent(estimate.median_rel_error * 100) })) +
+                    (estimate.upper_bound ? ' · ' + label('Quota upper bound') : '')];
+                }),
+                ...(hasOutcome ? [['Tasks outcome', shown(group.outcome.mean_score, score) + ' · ' + fill(label('{rated} of {units} rated'), { rated: n(group.outcome.rated), units: n(group.outcome.units) })] as [string, string]] : []),
+                ...taskOutcomes(group.outcome).filter(part => part.count > 0).map((part): [string, string] => [label('Outcome ' + part.name), n(part.count)]),
+              ]} /></InfoSection></div>
+            </InfoDialog>
+          </div>
           </th>
           <td data-column="count" className="tasks-cell tasks-num" data-primary>
             <span className="tasks-mobile-label" aria-hidden="true">{label('Tasks count')}</span>
@@ -142,8 +162,6 @@ export function TaskTable({ data }: { data: TaskStats }) {
             { primary: true, bar: group.success_rate })}
           {cell('wall_s', label('Wall time'), taskDuration(wall.p50, units),
             wall.p10 !== null && wall.p90 !== null ? taskDuration(wall.p10, units) + ' – ' + taskDuration(wall.p90, units) : undefined, { primary: true, title: rangeNote })}
-          {cell('model_s', label('Model time'), taskDuration(group.dist.model_s.p50, units))}
-          {cell('tool_s', label('Tool time'), taskDuration(group.dist.tool_s.p50, units))}
           {cell('output_tokens', label('Output + reasoning tokens'), shown(group.dist.output_tokens.p50, compact),
             reasoning > 0 ? label('reasoning') + ' ' + compact.format(reasoning) : undefined, { primary: true })}
           {hasCost && cell('cost_usd', label('Cost per task'), shown(group.dist.cost_usd.p50, money),
@@ -168,10 +186,6 @@ export function TaskTable({ data }: { data: TaskStats }) {
               <span key={part.name} className="tasks-outcome" data-tone={OUTCOME_TONE[part.name]} title={label('Outcome ' + part.name)}>
                 <i aria-hidden="true" />{part.count}</span>)}</small>
           </td>}
-          {cell('tool_calls', label('Tool calls'), shown(group.work.tool_calls.p50, median))}
-          {cell('rereads', label('Rereads'), shown(group.work.rereads.p50, median))}
-          {cell('test_reruns_without_edit', label('Test reruns without edit'), shown(group.work.test_reruns_without_edit.p50, median))}
-          {cell('shell_reads', label('Shell reads'), shown(group.work.shell_reads.p50, median))}
         </tr>;
       })}</tbody>
     </table></div>
@@ -201,7 +215,7 @@ export function Tasks() {
           ['model', label('Tasks model')], ['model+tier', label('Model + tier')], ['model+effort', label('Model + effort')], ['provider+model', label('Provider + model')],
         ]} onChange={value => setGrouping(value as TaskStats['group_by'])} />
       </div>
-      <ReadState read={read}>{({ data, observations }) => data && data.groups.length > 0 && observations[0]?.outcome === 'ok'
+      <ReadState read={read} pending={<Loading shape="cards" />}>{({ data, observations }) => data && data.groups.length > 0 && observations[0]?.outcome === 'ok'
         ? <TaskTable key={key} data={data} /> : <TasksNotice observation={observations[0]} />}</ReadState>
     </div>
   </Panel>;

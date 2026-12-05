@@ -1,4 +1,5 @@
 /** Disk tree and Docker inventory panels for the System monitor. */
+import { Loading } from './loading';
 import { useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Folder, HardDrive, Info, LockKeyhole } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -46,20 +47,46 @@ function DiskAccess({ access }: { access: 'partial' | 'denied' }) {
   </TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>;
 }
 
-/** Lays out two proportional treemap strips and retains keyboard access to each folder. */
-function DiskMap({ folders, open }: { folders: DiskTree['children']; open: (path: string) => void }) {
-  const { tag } = useWebText();
-  const largest = [...folders].sort((a, b) => b.size_bytes - a.size_bytes).filter(item => item.size_bytes > 0).slice(0, 10);
-  const strips = [largest.slice(0, 3), largest.slice(3)].filter(row => row.length);
-  return strips.length > 0 && <div className="disk-map">{strips.map(row =>
-    <div key={row[0].path} className="disk-map-strip" style={{ flexGrow: row.reduce((sum, item) => sum + item.size_bytes, 0) }}>
-      {row.map(folder => {
-        const content = <><strong>{folder.name}</strong><span>{bytes(folder.size_bytes, tag)}</span></>;
-        return folder.has_children && folder.access !== 'denied'
-          ? <button type="button" key={folder.path} style={{ flexGrow: folder.size_bytes }} title={folder.name} onClick={() => open(folder.path)}>{content}</button>
-          : <div key={folder.path} style={{ flexGrow: folder.size_bytes }}>{content}</div>;
-      })}
-    </div>)}</div>;
+/** Splits descending directory allocations at the mockup's 58% threshold. */
+export function diskMapRows(sizes: readonly number[]) {
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  let first = 0;
+  let split = 0;
+  while (split < sizes.length && first < total * .58) first += sizes[split++];
+  return [{ start: 0, end: split, sum: first }, { start: split, end: sizes.length, sum: total - first }]
+    .filter(row => row.start < row.end);
+}
+
+/** Renders the two proportional strips, including the uncounted allocation as a noninteractive tile. */
+function DiskMap({ folders, uncounted, open }: { folders: DiskTree['children']; uncounted: number; open: (path: string) => void }) {
+  const { tag, label } = useWebText();
+  const directories = [...folders].sort((a, b) => b.size_bytes - a.size_bytes).filter(item => item.size_bytes > 0);
+  const tiles = directories.map(folder => ({ folder, size: folder.size_bytes }));
+  const items = uncounted > 0 ? [...tiles, { folder: null, size: uncounted }] : tiles;
+  const rows = diskMapRows(items.map(item => item.size));
+  return rows.length > 0 && <div className="disk-map" style={{ gridTemplateRows: rows.map(row => `minmax(0, ${row.sum}fr)`).join(' ') }}>
+    {rows.map(row => {
+      const strip = items.slice(row.start, row.end);
+      return <div key={row.start} className="disk-map-strip" style={{ gridTemplateColumns: strip.map(item => `minmax(0, ${item.size}fr)`).join(' ') }}>
+        {strip.map(({ folder, size }, index) => {
+          const mix = Math.max(10, 88 - (row.start + index) * 11);
+          const title = folder?.name ?? label('Disk uncounted');
+          const amount = bytes(size, tag);
+          const style = folder ? {
+            background: `color-mix(in oklch, var(--primary) ${mix}%, var(--background))`,
+            color: mix > 55 ? 'var(--primary-foreground)' : 'var(--foreground)',
+          } : undefined;
+          const content = <div className="disk-map-label">{folder
+            ? <><strong>{title}</strong><span>{amount}</span></>
+            : <span>{title} · {amount}</span>}</div>;
+          return folder?.has_children && folder.access !== 'denied'
+            ? <button type="button" key={folder.path} style={style} title={title + ' · ' + amount} onClick={() => open(folder.path)}>{content}</button>
+            : <div key={folder?.path ?? 'uncounted'} className={folder ? undefined : 'disk-map-uncounted'} style={style}
+              title={title + ' · ' + amount}>{content}</div>;
+        })}
+      </div>;
+    })}
+  </div>;
 }
 
 /** Shows the selected directory, with collector-owned scan state and explicit fixture behavior. */
@@ -78,6 +105,8 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
     return Promise.resolve(decodeDiskTree(fixtureDiskTree(path, hidden, fixtureScan)));
   }, undefined, fixture ? undefined : 5_000);
   const data = read.value;
+  const scanClock = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fileForm = new Intl.PluralRules(tag);
   const scanning = pending || data?.scanning === true;
   const crumbs = path.split('/').filter(Boolean);
   const uncounted = data?.path === data?.mount && data ? Math.max(0, data.used_bytes - data.size_bytes) : 0;
@@ -115,15 +144,16 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
     </div>
     {scanError && <p className="web-warning" role="status">{label('Disk scan failed')}</p>}
     {read.error && <EmptyState title={denied(read.error) ? 'System access denied' : 'System source unavailable'} description="Disk unavailable description" />}
-    {!data && !read.error && <p className="web-muted" role="status">{label('Loading')}</p>}
+    {!data && !read.error && <Loading shape="disk" />}
     {data && (data.access === 'denied' ? <EmptyState title="System access denied" description="Disk unavailable description" />
       : data.scanned_at_ms === null ? <EmptyState title="Disk no scan" description="Disk no scan description" />
       : <>
-        <p className="collector-meta">{bytes(data.size_bytes, tag)} · {n(data.files)} {label('Disk files')} · {clock(data.scanned_at_ms)}</p>
-        {uncounted > 0 && <div className="disk-uncounted">{label('Disk uncounted')} · <code>{bytes(uncounted, tag)}</code></div>}
-        {(data.unreadable_bytes > 0 || data.access === 'partial') && <p className="collector-meta">{label('Disk partial')} · {bytes(data.unreadable_bytes, tag)}</p>}
+        <p className="collector-meta">{bytes(data.size_bytes, tag)} · {n(data.files)} {label('Disk files ' + fileForm.select(data.files))}
+          {' · '}{label('Disk scanned')} {scanClock.format(data.scanned_at_ms)}
+          {(data.unreadable_bytes > 0 || data.access === 'partial') && <> · {label('Disk partial')} · {bytes(data.unreadable_bytes, tag)}</>}
+        </p>
+        <DiskMap folders={data.children} uncounted={uncounted} open={setPath} />
         {data.children.length === 0 ? <EmptyState title="Disk empty" /> : <>
-          <DiskMap folders={data.children} open={setPath} />
           <CollectorTable className="disk-table" columns={['Disk folder', 'Size', 'Disk share', 'Disk modified', 'Disk files']}>
             {data.children.map(folder => <tr key={folder.path}>
               <td>{folder.has_children && folder.access !== 'denied'
@@ -151,7 +181,7 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
   const read = useRead('docker:' + retry + ':' + fixture, signal => fixture
     ? Promise.resolve(decodeDocker(dockerFixture)) : systemRequest('docker', decodeDocker, signal));
   const data = read.value;
-  if (!data && !read.error) return <p className="web-panel-body web-muted" role="status">{label('Loading')}</p>;
+  if (!data && !read.error) return <div className="web-panel-body"><Loading shape="tiles" /><Loading /></div>;
   if (!data?.available) return <EmptyState title={denied(data?.error ?? read.error) ? 'System access denied' : 'Docker unavailable'}
     description={data?.error === 'socket_missing' ? 'Docker socket missing' : data?.error === 'timeout' ? 'Docker timeout' : 'Docker unavailable description'} action={<Button variant="outline" onClick={() => setRetry(value => value + 1)}>{label('Retry')}</Button>} />;
   const { totals, projects, images, volumes } = data;

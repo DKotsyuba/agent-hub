@@ -78,7 +78,7 @@ test('the history lists time, provider, old → new, expiry and reason', () => {
       old: { ...rule, expiry: 'until_reset' as const }, new: null, expired: false },
   ] });
   const html = render(<PriorityHistory revision={5} now={now} entries={entries} onOpen={() => {}} />);
-  assert.match(html, /<summary>История изменений<\/summary>/);
+  assert.doesNotMatch(html, /<details|<summary/);
   assert.match(html, /00:59<\/time> · <strong>Подписка Claude<\/strong> · обычный → не использовать · навсегда/);
   assert.match(html, /<strong>Z\.AI GLM<\/strong> · ×2 → сброшено/);
   assert.match(render(<PriorityHistory revision={5} now={now} entries={[]} onOpen={() => {}} />, 'en'), /No changes/);
