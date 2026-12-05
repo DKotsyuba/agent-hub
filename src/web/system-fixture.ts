@@ -13,7 +13,7 @@ export const diskFixture = {
   "children": [
     {
       "name": "projects",
-      "path": "/home/pluto/projects",
+      "path": "/home/user/projects",
       "size_bytes": 100300000000,
       "files": 1900000,
       "modified_at_ms": 1796499000000,
@@ -29,7 +29,7 @@ export const diskFixture = {
 export function fixtureDiskTree(path: string, hidden: boolean, scannedAt: number | null) {
   const example = diskFixture.children[0];
   const home = { ...example, name: 'home', path: '/home' };
-  const user = { ...example, name: 'pluto', path: '/home/pluto' };
+  const user = { ...example, name: 'user', path: '/home/user' };
   const hierarchy = new Map([
     ['/', [home, { ...example, name: 'root', path: '/root', size_bytes: 4096, files: 0, has_children: false, access: 'denied' }]],
     [home.path, [user]],
