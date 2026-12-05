@@ -1,4 +1,5 @@
 /** Shared owner process list and plain-text tail UI. */
+import { EmptyState } from './empty';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Choice } from '../components/hub-primitives';
@@ -152,7 +153,7 @@ function ProcessRows({ snapshot, tail, selected, select }: {
       {l(coverage.complete ? 'Process coverage complete' : 'Partial process coverage')}
       {coverage.truncated && <> · {l('Process list truncated')}</>}
     </p>
-    {items.length === 0 ? <p>{l('No processes were observed.')}</p> : <div className="process-table">
+    {items.length === 0 ? <EmptyState title="No processes were observed." /> : <div className="process-table">
       <div className="process-columns" aria-hidden="true">
         <span>{l('Process column')}</span><span>{l('Process time column')}</span><span>CPU</span><span>{l('Process memory column')}</span>
       </div>

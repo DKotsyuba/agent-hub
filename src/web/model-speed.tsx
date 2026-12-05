@@ -4,9 +4,10 @@ import type { ModelSeries, ModelStats, Observation, SpeedDistribution } from '@a
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
-import { activateRecordRow, Choice, Panel } from '../components/hub-primitives';
+import { activateRecordRow, Panel } from '../components/hub-primitives';
+import { EmptyState } from './empty';
 import { client, useRead } from './data';
-import { ReadState, useWebText } from './ui';
+import { ReadState, SegmentedFilter, useWebText } from './ui';
 
 /** Renders the median and central 80% against a shared scale for the column. */
 function Range({ value, scale, format, estimated }: { value: SpeedDistribution; scale: number; format: (value: number | null) => string; estimated?: boolean }) {
@@ -22,12 +23,11 @@ function Range({ value, scale, format, estimated }: { value: SpeedDistribution; 
 
 /** Displays a typed observation, keeping missing data distinct from producer failure. */
 function SpeedNotice({ outcome }: { outcome?: Observation['outcome'] }) {
-  const { label } = useWebText();
   const message = outcome === 'partial' ? 'Agent Stats query too large'
     : outcome === 'invalid' ? 'Agent Stats invalid'
     : outcome === 'incompatible' ? 'Agent Stats incompatible'
     : outcome === 'unavailable' ? 'Agent Stats unavailable' : 'Not enough data yet';
-  return <p className={outcome === 'missing' || outcome === 'ok' ? 'web-empty' : 'web-warning'} role="status">{label(message)}</p>;
+  return <EmptyState title={message} />;
 }
 
 /** Draws one time series, with a break where a bucket has no eligible samples. */
@@ -108,7 +108,7 @@ export function ModelSpeedTable({ data }: { data: ModelStats }) {
         const toggle = () => select(previous => previous === id ? null : id);
         return <Fragment key={id}>
           <TableRow role="row" data-state={expanded ? 'selected' : undefined} className="speed-row" onClick={event => activateRecordRow(event, toggle)}>
-            <th role="rowheader" scope="row"><Button type="button" variant="ghost" aria-expanded={expanded} aria-controls={expanded ? trendId : undefined} onClick={toggle}>{key.model}</Button></th>
+            <th role="rowheader" scope="row"><Button type="button" variant="ghost" aria-expanded={expanded} aria-controls={expanded ? trendId : undefined} title={key.model} onClick={toggle}>{key.model}</Button></th>
             {data.group_by === 'model+effort' && <MetricCell label={label('Effort')}>{key.effort ?? '—'}</MetricCell>}
             <MetricCell label={label('Provider')}>{key.provider ? <Badge variant="outline">{key.provider}</Badge> : '—'}</MetricCell>
             <MetricCell label={label('Calls')}>{format(metrics.count)}</MetricCell>
@@ -134,14 +134,14 @@ export function ModelSpeed() {
   return <Panel title={label('Models')} className="speed-panel">
     <div className="web-panel-body">
       <div className="speed-filters">
-        <div className="speed-filter"><span>{label('Period filter')}</span><Choice label={label('Period filter')} value={window} options={[
+        <SegmentedFilter label={label('Period filter')} value={window} options={[
           ['24h', label('24 hours')], ['7d', label('7 days')], ['30d', label('30 days')],
-        ]} onChange={setWindow} /></div>
-        <div className="speed-filter"><span>{label('Grouping')}</span><Choice label={label('Grouping')} value={group_by} options={[
+        ]} onChange={setWindow} />
+        <SegmentedFilter label={label('Grouping')} value={group_by} options={[
           ['model', label('Model')], ['provider+model', label('Provider + model')], ['model+effort', label('Model + effort')],
-        ]} onChange={setGrouping} /></div>
+        ]} onChange={setGrouping} />
       </div>
-      <ReadState read={read}>{({ data, observations }) => data && observations[0]?.outcome === 'ok'
+      <ReadState read={read}>{({ data, observations }) => data && data.groups.length > 0 && observations[0]?.outcome === 'ok'
         ? <ModelSpeedTable key={key} data={data} /> : <SpeedNotice outcome={observations[0]?.outcome} />}</ReadState>
     </div>
   </Panel>;

@@ -1,7 +1,7 @@
 /** Overview, Bridge and Quota presentation over v1 observations. */
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { Overview as OverviewData, Topic } from '@agent-hub/domain';
+import { PAGE_LIMITS, type Overview as OverviewData, type Topic } from '@agent-hub/domain';
 import { badgeVariants } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Progress } from '../components/ui/progress';
@@ -10,8 +10,9 @@ import { Panel } from '../components/hub-primitives';
 import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
-import { modelTitle, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
+import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
 import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
 import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
@@ -41,29 +42,54 @@ export function Period({ query, update }: { query: URLSearchParams; update: (val
   </div>;
 }
 
-/** Short blocks lead the dashboard in a compact grid; the long current-session list closes it. */
+/** Places observed host and activity summaries above the current sessions, quotas and source evidence. */
 export function Overview({ query, filter, now }: { query: URLSearchParams; filter: ReactNode; now: number }) {
-  const { label } = useWebText();
+  const { label, percent } = useWebText();
   const bounds = period(query);
   const read = useRead(JSON.stringify(bounds), signal => client.get('overview', { query: bounds, signal }), 'overview');
   // Account windows come from the Quota read; it follows the Overview topic because only that topic is subscribed here.
   const quota = useRead('overview-quota', signal => client.get('quota', { signal }), 'overview');
+  const pools = useRead('overview-pools', signal => client.get('pools', { query: { state: 'open', limit: PAGE_LIMITS.max }, signal }), 'overview');
   const held = useContext(HeldContext);
   const bridgeLink = <Link className="web-link" href={href('/incidents', bounds)}>{label('Incidents')}</Link>;
   return <>
-    <Sources items={read.value?.observations ?? []} topic="overview" strip bridgeLink={bridgeLink} />
     <ReadState read={read}>{({ data, observations }) => {
       const bridge = data.bridge;
+      const openPools = pools.value;
       const snapshot = quota.value?.data.snapshot;
       const pace = paceForSnapshot(quota.value?.data.pace, snapshot);
       return <>
-        <SystemOverviewWidget />
+        <SystemOverviewWidget>
+          <Metric name="Agents working" value={data.run?.active ?? { kind: 'unknown', value: null }} />
+          <div className="web-metric"><span>{label('Open pools')}</span><strong>{openPools ? (openPools.page.next || openPools.observations.some(item => item.coverage?.state !== 'complete') ? '≥ ' : '')
+              + openPools.data.items.length : '—'}</strong>
+            <Link href="/pools?state=open" className="web-link">{label('Pools')}</Link>
+          </div>
+          <div className="web-metric"><span>{label('Lowest remaining')}</span>
+            <strong>{data.quota?.lowest && !data.quota.lowest.stale ? percent(data.quota.lowest.remaining) : '—'}</strong>
+            {data.quota?.lowest?.model && <code>{modelTitle(data.quota.lowest.model)}</code>}
+          </div>
+        </SystemOverviewWidget>
         <div className="web-overview">
+          <Panel className="web-current" title={label('Current sessions')} extra={<Link className="web-link" href="/sessions">{label('All sessions')}</Link>}>
+            <div className="web-panel-body">
+              {data.run?.current.map(item => <Link className="web-inline-row web-inline-row-lead" key={item.id + item.execution} href={sessionHref(item.id, item.execution)}>
+                <strong title={item.id}>{sessionTitle(item) ?? item.id}</strong>
+                <code>{sessionModel(item.model, item.effort) ?? '—'}</code><SessionStatus row={item} now={now} /></Link>)}
+              {data.run && <EmptyRows count={data.run.current.length} title="No active sessions" observations={observations.filter(item => item.source === 'run')} />}
+              {!data.run && <EmptyState title="Session data unavailable" />}
+            </div>
+          </Panel>
+          <Panel title={label('Quota')} extra={<Link className="web-link" href="/quota">{label('Accounts')}</Link>}>
+            <div className="web-panel-body">{data.quota
+              ?  <OverviewQuota summary={data.quota} snapshot={snapshot ? projectQuotaSnapshot(snapshot) : null} pace={pace} now={now} />
+              : <EmptyState title="Quota data unavailable" />}</div>
+          </Panel>
           <div className="web-overview-stack">
             <Panel title={label('Sessions')} extra={<div className="web-panel-actions">{filter}<Link className="web-link" href={href('/sessions', { ...bounds, status: 'failed' })}>{label('Failed executions')}</Link></div>}>
               <div className="web-panel-body">{data.run ? <div className="web-metrics">
                 {(['active', 'started', 'succeeded', 'failed', 'finished'] as const).map(key => <Metric key={key} name={key} value={data.run![key]} />)}
-              </div> : <p className="web-empty">{label('Session data unavailable')}</p>}</div>
+              </div> : <EmptyState title="Session data unavailable" />}</div>
             </Panel>
             {bridge && (held || Object.values(bridge).some(value => value.value !== null)) &&
               <Panel title="Bridge" extra={bridgeLink}>
@@ -72,22 +98,11 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
                 </div></div>
               </Panel>}
           </div>
-          <Panel title={label('Quota')} extra={<Link className="web-link" href="/quota">{label('Accounts')}</Link>}>
-            <div className="web-panel-body">{data.quota
-              ?  <OverviewQuota summary={data.quota} snapshot={snapshot ? projectQuotaSnapshot(snapshot) : null} pace={pace} now={now} />
-              : <p className="web-empty">{label('Quota data unavailable')}</p>}</div>
-          </Panel>
         </div>
-        <Panel className="web-current" title={label('Current sessions')} extra={<Link className="web-link" href="/sessions">{label('All sessions')}</Link>}>
-          <div className="web-panel-body">
-            {data.run?.current.map(item => <Link className="web-inline-row web-inline-row-lead" key={item.id + item.execution} href={sessionHref(item.id, item.execution)}>
-              <SessionStatus row={item} now={now} /><strong title={item.id}>{sessionTitle(item) ?? item.id}</strong></Link>)}
-            {data.run && <EmptyRows count={data.run.current.length} observations={observations.filter(item => item.source === 'run')} />}
-            {!data.run && <p className="web-empty">{label('Session data unavailable')}</p>}
-          </div>
-        </Panel>
+
       </>;
     }}</ReadState>
+    <Sources items={read.value?.observations ?? []} topic="overview" strip bridgeLink={bridgeLink} />
   </>;
 }
 
@@ -423,7 +438,7 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
         reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
       <QuotaResetCredits account={account} title={title} now={now} />
       {reserve && <PaceReserveLine reserve={reserve} fresh={judged.some(view => view?.fresh)} />}
-      {windows.length === 0 && <p className="web-empty">{label('No account windows reported')}</p>}
+      {windows.length === 0 && <EmptyState title="No account windows reported" />}
       {windows.map((window, i) => <QuotaRow key={i} title={quotaWindowName(window, label, windows.some(other => other !== window && other.window === window.window && !other.lane.startsWith('model:')))}
         value={samples[i].remaining} reset={samples[i].resetAt} now={now} risk={window.risk} forecast={samples[i]}
         state={judged[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined} />)}
@@ -464,6 +479,8 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
   const evidence = useEvidence([{ topic: 'quota', items: read.value?.observations ?? [] }]);
   const plans = usePlanList();
   const { requestRefresh } = useContext(LiveContext);
+  if (read.error && !read.value) return <EmptyState title="Quota data unavailable" description="Quota unavailable description"
+    action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />;
   return <ReadState read={read}>{({ data, observations }) => {
     const status = data.status && projectQuotaStatus(data.status);
     const snapshot = data.snapshot && projectQuotaSnapshot(data.snapshot);
@@ -492,7 +509,7 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
               title={titles[i].title} discriminator={titles[i].discriminator} now={now} selected={account.account === selected}
               plans={plans} onPlanSaved={() => requestRefresh?.()} /></div>)}
         </div>)}</div>
-      </> : <p className="web-warning" role="status">{label('Quota data unavailable')}</p>}
+      </> : <EmptyState title="Quota data unavailable" description="Quota unavailable description" action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />}
       {(status || snapshot || evidence.some(scope => scope.items.length > 0)) && <Expand title="Quota source evidence">
         {status && <><h2>{label('Service status')}</h2><Facts rows={[[ 'Status', label(status.status)], ['Started', quotaClock(status.startedAt)],
           ['Last collection', quotaClock(status.lastCollectionAt)], ['Collection successful', status.lastCollectionOk], ['Sources', status.sourceCount]]} />

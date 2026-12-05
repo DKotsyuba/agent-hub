@@ -5,6 +5,7 @@ import { ChevronDown, LoaderCircle } from 'lucide-react';
 import type { Coverage, Observation, Session, Topic } from '@agent-hub/domain';
 import { useLocale } from '../i18n';
 import { ru } from '../locales';
+import { EmptyState } from './empty';
 import { Badge } from '../components/ui/badge';
 import { english, translations } from './strings';
 import { LiveContext, type Read } from './data';
@@ -39,6 +40,15 @@ export function Link({ href, onClick, children, ...props }: AnchorHTMLAttributes
   }}>{children}</a>;
 }
 
+/** Displays a small, mutually exclusive filter as labelled toggle buttons. */
+export function SegmentedFilter({ label, value, options, onChange }: {
+  label: string; value: string; options: [string, string][]; onChange: (value: string) => void;
+}) {
+  return <div className="web-filter-segments" role="group" aria-label={label}>
+    {options.map(([key, title]) => <button key={key} type="button" aria-pressed={key === value} onClick={() => onChange(key)}>{title}</button>)}
+  </div>;
+}
+
 /** Builds a shareable route from current filters or filters supplied by a related source. */
 export function href(path: string, query: Record<string, string | number | null | undefined> = {}) {
   const params = new URLSearchParams();
@@ -61,10 +71,9 @@ export function ReadState<T>({ read, children }: { read: Read<T>; children: (val
 }
 
 /** Empty is an observed value rather than an unavailable or unsupported state. */
-export function EmptyRows({ count, observations }: { count: number; observations?: Observation[] }) {
-  const { label } = useWebText();
+export function EmptyRows({ count, observations, title = 'No records', action }: { count: number; observations?: Observation[]; title?: string; action?: ReactNode }) {
   if (count || observations?.some(item => item.outcome !== 'ok')) return null;
-  return <p className="web-empty">{label('No records')}</p>;
+  return <EmptyState title={title} action={action} />;
 }
 
 /** Scoped coverage is kept visible wherever a count or retained boundary is shown. */

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Agent Hub — квоты</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="--bg: oklch(0.145 0 0); --card: oklch(0.205 0 0); --muted: oklch(0.269 0 0); --fg: oklch(0.985 0 0); --mfg: oklch(0.708 0 0); --border: oklch(1 0 0 / 10%); --primary: oklch(0.922 0 0); --pfg: oklch(0.205 0 0); --ok: oklch(0.765 0.177 163.223); --warn: oklch(0.828 0.189 84.429); --err: oklch(0.704 0.191 22.216); --burn: oklch(0.769 0.188 70.08)">
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5; background: var(--bg); color: var(--fg)"><dc-import name="Sidebar" active="quota" hint-size="232px,100vh"></dc-import><div style="flex: 999 1 640px; min-width: 0; padding: 28px 32px 48px; box-sizing: border-box">
+<div style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="color: var(--mfg); font-size: 13px">dobi / Квоты</div>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Квоты</h1>
+<p style="margin: 0; color: var(--mfg)">Кого нагружать первым, сколько осталось до сброса, приоритеты и цены подписок.</p>
+</div>
+
+<section style="background: var(--card); border: 1px solid var(--border); border-radius: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border)">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Порядок по квоте</h2>
+<span style="color: var(--mfg); font-size: 12px">так Agent Run выбирает провайдера внутри уровня модели · сверху — кого нагружать первым</span>
+<button type="button" style="margin-left: auto; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--fg); font: inherit; font-size: 13px">История приоритетов</button>
+</div>
+<sc-for list="{{order}}" as="o" hint-placeholder-count="4">
+<div style="border-top: 1px solid var(--border)">
+<div style="display: grid; grid-template-columns: 28px minmax(140px, 1.2fr) minmax(170px, 1fr) minmax(110px, 0.8fr) minmax(200px, 2fr) 64px; align-items: center; gap: 12px; padding: 11px 20px">
+<span class="mono" style="color: var(--mfg); font-size: 13px">{{o.rank}}</span>
+<span style="font-weight: 500">{{o.name}}</span>
+<span><button type="button" onClick="{{o.toggle}}" aria-expanded="{{o.expanded}}" title="Изменить приоритет" style="{{o.chip}}">{{o.priority}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg></button></span>
+<span style="{{o.badge}}"><span style="{{o.dot}}"></span>{{o.state}}</span>
+<span style="color: var(--mfg); font-size: 13px">{{o.why}}</span>
+<span class="mono" style="text-align: right; font-size: 13px">{{o.score}}</span>
+</div>
+<sc-if value="{{o.open}}" hint-placeholder-val="{{ false }}">
+<div style="margin: 0 20px 0 60px; padding: 4px 0 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; color: var(--mfg)">Множитель</span>
+<div role="group" aria-label="Множитель" style="display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--muted)">
+<sc-for list="{{factors}}" as="f" hint-placeholder-count="5">
+<button type="button" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="{{f.style}}">{{f.label}}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; color: var(--mfg)">Срок</span>
+<div role="group" aria-label="Срок" style="display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--muted)">
+<sc-for list="{{expiries}}" as="e" hint-placeholder-count="3">
+<button type="button" onClick="{{e.pick}}" aria-pressed="{{e.on}}" style="{{e.style}}">{{e.label}}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 200px">
+<label for="reason" style="font-size: 12px; color: var(--mfg)">Причина (необязательно)</label>
+<input id="reason" placeholder="например: лимиты сброшены" style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font: inherit; font-size: 13px">
+</div>
+<div style="display: flex; gap: 8px">
+<button type="button" onClick="{{close}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: var(--mfg); font: inherit; font-size: 13px; cursor: pointer">Отмена</button>
+<button type="button" onClick="{{close}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--fg); font: inherit; font-size: 13px; cursor: pointer">Сбросить</button>
+<button type="button" onClick="{{close}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--primary); color: var(--pfg); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Сохранить</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 16px">
+<sc-for list="{{accounts}}" as="c" hint-placeholder-count="4">
+<article style="background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<h3 style="margin: 0; font-size: 16px; font-weight: 600">{{c.provider}}</h3>
+<span class="mono" style="color: var(--mfg); font-size: 12px">{{c.account}}</span>
+<span style="{{c.chip}}">{{c.priority}}</span>
+<span style="{{c.badge}}"><span style="{{c.dot}}"></span>{{c.state}}</span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="color: var(--mfg)">Подписка:</span><span>{{c.plan}}</span><button type="button" onClick="{{c.togglePlan}}" aria-expanded="{{c.planExpanded}}" aria-label="Изменить цену подписки" style="height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--mfg); font: inherit; font-size: 12px; cursor: pointer">изменить</button><span style="margin-left: auto; color: var(--mfg); font-size: 12px">{{c.value}}</span></div>
+<sc-if value="{{c.planOpen}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 6px; width: 140px"><label for="price" style="font-size: 12px; color: var(--mfg)">Цена, $ в месяц</label><input id="price" value="{{c.price}}" inputmode="decimal" style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font: inherit; font-size: 13px"></div>
+<div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 160px"><label for="pnote" style="font-size: 12px; color: var(--mfg)">Комментарий (необязательно)</label><input id="pnote" style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font: inherit; font-size: 13px"></div>
+<button type="button" onClick="{{c.togglePlan}}" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: var(--mfg); font: inherit; font-size: 13px; cursor: pointer">Отмена</button>
+<button type="button" onClick="{{c.togglePlan}}" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--primary); color: var(--pfg); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Сохранить</button>
+</div>
+</sc-if>
+<sc-for list="{{c.windows}}" as="w" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px"><span style="font-size: 13px; font-weight: 500">{{w.label}}</span><span style="color: var(--mfg); font-size: 12px">{{w.reset}}</span><span class="mono" style="margin-left: auto; font-size: 13px">{{w.left}}</span></div>
+<div style="position: relative; height: 8px; border-radius: 4px; background: var(--muted)"><div style="{{w.bar}}"></div><div style="{{w.mark}}"></div></div>
+<div style="display: flex; gap: 8px; font-size: 12px"><span style="{{w.fcStyle}}">{{w.forecast}}</span><span style="margin-left: auto; color: var(--mfg)">{{w.age}}</span></div>
+</div>
+</sc-for>
+<sc-if value="{{c.hasCredits}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px">
+<span style="color: var(--mfg)">Сбросы:</span><span>{{c.credits}}</span>
+<button type="button" style="margin-left: auto; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--fg); font: inherit; font-size: 12px">Сбросить лимит…</button>
+</div>
+</sc-if>
+</article>
+</sc-for>
+</div>
+
+<p style="margin: 0; color: var(--mfg); font-size: 12px">Полоса — сколько осталось. Черта на шкале показывает остаток при равномерном расходе. Янтарный — дожечь до сброса, красный — закончится раньше сброса.</p>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var self = this;
+    var S = this.state || {};
+    var openRow = S.openRow === undefined ? 'GLM' : S.openRow;
+    var badge = 'display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; width: fit-content';
+    var dot = function (c) { return 'width: 6px; height: 6px; border-radius: 3px; background: var(--' + c + ')'; };
+    var chip = function (on) { return 'display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; ' + (on ? 'border: 1px solid transparent; background: var(--muted); color: var(--fg)' : 'border: 1px dashed var(--border); background: transparent; color: var(--mfg)'); };
+    var seg = function (on) { return 'height: 30px; padding: 0 10px; border: 0; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; ' + (on ? 'background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25)' : 'background: transparent; color: var(--mfg)'); };
+    var factor = S.factor || '×3', expiry = S.expiry || 'навсегда';
+    var factors = ['×0,5', 'обычный', '×2', '×3', 'не использовать'].map(function (x) { return { label: x, on: String(x === factor), style: seg(x === factor), pick: function () { self.setState({ factor: x }); } }; });
+    var expiries = ['до сброса', 'на сутки', 'навсегда'].map(function (x) { return { label: x, on: String(x === expiry), style: seg(x === expiry), pick: function () { self.setState({ expiry: x }); } }; });
+    var close = function () { self.setState({ openRow: null }); };
+    var st = { burn: ['Дожечь', 'burn'], steady: ['Ровно', 'ok'], conserve: ['Беречь', 'warn'], held: ['Сдержано', 'mfg'], observe: ['Наблюдение', 'mfg'] };
+    var order = [
+      ['1', 'GLM', '×3 · навсегда', true, 'burn', 'неделя: сгорит при сбросе ~38 %', '3,53'],
+      ['2', 'Claude', 'обычный', false, 'steady', 'неделя ровно; Fable отдельно, исчерпан', '1,00'],
+      ['3', 'Codex', 'обычный', false, 'steady', 'неделя: на ~2 % ниже равномерного', '1,00'],
+      ['4', 'OpenCode Go', 'обычный', false, 'conserve', 'неделя: закончится раньше сброса', '0,58']
+    ].map(function (r) {
+      var open = openRow === r[1];
+      return { rank: r[0], name: r[1], priority: r[2], chip: chip(r[3]), state: st[r[4]][0], dot: dot(st[r[4]][1]), badge: badge, why: r[5], score: r[6],
+        open: open, expanded: String(open),
+        toggle: function () { self.setState({ openRow: open ? null : r[1], factor: r[2].split(' ')[0] === 'обычный' ? 'обычный' : r[2].split(' ')[0], expiry: r[2].indexOf('навсегда') >= 0 ? 'навсегда' : 'до сброса' }); } };
+    });
+
+    var win = function (label, reset, left, even, tone, forecast, age) {
+      var color = tone === 'burn' ? 'var(--burn)' : tone === 'err' ? 'var(--err)' : 'var(--primary)';
+      return {
+        label: label, reset: reset, left: 'осталось ' + left + ' %',
+        bar: 'width: ' + left + '%; height: 100%; border-radius: 4px; background: ' + color,
+        mark: 'position: absolute; top: -3px; bottom: -3px; left: calc(' + even + '% - 1px); width: 2px; border-radius: 1px; background: var(--fg)',
+        forecast: forecast, fcStyle: 'color: ' + (tone === 'burn' ? 'var(--burn)' : tone === 'err' ? 'var(--err)' : 'var(--mfg)'), age: age
+      };
+    };
+    var accounts = [
+      { provider: 'GLM', account: 'zai-main', priority: '×3 · навсегда', chip: chip(true), s: 'burn', plan: '$30/мес', value: 'подписка ≈ 14× цены API',
+        windows: [win('Неделя', 'сброс 9 дек., 23:46 · через 4 д 2 ч', 17, 57, 'burn', 'сгорит при сбросе: ~38 %', 'замер 2 мин назад'),
+                  win('5 часов', 'сброс через 2 ч 10 мин', 39, 44, 'plain', 'на ~5 % ниже равномерного', 'замер 2 мин назад')] },
+      { provider: 'Claude', account: 'agent-mcp · Max', priority: 'обычный', chip: chip(false), s: 'steady', plan: '$200/мес', value: 'подписка ≈ 11× цены API',
+        windows: [win('Неделя', 'сброс 10 дек., 05:00 · через 4 д 7 ч', 21, 61, 'plain', 'расход по плану', 'замер 1 мин назад'),
+                  win('Fable 5.2, неделя', 'отдельный лимит модели', 0, 61, 'err', 'исчерпано до сброса', 'замер 1 мин назад')],
+        hasCredits: true, credits: 'полный сброс · 5 ч + неделя · сгорает через 6 д' },
+      { provider: 'Codex', account: 'chatgpt-pro', priority: 'обычный', chip: chip(false), s: 'steady', plan: '$200/мес', value: 'подписка ≈ 9× цены API',
+        windows: [win('Неделя', 'сброс 10 дек., 10:22 · через 4 д 12 ч', 19, 64, 'plain', 'на ~2 % ниже равномерного', 'замер 3 мин назад'),
+                  win('5 часов', 'сброс через 3 ч 41 мин', 78, 74, 'plain', 'расход по плану', 'замер 3 мин назад')] },
+      { provider: 'OpenCode Go', account: 'go', priority: 'обычный', chip: chip(false), s: 'conserve', plan: '$10/мес', value: 'подписка ≈ 3× цены API',
+        windows: [win('Неделя', 'сброс 7 дек., 00:00 · через 1 д 2 ч', 95, 15, 'err', 'закончится раньше сброса', 'замер 5 мин назад')] },
+      { provider: 'Claude', account: 'owner-claude-personal', priority: 'только наблюдение', chip: chip(false), s: 'observe', plan: 'цена не указана', value: 'Agent Run её не использует',
+        windows: [win('Неделя', 'сброс 11 дек., 08:00', 66, 64, 'plain', 'расход по плану', 'замер 4 мин назад')] }
+    ].map(function (c) {
+      var key = c.account, planOpen = S.planOpen === key;
+      c.state = st[c.s][0]; c.dot = dot(st[c.s][1]); c.badge = badge + '; margin-left: auto'; c.hasCredits = !!c.hasCredits;
+      c.planOpen = planOpen; c.planExpanded = String(planOpen); c.price = (c.plan.match(/[0-9]+/) || [''])[0];
+      c.togglePlan = function () { self.setState({ planOpen: planOpen ? null : key }); };
+      return c;
+    });
+    return { order: order, accounts: accounts, factors: factors, expiries: expiries, close: close };
+  }
+}
+</script>
+</body>
+</html>

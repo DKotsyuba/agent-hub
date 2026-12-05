@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Сессия — Результат</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.55">
+<dc-import name="Sidebar" active="sessions" hint-size="232px,100vh"></dc-import>
+<dc-import name="SessionList" selected="{{ 3 }}" hint-size="400px,100vh"></dc-import>
+<main style="flex: 999 1 520px; min-width: 0; padding: 16px 28px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+<dc-import name="SessionHead" tab="result" finished="{{ true }}" hint-size="100%,170px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: oklch(0.708 0 0)">
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid oklch(1 0 0 / 10%)"><span style="width: 6px; height: 6px; border-radius: 3px; background: oklch(0.765 0.177 163.223)"></span>проверенный результат</span>
+<span>получен через finish · 10:47 · исполнение 1 · SHA-256 2829066e…</span>
+<button type="button" style="margin-left: auto; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid oklch(1 0 0 / 10%); background: transparent; color: oklch(0.985 0 0); font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16V6a2 2 0 0 1 2-2h10"></path></svg>Копировать результат</button>
+</div>
+
+<article style="background: oklch(0.205 0 0); border: 1px solid oklch(1 0 0 / 10%); border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; max-width: 900px">
+<p style="margin: 0"><b>Status: done.</b> Implemented Agent Run 0.38.3 crash recovery for a Codex child that failed before its first native turn. Provider admission mints the child's fork selector and records its original owner in <span class="mono" style="font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: oklch(0.269 0 0)">crash_recovery_admitted</span>, while Codex persists the returned thread id only after the inventory check.</p>
+<h3 style="margin: 6px 0 0; font-size: 15px">Changes</h3>
+<ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px">
+<li class="mono" style="font-size: 12.5px">crates/agent-run-core/src/service.rs</li>
+<li class="mono" style="font-size: 12.5px">crates/agent-run-store/src/provider_admission.rs</li>
+<li class="mono" style="font-size: 12.5px">crates/agent-run-core/tests/codex_resume.rs</li>
+</ul>
+<h3 style="margin: 6px 0 0; font-size: 15px">Checks</h3>
+<div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: oklch(0.765 0.177 163.223)"></span><span class="mono" style="font-size: 12.5px">cargo nextest run -p agent-run-core codex_resume</span><span style="color: oklch(0.708 0 0)">33 passed</span></div>
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: oklch(0.765 0.177 163.223)"></span><span class="mono" style="font-size: 12.5px">cargo clippy --workspace -D warnings</span><span style="color: oklch(0.708 0 0)">passed</span></div>
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: oklch(0.704 0.191 22.216)"></span><span class="mono" style="font-size: 12.5px">cargo nextest -p agent-run-core -p agent-run-store</span><span style="color: oklch(0.708 0 0)">host-only failures</span></div>
+</div>
+</article>
+
+<details style="max-width: 900px; border: 1px solid oklch(1 0 0 / 10%); border-radius: 10px; padding: 10px 14px; font-size: 13px">
+<summary style="cursor: pointer; color: oklch(0.708 0 0)">Источник · Agent Run · сведения о сборе</summary>
+<div style="display: grid; grid-template-columns: 160px 1fr; gap: 4px 12px; padding-top: 8px"><span style="color: oklch(0.708 0 0)">Ресурс</span><span class="mono" style="font-size: 12.5px">run.answer</span><span style="color: oklch(0.708 0 0)">Наблюдение</span><span>10:47:20</span><span style="color: oklch(0.708 0 0)">Состояние</span><span>доступно</span></div>
+</details>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

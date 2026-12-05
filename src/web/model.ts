@@ -176,3 +176,9 @@ export function modelTitle(model: string) {
   if (claude) return `Claude ${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}.${claude[3]}`;
   return model.replace(/^gpt-/i, 'GPT-').replace(/^glm-/i, 'GLM-').replace(/^deepseek-/i, 'DeepSeek ');
 }
+
+
+/** Pairs a reported model with its reasoning effort or an explicit unknown marker. */
+export function sessionModel(model: string | null | undefined, effort: string | null | undefined) {
+  return model ? modelTitle(model) + ' · ' + (effort?.trim() || '—') : null;
+}

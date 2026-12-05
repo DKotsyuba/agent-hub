@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Пул — Участники</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+<dc-import name="Sidebar" active="pools" hint-size="232px,100vh"></dc-import>
+<dc-import name="PoolList" hint-size="380px,100vh"></dc-import>
+<main style="flex: 999 1 520px; min-width: 0; padding: 16px 28px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<dc-import name="PoolHead" tab="members" hint-size="100%,170px"></dc-import>
+<div style="display: flex; gap: 10px; font-size: 12px; color: oklch(0.708 0 0)"><span>3 участника · ревизия 71</span></div>
+<div style="display: flex; flex-direction: column; border: 1px solid oklch(1 0 0 / 10%); border-radius: 12px; overflow: hidden; background: oklch(0.205 0 0)">
+<sc-for list="{{members}}" as="m" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; border-top: 1px solid oklch(1 0 0 / 10%)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; border-radius: 999px; border: 1px solid oklch(1 0 0 / 10%); font-size: 12px"><span style="{{m.dot}}"></span>{{m.status}}</span>
+<span style="font-weight: 600">{{m.name}}</span><span style="color: oklch(0.708 0 0)">{{m.role}}</span>
+<sc-if value="{{m.held}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; padding: 0 8px; border-radius: 999px; background: color-mix(in oklch, oklch(0.704 0.191 22.216) 20%, transparent); color: oklch(0.704 0.191 22.216)">недоставлено: 2 с 10:41</span></sc-if>
+<a href="SessionHistory.dc.html" style="margin-left: auto; color: oklch(0.985 0 0); font-size: 13px">Открыть сессию</a>
+</div>
+<div class="mono" style="font-size: 12px; color: oklch(0.708 0 0)">{{m.model}}</div>
+<div style="font-size: 13px">{{m.task}}</div>
+<div style="font-size: 12px; color: oklch(0.708 0 0)">{{m.since}}</div>
+</div>
+</sc-for>
+</div>
+<details style="font-size: 12px; color: oklch(0.708 0 0)"><summary style="cursor: pointer">Источник · Agent Pool · сведения о сборе</summary><div style="padding-top: 6px">pool.get · наблюдение 22:41:05 · доступно · ключ состава r3-9f1c</div></details>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var ok = 'oklch(0.765 0.177 163.223)', warn = 'oklch(0.828 0.189 84.429)';
+    var M = [
+      ['Pebbled Vine', 'писатель', 'выполняется', ok, 'claude-sonnet-5-5 · high · traidL', 'Writer: implements stand 1.0 code, golden tests, performance fixes, STAND.md and the dev rerun; fixes every reviewer finding.', 'запущен 10:43 · работает 39 мин', false],
+      ['Cobalt Ivy', 'ревьюер A', 'ждёт событий', warn, 'claude-opus-5-5 · xhigh · traidL', 'Reviewer A: adversarial review of every change: accounting, execution semantics, lookahead, determinism; attack tests only under checks/stand/review-opus.', 'запущен 10:43 · ждёт 6 мин', true],
+      ['Young Fennel', 'ревьюер B', 'выполняется', ok, 'gpt-6.2-sol · xhigh · traidL', 'Reviewer B: adversarial review of every change: Nautilus integration, performance and superlinear behaviour, partial fills, funding/delisting edge cases.', 'восстановлен 10:53 · работает 29 мин', false]
+    ];
+    return { members: M.map(function (m) { return { name: m[0], role: m[1], status: m[2], dot: 'width: 6px; height: 6px; border-radius: 3px; background: ' + m[3], model: m[4], task: m[5], since: m[6], held: m[7] }; }) };
+  }
+}
+</script>
+</body>
+</html>

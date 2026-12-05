@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Темы и токены</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width: 1200px; height: 900px; box-sizing: border-box; padding: 40px; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Темы Хаба</h1>
+<p style="margin: 0; color: oklch(0.708 0 0)">Палитры shadcn/ui: Neutral по умолчанию, Zinc и Stone на выбор. Только тёмный режим. Цвет только в статусах.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
+<sc-for list="{{palettes}}" as="p" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 8px"><span style="font-weight: 600; font-size: 16px">{{p.name}}</span><span style="color: oklch(0.708 0 0); font-size: 12px">{{p.note}}</span></div>
+<sc-for list="{{p.modes}}" as="m" hint-placeholder-count="2">
+<div style="{{m.frame}}">
+<div style="display: flex; align-items: center; justify-content: space-between"><span style="font-weight: 500">{{m.label}}</span><span style="{{m.button}}">Кнопка</span></div>
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{m.sw}}" as="s" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; gap: 4px"><div style="{{s.style}}"></div><span class="mono" style="font-size: 10px; opacity: 0.75">{{s.name}}</span></div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 40px; padding-top: 8px; border-top: 1px solid oklch(1 0 0 / 10%)">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="color: oklch(0.708 0 0); font-size: 12px">Статусы</span>
+<div style="display: flex; gap: 14px">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 4px; background: oklch(0.765 0.177 163.223)"></span>работает</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 4px; background: oklch(0.828 0.189 84.429)"></span>внимание</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 4px; background: oklch(0.704 0.191 22.216)"></span>ошибка</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 4px; background: oklch(0.708 0 0)"></span>завершён</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="color: oklch(0.708 0 0); font-size: 12px">Шрифты</span>
+<span style="font-size: 20px; font-weight: 600; letter-spacing: -0.02em">Geist — заголовки и текст</span>
+<span class="mono" style="font-size: 14px">Geist Mono — ID, модели, код 0123</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="color: oklch(0.708 0 0); font-size: 12px">Скругления</span>
+<div style="display: flex; gap: 10px; align-items: flex-end">
+<div style="width: 44px; height: 44px; border-radius: 6px; border: 1px solid oklch(1 0 0 / 20%)"></div>
+<div style="width: 44px; height: 44px; border-radius: 8px; border: 1px solid oklch(1 0 0 / 20%)"></div>
+<div style="width: 44px; height: 44px; border-radius: 12px; border: 1px solid oklch(1 0 0 / 20%)"></div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var P = [
+      ['Neutral', 'по умолчанию', { bg: 'oklch(0.145 0 0)', card: 'oklch(0.205 0 0)', muted: 'oklch(0.269 0 0)', mfg: 'oklch(0.708 0 0)', fg: 'oklch(0.985 0 0)', primary: 'oklch(0.922 0 0)', pfg: 'oklch(0.205 0 0)' }, { bg: 'oklch(1 0 0)', card: 'oklch(0.985 0 0)', muted: 'oklch(0.97 0 0)', mfg: 'oklch(0.556 0 0)', fg: 'oklch(0.145 0 0)', primary: 'oklch(0.205 0 0)', pfg: 'oklch(0.985 0 0)' }],
+      ['Zinc', 'холодный', { bg: 'oklch(0.141 0.005 285.823)', card: 'oklch(0.21 0.006 285.885)', muted: 'oklch(0.274 0.006 286.033)', mfg: 'oklch(0.705 0.015 286.067)', fg: 'oklch(0.985 0 0)', primary: 'oklch(0.92 0.004 286.32)', pfg: 'oklch(0.21 0.006 285.885)' }, { bg: 'oklch(1 0 0)', card: 'oklch(0.985 0 0)', muted: 'oklch(0.967 0.001 286.375)', mfg: 'oklch(0.552 0.016 285.938)', fg: 'oklch(0.141 0.005 285.823)', primary: 'oklch(0.21 0.006 285.885)', pfg: 'oklch(0.985 0 0)' }],
+      ['Stone', 'тёплый', { bg: 'oklch(0.147 0.004 49.25)', card: 'oklch(0.216 0.006 56.043)', muted: 'oklch(0.268 0.007 34.298)', mfg: 'oklch(0.709 0.01 56.259)', fg: 'oklch(0.985 0.001 106.423)', primary: 'oklch(0.923 0.003 48.717)', pfg: 'oklch(0.216 0.006 56.043)' }, { bg: 'oklch(1 0 0)', card: 'oklch(0.985 0.001 106.423)', muted: 'oklch(0.97 0.001 106.424)', mfg: 'oklch(0.553 0.013 58.071)', fg: 'oklch(0.147 0.004 49.25)', primary: 'oklch(0.216 0.006 56.043)', pfg: 'oklch(0.985 0.001 106.423)' }]
+    ];
+    var mode = function (label, t, light) {
+      var keys = ['bg', 'card', 'muted', 'mfg', 'fg', 'primary'];
+      return {
+        label: label,
+        frame: 'display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: ' + t.bg + '; color: ' + t.fg + '; border: 1px solid ' + (light ? 'oklch(0.922 0 0)' : 'oklch(1 0 0 / 10%)'),
+        button: 'padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 500; background: ' + t.primary + '; color: ' + t.pfg,
+        sw: keys.map(function (k) { return { name: k, style: 'height: 34px; border-radius: 6px; background: ' + t[k] + '; border: 1px solid ' + (light ? 'oklch(0.922 0 0)' : 'oklch(1 0 0 / 12%)') }; })
+      };
+    };
+    return { palettes: P.map(function (p) { return { name: p[0], note: p[1], modes: [mode('Тёмная', p[2], false)] }; }) };
+  }
+}
+</script>
+</body>
+</html>

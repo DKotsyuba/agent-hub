@@ -3,6 +3,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './web/App';
 import { LocaleProvider } from './i18n';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
 import './app.css';
 import './web/web.css';
 

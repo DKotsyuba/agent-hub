@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Пул — Критерии</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+<dc-import name="Sidebar" active="pools" hint-size="232px,100vh"></dc-import>
+<dc-import name="PoolList" hint-size="380px,100vh"></dc-import>
+<main style="flex: 999 1 520px; min-width: 0; padding: 16px 28px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<dc-import name="PoolHead" tab="criteria" hint-size="100%,170px"></dc-import>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: oklch(0.708 0 0)"><label for="pf" style="position: absolute; left: -9999px">Предложение</label><select id="pf" style="height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid oklch(1 0 0 / 10%); background: oklch(0.145 0 0); color: oklch(0.985 0 0); font: inherit; font-size: 12px"><option>Все предложения</option><option>prop-4 · заморозка 68540f2</option><option>prop-2 · NEEDS.md v2</option></select><span>5 критериев · ревизия 71</span></div>
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
+<article style="display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; border-radius: 12px; background: oklch(0.205 0 0); border: 1px solid oklch(1 0 0 / 10%)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="font-weight: 600">{{c.title}}</span><span class="mono" style="color: oklch(0.708 0 0); font-size: 12px">{{c.id}}</span><span style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; border-radius: 999px; border: 1px solid oklch(1 0 0 / 10%); font-size: 12px"><span style="{{c.dot}}"></span>{{c.state}}</span></div>
+<div style="font-size: 13px">{{c.text}}</div>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: oklch(0.708 0 0)"><span>{{c.proposal}}</span><span>{{c.time}}</span><span>основание: {{c.evidence}}</span></div>
+</article>
+</sc-for>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var ok = 'oklch(0.765 0.177 163.223)', mfg = 'oklch(0.708 0 0)';
+    var C = [
+      ['Покрыты все текущие потребности', 'C1', 'выполнено', ok, 'Market, limit, stop, stop-limit, MIT, trailing, brackets with OCO children, reduce-only, partial fills with a participation cap, funding, delisting, multi-symbol books.', 'prop-4', '10:57', 'NEEDS.md v2 + goldens 114/114'],
+      ['Golden-тест на каждое правило', 'C2', 'выполнено', ok, 'Every execution rule in STAND.md has at least one hand-computed golden test.', 'prop-4', '10:57', 'checks/stand/goldens'],
+      ['Линейная стоимость', 'C3', 'выполнено', ok, 'Benchmark windows 1 month, 1 year, 3 years show linear cost in candle count.', 'prop-4', '10:25', 'test_growth: 0,58 → 0,67 мс/свеча'],
+      ['Атаки ревьюеров зелёные', 'C4', 'ожидает', 'oklch(0.828 0.189 84.429)', 'Both reviewers report their attack suites green on the frozen candidate.', 'prop-4', '11:03', 'ревьюер A — да; ревьюер B — проверяет'],
+      ['Отступления описаны', 'C5', 'выполнено', ok, 'STAND.md documents every deviation from the reference, including finding 23.', 'prop-4', '10:29', 'STAND.md, раздел Deviations']
+    ];
+    return { cards: C.map(function (c) { return { title: c[0], id: c[1], state: c[2], dot: 'width: 6px; height: 6px; border-radius: 3px; background: ' + c[3], text: c[4], proposal: c[5], time: c[6], evidence: c[7] }; }) };
+  }
+}
+</script>
+</body>
+</html>

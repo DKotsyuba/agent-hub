@@ -2,13 +2,14 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, HelpCircle, Timer, X } from 'lucide-react';
 import type { Observation, TaskGroup, TaskStats } from '@agent-hub/domain';
-import { Choice, Panel } from '../components/hub-primitives';
+import { Panel } from '../components/hub-primitives';
 import {
   sortTaskGroups, taskDuration, taskOutcomes, taskPeriod, taskQuotaPeriods, toggleTaskSort,
   type TaskDirection, type TaskOutcomePart, type TaskSort,
 } from '../../packages/view-model/src/index';
+import { EmptyState } from './empty';
 import { client, useRead } from './data';
-import { ReadState, useWebText } from './ui';
+import { ReadState, SegmentedFilter, useWebText } from './ui';
 
 /** Status-tone dot of each outcome; the text carries identity and the color only repeats it. */
 const OUTCOME_TONE: Record<TaskOutcomePart['name'], string> = {
@@ -27,7 +28,6 @@ function fill(text: string, values: Record<string, string | number>): string {
 
 /** Neutral notice for a window without statistics; unsupported_method reads as "not served yet", not as a failure. */
 export function TasksNotice({ observation }: { observation: Observation | undefined }) {
-  const { label } = useWebText();
   const outcome = observation?.outcome;
   const unsupported = outcome === 'unavailable' && observation?.issue?.code === 'unsupported-method';
   const message = unsupported ? 'Agent Stats does not serve task statistics yet'
@@ -35,14 +35,14 @@ export function TasksNotice({ observation }: { observation: Observation | undefi
     : outcome === 'partial' ? 'Agent Stats query too large'
     : outcome === 'invalid' ? 'Agent Stats invalid'
     : outcome === 'incompatible' ? 'Agent Stats incompatible' : 'Task statistics unavailable';
-  return <p className={unsupported || outcome === 'missing' || outcome === 'ok' ? 'web-empty' : 'web-warning'} role="status">{label(message)}</p>;
+  return <EmptyState title={message} />;
 }
 
 /** One sortable table per grouping. The header names each column once; phones keep the key numbers as expandable cards. */
 export function TaskTable({ data }: { data: TaskStats }) {
   const { label, n, percent, date, tag } = useWebText();
   const [sort, setSort] = useState<{ column: TaskSort; dir: TaskDirection }>({ column: 'count', dir: 'desc' });
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const groups = data.groups;
   const periods = taskQuotaPeriods(groups);
   const hasCost = groups.some(group => (group.priced ?? 0) > 0);
@@ -98,8 +98,8 @@ export function TaskTable({ data }: { data: TaskStats }) {
   return <>
     <p className="tasks-meta">{label('Tasks period ' + data.window)} · {fill(label('Since {date}'), { date: since })} · {percentileNote(data.percentile_method)}</p>
     {missing.length > 0 && <p className="tasks-notes">{missing.map(label).join(' · ')}</p>}
-    <div className="tasks-scroll"><table className="tasks-table">
-      <thead><tr>
+    <div className="tasks-scroll"><table className="tasks-table" role="table" aria-label={label('Task statistics')}>
+      <thead role="rowgroup"><tr role="row">
         <th scope="col" data-column="model" className="tasks-key"
           aria-sort={sort.column === 'model' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
           <button type="button" onClick={() => setSort(current => toggleTaskSort('model', current))}>{label('Tasks model')}
@@ -119,14 +119,15 @@ export function TaskTable({ data }: { data: TaskStats }) {
         {head('test_reruns_without_edit', label('Test reruns without edit'))}
         {head('shell_reads', label('Shell reads'))}
       </tr></thead>
-      <tbody>{sortTaskGroups(groups, sort.column, sort.dir).map((group, index) => {
+      <tbody role="rowgroup">{sortTaskGroups(groups, sort.column, sort.dir).map(group => {
         const wall = group.dist.wall_s;
         const reasoning = group.dist.reasoning_tokens.p50 ?? 0;
         const sub = detail(group);
-        const expanded = open === index;
-        return <tr key={JSON.stringify(group.key)} className="tasks-row" data-open={expanded || undefined}>
+        const id = JSON.stringify(group.key);
+        const expanded = open === id;
+        return <tr key={id} className="tasks-row" role="row" data-open={expanded || undefined}>
           <th scope="row" className="tasks-key"><strong>{group.key.model}</strong>{sub !== null && <small>{sub}</small>}
-            <button type="button" className="tasks-more" aria-expanded={expanded} aria-controls={'tasks-more-' + index} onClick={() => setOpen(expanded ? null : index)}>
+            <button type="button" className="tasks-more" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : id)}>
               {label('More metrics')}<ChevronDown size={14} aria-hidden="true" /></button>
           </th>
           <td data-column="count" className="tasks-cell tasks-num" data-primary>
@@ -193,14 +194,14 @@ export function Tasks() {
   return <Panel title={label('Task statistics')} className="tasks-panel">
     <div className="web-panel-body">
       <div className="speed-filters">
-        <div className="speed-filter"><span>{label('Period filter')}</span><Choice label={label('Period filter')} value={window} options={[
+        <SegmentedFilter label={label('Period filter')} value={window} options={[
           ['7d', label('Tasks period 7d')], ['30d', label('Tasks period 30d')],
-        ]} onChange={value => setWindow(value as TaskStats['window'])} /></div>
-        <div className="speed-filter"><span>{label('Grouping')}</span><Choice label={label('Grouping')} value={grouping} options={[
+        ]} onChange={value => setWindow(value as TaskStats['window'])} />
+        <SegmentedFilter label={label('Grouping')} value={grouping} options={[
           ['model', label('Tasks model')], ['model+tier', label('Model + tier')], ['model+effort', label('Model + effort')], ['provider+model', label('Provider + model')],
-        ]} onChange={value => setGrouping(value as TaskStats['group_by'])} /></div>
+        ]} onChange={value => setGrouping(value as TaskStats['group_by'])} />
       </div>
-      <ReadState read={read}>{({ data, observations }) => data && observations[0]?.outcome === 'ok'
+      <ReadState read={read}>{({ data, observations }) => data && data.groups.length > 0 && observations[0]?.outcome === 'ok'
         ? <TaskTable key={key} data={data} /> : <TasksNotice observation={observations[0]} />}</ReadState>
     </div>
   </Panel>;

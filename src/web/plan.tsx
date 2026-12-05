@@ -1,7 +1,7 @@
 /** Owner plan prices on the Quota page: one compact line per account card and a small inline editor.
  * Agent Quota owns the plans and decides who may write; the Hub only proxies the owner's action and refreshes the card. */
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { Pencil, LoaderCircle } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { PLAN_NOTE_LIMIT, planNoteBytes, validPlanPrice, type PlanPeriod, type PlanWrite } from '../../packages/domain/src/index';
 import { planView, type PlanPrice, type PlanView } from '../../packages/view-model/src/index';
 import { Button } from '../components/ui/button';
@@ -116,7 +116,7 @@ export function PlanLine({ account, title, view, snapshotPlan, reload, onSaved }
       {editable && <button type="button" className="web-priority-edit" aria-expanded={editing}
         aria-label={label('Plan edit') + ' · ' + title} title={label('Plan edit')}
         onClick={() => { setStatus({ phase: 'idle' }); setEditing(editing ? false : true); }}>
-        <Pencil size={16} aria-hidden="true" /></button>}
+        {label('Edit plan price')}</button>}
     </p>
     {editable && editing && <PlanEditor key={account} title={title} plan={stored ?? snapshotPlan ?? null} busy={status.phase === 'working'}
       status={statusLine} onCancel={() => setEditing(false)}

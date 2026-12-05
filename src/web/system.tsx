@@ -1,12 +1,16 @@
 /** System tab: readable host totals with live sparklines and a sortable, filterable process table. */
 import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import { SYSTEM_LIMITS, type ApiResponse, type SystemDirection, type SystemFilter, type SystemProcess, type SystemSnapshot, type SystemSort } from '@agent-hub/domain';
 import { defaultDirection, filterProcesses, sortProcesses, toggleSort } from '../../packages/view-model/src/index';
 import { Button } from '../components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { EmptyState } from './empty';
+import { DiskTreePanel, DockerPanel } from './SystemStorage';
 import { Input } from '../components/ui/input';
-import { Choice, Panel } from '../components/hub-primitives';
+import { Choice } from '../components/hub-primitives';
 import { client, errorCode, LiveContext } from './data';
+import { sessionModel } from './model';
 import { Link, sessionHref, useWebText } from './ui';
 
 /** Delay after a completed read; the observer itself samples CPU over one second, so rows refresh about every two. */
@@ -108,6 +112,23 @@ function UsageBar({ percent, title }: { percent: number | null; title: string })
   </div>;
 }
 
+/** Displays the observed disk capacity and the names of any additional mounts. */
+function DiskTile({ data, compact = false }: { data: SystemSnapshot | null; compact?: boolean }) {
+  const { label, tag } = useWebText();
+  const bytes = useBytes();
+  const pct = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
+  const disk = data?.disk ?? null;
+  const diskShare = disk && disk.totalBytes > 0 ? disk.usedBytes / disk.totalBytes * 100 : null;
+  const diskDetail = disk ? label('System free') + ' ' + bytes(disk.availableBytes) + ' · ' + (diskShare === null ? '—' : pct.format(diskShare) + ' %') : '—';
+  const capacity = disk ? label('System of') + ' ' + bytes(disk.totalBytes) : '';
+  return <Tile title={label('System disk usage')} value={disk ? bytes(disk.usedBytes) + (compact ? '' : ' ' + capacity) : '—'}
+      detail={compact && disk ? capacity : diskDetail}>
+      <UsageBar percent={diskShare} title={label('System disk usage') + (disk ? ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '')} />
+      {disk && data?.disks?.length ? <span className="web-muted system-disk-others" title={data.disks.map(other => other.mountPoint).join(', ')}
+        >{data.disks.map(other => other.mountPoint + ' ' + bytes(other.usedBytes) + ' ' + label('System of') + ' ' + bytes(other.totalBytes)).join(' · ')}</span> : null}
+    </Tile>;
+}
+
 /** Host CPU, memory, disk, load and counts with five-minute sparklines. */
 export function SystemTotals({ data, history }: { data: SystemSnapshot; history: readonly SystemPoint[] }) {
   const { label, tag } = useWebText();
@@ -117,9 +138,6 @@ export function SystemTotals({ data, history }: { data: SystemSnapshot; history:
   const n = new Intl.NumberFormat(tag);
   const busy = Math.max(0, 100 - data.cpu.idle);
   const { memory } = data;
-  const disk = data.disk ?? null;
-  const diskShare = disk && disk.totalBytes > 0 ? disk.usedBytes / disk.totalBytes * 100 : null;
-  const diskDetail = disk ? label('System free') + ' ' + bytes(disk.availableBytes) + ' · ' + (diskShare === null ? '—' : pct.format(diskShare) + ' %') : '—';
   return <div className="web-metrics system-totals">
     <Tile title={label('System CPU usage')} value={pct.format(busy) + ' %'}
       detail={label('System user short') + ' ' + pct.format(data.cpu.user) + ' % · ' + label('System system short') + ' ' + pct.format(data.cpu.system) + ' % · ' + label('System idle short') + ' ' + pct.format(data.cpu.idle) + ' %'}>
@@ -129,12 +147,7 @@ export function SystemTotals({ data, history }: { data: SystemSnapshot; history:
       detail={label('System cached') + ' ' + bytes(memory.cachedBytes) + ' · ' + label('System swap') + ' ' + (memory.swapTotalBytes ? bytes(memory.swapUsedBytes) + ' ' + label('System of') + ' ' + bytes(memory.swapTotalBytes) : '—')}>
       <Sparkline points={history} pick={point => point.memory} title={label('System memory history')} />
     </Tile>
-    <Tile title={label('System disk usage')} value={disk ? bytes(disk.usedBytes) + ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '—'}
-      detail={diskDetail}>
-      <UsageBar percent={diskShare} title={label('System disk usage') + (disk ? ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '')} />
-      {disk && data.disks?.length ? <span className="web-muted system-disk-others" title={data.disks.map(other => other.mountPoint).join(', ')}
-        >{data.disks.map(other => other.mountPoint + ' ' + bytes(other.usedBytes) + ' ' + label('System of') + ' ' + bytes(other.totalBytes)).join(' · ')}</span> : null}
-    </Tile>
+    <DiskTile data={data} />
     <Tile title={label('System load')} value={data.load ? data.load.map(value => dec.format(value)).join(' · ') : '—'}
       detail={label('System load detail').replace('{count}', n.format(data.cpuCount))} />
     <Tile title={label('System processes')} value={n.format(data.processCount)}
@@ -149,7 +162,7 @@ function AgentCell({ agent }: { agent: SystemProcess['agent'] }) {
   const title = [agent.name, agent.id, agent.runtime, agent.model, label(agent.via === 'process' ? 'System agent direct' : 'System agent descendant')].filter(Boolean).join(' · ');
   return <span className="system-agent" title={title}>
     <Link href={sessionHref(agent.id)} className="web-link">{agent.name ?? agent.id.slice(-10)}</Link>
-    {agent.model && <small className="web-muted">{agent.model}</small>}
+    {agent.model && <small className="web-muted">{sessionModel(agent.model, null)}</small>}
   </span>;
 }
 
@@ -231,9 +244,11 @@ export function SystemNotice({ outcome }: { outcome: string | undefined }) {
 }
 
 /** Owns the query, visibility-scoped polling and client-side history. */
-export function SystemMonitor() {
+export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
   const { label, tag } = useWebText();
   const { visible, refresh, reportRead } = useContext(LiveContext);
+  const [tab, setTab] = useState('disk');
+  const [expanded, setExpanded] = useState(true);
   const [sort, setSort] = useState<{ sort: SystemSort; dir: SystemDirection }>({ sort: 'cpu', dir: 'desc' });
   const [filter, setFilter] = useState<SystemFilter>('all');
   const [search, setSearch] = useState('');
@@ -247,13 +262,14 @@ export function SystemMonitor() {
     const timer = window.setTimeout(() => setQ(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const key = JSON.stringify([sort.sort, sort.dir, filter, q, limit]);
+  const processesVisible = tab === 'processes' && expanded;
+  const key = JSON.stringify([sort.sort, sort.dir, filter, q, limit, processesVisible]);
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
     let timer: number | undefined;
     let delay = SYSTEM_POLL_MS;
-    const query = { sort: sort.sort, dir: sort.dir, filter, q: q || undefined, limit };
+    const query = { sort: sort.sort, dir: sort.dir, filter, q: q || undefined, limit: processesVisible ? limit : 1 };
     /** Reads once, keeps the last good value on failure and schedules the next read after settlement. */
     const tick = async () => {
       try {
@@ -287,12 +303,24 @@ export function SystemMonitor() {
     {read.error && <p className="web-warning" role="status">{label(read.error)}</p>}
     {!read.value && !read.error && <p className="web-muted" role="status">{label('Loading')}</p>}
     {read.value && !data && <SystemNotice outcome={outcome} />}
-    {data && <>
-      <Panel title={label('System overview')} className="system-panel">
-        <div className="web-panel-body"><SystemTotals data={data} history={history} /></div>
-      </Panel>
-      <Panel title={label('System processes')} className="system-panel">
-        <div className="web-panel-body">
+    {data && <SystemTotals data={data} history={history} />}
+    <Tabs value={tab} onValueChange={value => { setTab(value); setExpanded(true); }} className="panel system-panel">
+      <div className="collector-heading">
+        <TabsList className="collector-tabs" aria-label={label('System views')}>
+          <TabsTrigger value="disk">{label('Disk tree')}</TabsTrigger>
+          <TabsTrigger value="processes">{label('System processes')}</TabsTrigger>
+          <TabsTrigger value="docker">Docker</TabsTrigger>
+        </TabsList>
+        <Button type="button" variant="ghost" size="icon" aria-expanded={expanded} aria-controls="system-collector-body"
+          aria-label={label(expanded ? 'System collapse' : 'System expand')} onClick={() => setExpanded(value => !value)}>
+          <ChevronDown className="collector-chevron" size={18} aria-hidden="true" />
+        </Button>
+      </div>
+      <div id="system-collector-body" hidden={!expanded}>
+        <TabsContent value="disk"><DiskTreePanel fixture={fixture} /></TabsContent>
+        <TabsContent value="docker"><DockerPanel fixture={fixture} /></TabsContent>
+        <TabsContent value="processes" className="web-panel-body">
+          {!data && !read.error && !read.value ? <p role="status">{label('Loading')}</p> : !data ? <EmptyState title="System source unavailable" description="Process unavailable description" /> : <>
           <div className="system-controls">
             <label className="web-search system-search">{label('Search')}
               <Input type="search" maxLength={200} value={search} placeholder={label('System search hint')} onChange={event => setSearch(event.target.value)} />
@@ -309,21 +337,23 @@ export function SystemMonitor() {
           {agentsNote && <p className="web-muted system-note">{agentsNote}</p>}
           {rows.length ? <ProcessTable rows={rows} sort={sort.sort} dir={sort.dir} now={data.sampledAtMs}
             onSort={column => setSort(current => toggleSort(current, column))} />
-            : <p className="web-empty">{label('System no matches')}</p>}
+            : <EmptyState title="System no matches" action={(filter !== 'all' || search) &&
+              <Button variant="outline" onClick={() => { setFilter('all'); setSearch(''); setQ(''); setLimit(SYSTEM_LIMITS.default); }}>{label('Reset filters')}</Button>} />}
           <div className="system-more">
             <span className="web-muted">{label('System shown').replace('{shown}', n.format(rows.length)).replace('{total}', n.format(data.matched))}</span>
             {data.matched > data.items.length && limit < SYSTEM_LIMITS.max && <Button type="button" variant="outline" size="sm"
               onClick={() => setLimit(value => Math.min(SYSTEM_LIMITS.max, value + SYSTEM_LIMITS.default))}>{label('System show more')}</Button>}
           </div>
-        </div>
-      </Panel>
-    </>}
+          </>}
+        </TabsContent>
+      </div>
+    </Tabs>
   </div>;
 }
 
 /** Overview widget: the System tab's host totals with live sparklines, linking to the full monitor.
  * It reads one row only, so the poll stays cheap while the Overview is visible. */
-export function SystemOverviewWidget() {
+export function SystemOverviewWidget({ children }: { children: ReactNode }) {
   const { label } = useWebText();
   const { visible, refresh } = useContext(LiveContext);
   const [data, setData] = useState<SystemSnapshot | null>(null);
@@ -350,8 +380,14 @@ export function SystemOverviewWidget() {
     void tick();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [visible, refresh]);
-  if (!data) return null;
-  return <Panel title={label('System overview')} className="system-panel" extra={<Link className="web-link" href="/system">{label('System monitor')}</Link>}>
-    <div className="web-panel-body"><SystemTotals data={data} history={history} /></div>
-  </Panel>;
+  return <>
+    <div className="overview-top-tiles">
+      {children}
+      <Link href="/system" className="overview-disk-link"><DiskTile data={data} compact /></Link>
+    </div>
+    {data && <details className="web-expand overview-system-details">
+      <summary>{label('System overview')}</summary>
+      <SystemTotals data={data} history={history} />
+    </details>}
+  </>;
 }

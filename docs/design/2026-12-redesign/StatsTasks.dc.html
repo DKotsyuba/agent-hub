@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Статистика — задачи</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+<dc-import name="Sidebar" active="stats" hint-size="232px,100vh"></dc-import>
+<main style="flex: 999 1 640px; min-width: 0; padding: 24px 32px 40px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; max-width: 1240px">
+<div style="display: flex; flex-direction: column; gap: 4px"><div style="color: oklch(0.708 0 0); font-size: 13px">dobi / Статистика</div><h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Статистика</h1></div>
+<nav aria-label="Разделы статистики" style="display: flex; gap: 22px; border-bottom: 1px solid oklch(1 0 0 / 10%)"><a href="StatsSpeed.dc.html" style="padding: 8px 0 10px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: oklch(0.708 0 0); text-decoration: none">Скорость моделей</a><a href="StatsTasks.dc.html" aria-current="page" style="padding: 8px 0 10px; margin-bottom: -1px; border-bottom: 2px solid oklch(0.985 0 0); color: oklch(0.985 0 0); font-weight: 500; text-decoration: none">Задачи</a></nav>
+
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<div role="group" aria-label="Период" style="display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: oklch(0.269 0 0)">
+<button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: oklch(0.205 0 0); color: oklch(0.985 0 0); font: inherit; font-size: 13px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25)">7 дней</button>
+<button type="button" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: oklch(0.708 0 0); font: inherit; font-size: 13px">30 дней</button>
+</div>
+<div role="group" aria-label="Группировка" style="display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: oklch(0.269 0 0)">
+<button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: oklch(0.205 0 0); color: oklch(0.985 0 0); font: inherit; font-size: 13px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25)">Модель + уровень</button>
+<button type="button" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: oklch(0.708 0 0); font: inherit; font-size: 13px">Модель + тир</button>
+<button type="button" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: oklch(0.708 0 0); font: inherit; font-size: 13px">Провайдер + модель</button>
+</div>
+<span style="margin-left: auto; color: oklch(0.708 0 0); font-size: 12px">с 28 нояб. · 214 задач</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+<article style="background: oklch(0.205 0 0); border: 1px solid oklch(1 0 0 / 10%); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 10px"><span class="mono" style="font-weight: 500">{{g.name}}</span><span style="color: oklch(0.708 0 0); font-size: 12px">{{g.count}} задач</span><span style="margin-left: auto; font-size: 12px; color: oklch(0.708 0 0)">оценено {{g.rated}}</span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<div><div style="color: oklch(0.708 0 0); font-size: 12px">Успешность</div><div style="font-size: 20px; font-weight: 600">{{g.success}}</div></div>
+<div><div style="color: oklch(0.708 0 0); font-size: 12px">Оценка</div><div style="font-size: 20px; font-weight: 600">{{g.score}}</div></div>
+<div><div style="color: oklch(0.708 0 0); font-size: 12px">Время задачи</div><div style="font-size: 20px; font-weight: 600">{{g.wall}}</div><div class="mono" style="color: oklch(0.708 0 0); font-size: 11px">P10–P90 {{g.wallRange}}</div></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 12px; border-top: 1px solid oklch(1 0 0 / 10%)">
+<div><div style="color: oklch(0.708 0 0); font-size: 12px">Стоимость задачи</div><div class="mono" style="font-size: 15px">{{g.cost}}</div><div style="color: oklch(0.708 0 0); font-size: 11px">{{g.costNote}}</div></div>
+<div><div style="color: oklch(0.708 0 0); font-size: 12px">Квота на задачу, неделя</div><div class="mono" style="font-size: 15px">{{g.quota}}</div><div style="color: oklch(0.708 0 0); font-size: 11px">{{g.quotaNote}}</div></div>
+<div><div style="color: oklch(0.708 0 0); font-size: 12px">Токены вывода + рассуждения</div><div class="mono" style="font-size: 15px">{{g.tokens}}</div><div style="color: oklch(0.708 0 0); font-size: 11px">модель {{g.model}} · инструменты {{g.tool}}</div></div>
+</div>
+<details style="font-size: 13px; border-top: 1px solid oklch(1 0 0 / 10%); padding-top: 10px"><summary style="cursor: pointer; color: oklch(0.708 0 0)">Ещё метрики</summary>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-top: 10px"><div><div style="color: oklch(0.708 0 0); font-size: 12px">Вызовы инструментов</div><div class="mono">{{g.calls}}</div></div><div><div style="color: oklch(0.708 0 0); font-size: 12px">Повторные чтения</div><div class="mono">{{g.rereads}}</div></div><div><div style="color: oklch(0.708 0 0); font-size: 12px">Чтение через shell</div><div class="mono">{{g.shell}}</div></div><div><div style="color: oklch(0.708 0 0); font-size: 12px">Тесты без правок</div><div class="mono">{{g.reruns}}</div></div></div>
+</details>
+</article>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; color: oklch(0.708 0 0); font-size: 12px; max-width: 900px">
+<span>Время — медиана на задачу; под ним разброс P10–P90 для центральных 80 % задач.</span>
+<span>Оценка — среднее по оценённым задачам: 1 — принято с первого раза, 0,5 — после доработки, 0 — отклонено, заменено или ошибка модели.</span>
+<span>≈ Квота на задачу — оценка по калибровке, а не замер; рядом показана медианная погрешность.</span>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var G = [
+      ['glm-5.4 · low', '96', '41 из 96', '88 %', '0,82', '24 мин', '9–58 мин', '$0,94', 'по ценам API · в подписке $0,07', '≈ 0,6 %', 'погрешность ~18 %', '61 тыс.', '17 мин', '7 мин', '118', '9', '14', '3'],
+      ['gpt-6.2-sol · medium', '58', '30 из 58', '91 %', '0,87', '11 мин', '4–31 мин', '$1,62', 'по ценам API · в подписке $0,18', '≈ 0,9 %', 'погрешность ~12 %', '17 тыс.', '6 мин', '5 мин', '64', '4', '2', '1'],
+      ['gpt-6.2-sol · xhigh', '14', '9 из 14', '93 %', '0,94', '9 мин', '3–19 мин', '$3,10', 'по ценам API · в подписке $0,34', '≈ 1,7 %', 'погрешность ~15 %', '11 тыс.', '6 мин', '3 мин', '49', '3', '1', '0'],
+      ['claude-sonnet-5-5 · high', '22', '11 из 22', '86 %', '0,77', '19 мин', '6–64 мин', '$2,40', 'по ценам API · в подписке $0,22', '≈ 1,1 %', 'погрешность неизвестна', '28 тыс.', '12 мин', '7 мин', '96', '6', '0', '2']
+    ];
+    return { groups: G.map(function (g) { return { name: g[0], count: g[1], rated: g[2], success: g[3], score: g[4], wall: g[5], wallRange: g[6], cost: g[7], costNote: g[8], quota: g[9], quotaNote: g[10], tokens: g[11], model: g[12], tool: g[13], calls: g[14], rereads: g[15], shell: g[16], reruns: g[17] }; }) };
+  }
+}
+</script>
+</body>
+</html>

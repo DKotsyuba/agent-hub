@@ -53,7 +53,7 @@ test('folds columns without a sample into one note and keeps the phone card to i
   const full = render(<TaskTable data={taskStats({ window: '7d', group_by: 'model', groups: fixtureTaskGroups('model') })} />);
   assert.doesNotMatch(full, /tasks-notes/);
   assert.equal(full.match(/class="tasks-cell tasks-num" data-primary="true"/g)?.length, fixtureTaskGroups('model').length * 4);
-  assert.equal(full.match(/aria-expanded="false" aria-controls="tasks-more-\d+"/g)?.length, fixtureTaskGroups('model').length);
+  assert.equal(full.match(/aria-expanded="false"/g)?.length, fixtureTaskGroups('model').length);
 });
 test('names the added grouping dimension and the log-bucket percentile method', () => {
   const html = render(<TaskTable data={taskStats({ window: '30d', group_by: 'model+tier', percentile_method: 'log_buckets_1pct',
@@ -68,10 +68,10 @@ test('names the added grouping dimension and the log-bucket percentile method', 
 
 test('tells an unsupported producer, missing data and a failed producer apart', () => {
   const notice = (value?: Observation) => render(<TasksNotice observation={value} />);
-  assert.match(notice(observation({ outcome: 'unavailable', issue: { code: 'unsupported-method' } })), /class="web-empty" role="status">[^<]*не отдаёт статистику задач/);
-  assert.match(notice(observation({ outcome: 'missing' })), /class="web-empty" role="status">Пока мало данных/);
-  assert.match(notice(), /class="web-warning" role="status">Статистика задач недоступна/);
-  assert.match(notice(observation({ outcome: 'incompatible' })), /class="web-warning" role="status">[^<]*Agent Stats/);
+  assert.match(notice(observation({ outcome: 'unavailable', issue: { code: 'unsupported-method' } })), /data-slot="empty-title"[^>]*>[^<]*не отдаёт статистику задач/);
+  assert.match(notice(observation({ outcome: 'missing' })), /data-slot="empty-title"[^>]*>Пока мало данных/);
+  assert.match(notice(), /data-slot="empty-title"[^>]*>Статистика задач недоступна/);
+  assert.match(notice(observation({ outcome: 'incompatible' })), /data-slot="empty-title"[^>]*>[^<]*Agent Stats/);
 });
 
 test('fixture scenarios project missing, unavailable and incompatible producers', () => {

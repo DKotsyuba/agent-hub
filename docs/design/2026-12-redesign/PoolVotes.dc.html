@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Пул — Голоса</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+<dc-import name="Sidebar" active="pools" hint-size="232px,100vh"></dc-import>
+<dc-import name="PoolList" hint-size="380px,100vh"></dc-import>
+<main style="flex: 999 1 520px; min-width: 0; padding: 16px 28px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<dc-import name="PoolHead" tab="votes" hint-size="100%,170px"></dc-import>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: oklch(0.708 0 0)"><label for="vf" style="position: absolute; left: -9999px">Предложение</label><select id="vf" style="height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid oklch(1 0 0 / 10%); background: oklch(0.145 0 0); color: oklch(0.985 0 0); font: inherit; font-size: 12px"><option>prop-4 · заморозка 68540f2</option><option>Все предложения</option></select><span>2 голоса из 3 · ревизия 71</span></div>
+<sc-for list="{{votes}}" as="v" hint-placeholder-count="2">
+<article style="display: flex; flex-direction: column; gap: 8px; padding: 14px 18px; border-radius: 12px; background: oklch(0.205 0 0); border: 1px solid oklch(1 0 0 / 10%)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="font-weight: 600">{{v.member}}</span><span style="padding: 1px 10px; border-radius: 999px; background: oklch(0.922 0 0); color: oklch(0.205 0 0); font-size: 12px; font-weight: 500">{{v.vote}}</span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: oklch(0.708 0 0)"><span style="width: 6px; height: 6px; border-radius: 3px; background: oklch(0.765 0.177 163.223)"></span>{{v.validity}}</span><span class="mono" style="margin-left: auto; color: oklch(0.708 0 0); font-size: 12px">{{v.event}} · {{v.time}}</span></div>
+<div style="font-size: 12px; color: oklch(0.708 0 0)">prop-4 · проверки: выполнено {{v.met}} · полных {{v.complete}} · сообщено {{v.reported}}</div>
+<div style="display: flex; flex-direction: column; border-top: 1px solid oklch(1 0 0 / 10%)">
+<sc-for list="{{v.checks}}" as="c" hint-placeholder-count="5">
+<div style="display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid oklch(1 0 0 / 6%); font-size: 13px"><span class="mono" style="color: oklch(0.708 0 0); width: 28px">{{c.id}}</span><span style="{{c.dot}}"></span><span style="flex: 1">{{c.text}}</span><span style="color: oklch(0.708 0 0); font-size: 12px">{{c.evidence}}</span></div>
+</sc-for>
+</div>
+</article>
+</sc-for>
+<div style="padding: 12px 16px; border: 1px dashed oklch(1 0 0 / 15%); border-radius: 10px; color: oklch(0.708 0 0); font-size: 13px">Ревьюер B ещё не голосовал по prop-4.</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var ok = 'oklch(0.765 0.177 163.223)', warn = 'oklch(0.828 0.189 84.429)';
+    var chk = function (rows) { return rows.map(function (r) { return { id: r[0], text: r[1], evidence: r[2], dot: 'flex: none; margin-top: 7px; width: 6px; height: 6px; border-radius: 3px; background: ' + (r[3] ? ok : warn) }; }); };
+    var votes = [
+      { member: 'Писатель · Pebbled Vine', vote: 'готов', validity: 'действителен', event: 'ev-2961', time: '11:02', met: '5', complete: '5', reported: '5',
+        checks: chk([['C1', 'Покрыты все текущие потребности', 'goldens 114/114', true], ['C2', 'Golden-тест на каждое правило', 'checks/stand/goldens', true], ['C3', 'Линейная стоимость', 'test_growth', true], ['C4', 'Атаки ревьюеров зелёные', '59/59 in-process', true], ['C5', 'Отступления описаны', 'STAND.md', true]]) },
+      { member: 'Ревьюер A · Cobalt Ivy', vote: 'готов', validity: 'действителен', event: 'ev-2963', time: '11:03', met: '4', complete: '5', reported: '5',
+        checks: chk([['C1', 'Покрыты все текущие потребности', 'review-opus 14/14', true], ['C2', 'Golden-тест на каждое правило', 'проверено', true], ['C3', 'Линейная стоимость', 'test_growth', true], ['C4', 'Атаки ревьюеров зелёные', 'ждём ревьюера B', false], ['C5', 'Отступления описаны', 'finding 23 принят', true]]) }
+    ];
+    return { votes: votes };
+  }
+}
+</script>
+</body>
+</html>

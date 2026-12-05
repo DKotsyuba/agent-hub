@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Agent Hub — сессия агента</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="--bg: oklch(0.145 0 0); --card: oklch(0.205 0 0); --code: oklch(0.175 0 0); --muted: oklch(0.269 0 0); --fg: oklch(0.985 0 0); --mfg: oklch(0.708 0 0); --border: oklch(1 0 0 / 10%); --primary: oklch(0.922 0 0); --pfg: oklch(0.205 0 0); --ok: oklch(0.765 0.177 163.223); --add: oklch(0.765 0.177 163.223 / 12%); --del: oklch(0.704 0.191 22.216 / 14%); --err: oklch(0.704 0.191 22.216)">
+<div style="min-height: 100vh; font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.55; background: var(--bg); color: var(--fg); padding: 24px 32px 48px; box-sizing: border-box">
+<div style="max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="color: var(--mfg); font-size: 13px">dobi / Сессии / agent-run</div>
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em">fix codex resume</h1>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px">
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border)"><span style="width: 6px; height: 6px; border-radius: 3px; background: var(--ok)"></span>завершён</span>
+<span class="mono" style="padding: 2px 10px; border-radius: 999px; background: var(--muted)">glm-5.4 · low</span>
+<span class="mono" style="padding: 2px 10px; border-radius: 999px; background: var(--muted)">ag-20261204-095641-a4bfd8e05a</span>
+<span style="padding: 2px 10px; color: var(--mfg)">30 мин 39 с · 253 вызова</span>
+</div>
+</div>
+<div style="margin-left: auto; display: flex; gap: 8px">
+<button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; font-size: 13px">Скопировать ID</button>
+<button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--primary); color: var(--pfg); font: inherit; font-size: 13px; font-weight: 500">Продолжить</button>
+</div>
+</div>
+
+<div role="tablist" aria-label="Разделы сессии" style="display: flex; gap: 20px; border-bottom: 1px solid var(--border)">
+<button type="button" role="tab" aria-selected="true" style="padding: 8px 0 10px; border: 0; border-bottom: 2px solid var(--fg); background: transparent; color: var(--fg); font: inherit; font-weight: 500; margin-bottom: -1px">История</button>
+<button type="button" role="tab" aria-selected="false" style="padding: 8px 0 10px; border: 0; background: transparent; color: var(--mfg); font: inherit">Результат</button>
+<button type="button" role="tab" aria-selected="false" style="padding: 8px 0 10px; border: 0; background: transparent; color: var(--mfg); font: inherit">Изменения</button>
+<button type="button" role="tab" aria-selected="false" style="padding: 8px 0 10px; border: 0; background: transparent; color: var(--mfg); font: inherit">Процессы</button>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="align-self: flex-end; max-width: 78%; background: var(--muted); border-radius: 14px 14px 4px 14px; padding: 12px 16px">
+<div style="font-size: 12px; color: var(--mfg); margin-bottom: 4px">Оркестратор · 09:56</div>
+Bug: every explicit resume of a Codex agent fails with runtime_contract_rejected. Fix at codex.rs:1167 — read the identity from the admitted record — and add a regression test.
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 86%">
+<div style="font-size: 12px; color: var(--mfg)">Агент · 09:57</div>
+<div>Сначала посмотрю, где читается идентичность запуска и почему при продолжении она не совпадает.</div>
+</div>
+
+<div style="background: var(--code); border: 1px solid var(--border); border-radius: 10px; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--mfg)">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>
+<span class="mono">bash</span><span>· 0,4 с</span>
+<span style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px"><span style="width: 6px; height: 6px; border-radius: 3px; background: var(--ok)"></span>код 0</span>
+</div>
+<pre class="mono" style="margin: 0; padding: 12px 14px; font-size: 12.5px; line-height: 1.6; overflow-x: auto"><span style="color: var(--mfg)">$</span> grep -n "ProviderLaunchIdentity::read" crates/agent-run-core/src/codex.rs
+<span style="color: var(--mfg)">1167:</span>    let watch = ProviderLaunchIdentity::read(native_record).is_ok_and(|id| id.watch);
+<span style="color: var(--mfg)">2393:</span>        return Err(contract("native finish tool catalog differs from admission"));</pre>
+</div>
+
+<div style="background: var(--code); border: 1px solid var(--border); border-radius: 10px; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path></svg>
+<span class="mono">crates/agent-run-core/src/codex.rs</span>
+<span class="mono" style="margin-left: auto"><span style="color: var(--ok)">+3</span> <span style="color: var(--err)">−1</span></span>
+<button type="button" style="height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--mfg); font: inherit; font-size: 12px">Рядом</button>
+</div>
+<div class="mono" style="font-size: 12.5px; line-height: 1.6; overflow-x: auto">
+<div style="display: flex; color: var(--mfg); background: var(--muted); padding: 2px 0"><span style="width: 48px; text-align: right; padding-right: 12px">…</span><span>@@ -1164,7 +1164,9 @@ fn launch_codex(</span></div>
+<div style="display: flex"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--mfg)">1164</span><span style="white-space: pre">     let logical_record = store.admitted(&amp;agent)?;</span></div>
+<div style="display: flex"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--mfg)">1165</span><span style="white-space: pre">     let native_record = projection.with_resume_boundary(&amp;logical_record);</span></div>
+<div style="display: flex; background: var(--del)"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--err)">−</span><span style="white-space: pre">     let watch = ProviderLaunchIdentity::read(native_record).is_ok_and(|id| id.watch);</span></div>
+<div style="display: flex; background: var(--add)"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--ok)">+</span><span style="white-space: pre">     // The native task carries the resume boundary; the frozen policy lives</span></div>
+<div style="display: flex; background: var(--add)"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--ok)">+</span><span style="white-space: pre">     // on the admitted record the supervisor used to pick the catalog.</span></div>
+<div style="display: flex; background: var(--add)"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--ok)">+</span><span style="white-space: pre">     let watch = ProviderLaunchIdentity::read(&amp;logical_record)?.watch;</span></div>
+<div style="display: flex"><span style="width: 48px; text-align: right; padding-right: 12px; color: var(--mfg)">1169</span><span style="white-space: pre">     let catalog = worker_catalog(watch);</span></div>
+</div>
+</div>
+
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 10px; color: var(--mfg); font-size: 13px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+47 вызовов свёрнуто: чтение файлов, тесты, правки
+</div>
+
+<div style="background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-weight: 600">Итог агента</span><span style="font-size: 12px; color: var(--mfg)">10:27 · finish</span></div>
+<div>Оба исправления сделаны. Проверки форматирования и clippy прошли, новые тесты проходят.</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; font-size: 13px">
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: var(--ok)"></span>cargo fmt --check</div>
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: var(--ok)"></span>clippy -D warnings</div>
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: var(--ok)"></span>4 новых теста</div>
+<div style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: var(--err)"></span>8 тестов среды сервера</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

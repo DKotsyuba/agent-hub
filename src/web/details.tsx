@@ -1,4 +1,5 @@
 /** Session and Pool details, proof-gated content, and cancellable clipboard actions. */
+import { EmptyState } from './empty';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Capabilities, Pool, PoolMember, PoolSection, SessionDetail, Topic } from '@agent-hub/domain';
@@ -8,7 +9,7 @@ import { client, errorCode, LiveContext, usePagedRead, useRead } from './data';
 import { readPoolContent, readPoolExport, readPoolRecord, readSessionText } from './content';
 import { SessionProcesses } from './SessionProcesses';
 import { Discussion, Transcript } from './history';
-import { memberTitle, mergeChat, modelTitle, poolTitle, sessionTitle } from './model';
+import { memberTitle, mergeChat, sessionModel, poolTitle, sessionTitle } from './model';
 import { Row, SessionCard } from './lists';
 import { CoverageLine, EmptyRows, Expand, Facts, Link, ReadState, sessionHref, SessionFooter, SessionStatus, Sources, StatusBadge, Text, type EvidenceScope, useWebText } from './ui';
 
@@ -97,7 +98,7 @@ function InitialTaskProof({ id, execution, capabilities }: { id: string; executi
 }
 
 /** Tab selection is rendered through the shell's shareable detail navigation. */
-type DetailTabs = (tabs: string[], content: ReactNode, extra?: string[]) => ReactNode;
+type DetailTabs = (tabs: string[], content: ReactNode) => ReactNode;
 
 /** The shell supplies actions and focus while details supply source-reported metadata. */
 export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean }) => ReactNode;
@@ -110,7 +111,7 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
   const read = useRead(id + ':' + execution, signal => client.get('session', { params: { id }, query: { execution }, signal }), `session:${id}:detail`);
   const session = read.value?.data.session;
   return <>{heading(session && sessionTitle(session), session && <SessionStatus row={session} now={now} />,
-    session && [session.model && modelTitle(session.model), session.model && session.effort, session.runtime].filter(Boolean).join(' · '), { statusFirst: true })}
+    session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true })}
     <ReadState read={read}>{({ data, observations, capabilities }) => {
       const row = data.session;
       return tabs(['history', 'result', 'details', 'processes'], <>
@@ -167,7 +168,7 @@ function PoolSectionView({ id, section, capabilities, proposal, select, evidence
   return <>
     {cursor && <Button variant="ghost" onClick={() => setCursor(null)}>{label('Beginning')}</Button>}
     <ReadState read={read}>{({ data, observations, page, capabilities: own }) => <>
-    <EmptyRows count={data.items.length} observations={observations} />
+    <EmptyRows count={data.items.length} observations={observations} title={'Pool empty ' + section} />
     {data.section === 'members' ? <div className="web-records">{data.items.map(item => <Member key={item.id} item={item} caps={own ?? capabilities} now={now} />)}</div>
       : data.items.map(item => <article className="web-subcard" key={item.id}>
         <h3>{('title' in item ? item.title : null) ?? item.id}</h3>
@@ -243,11 +244,10 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
       const { pool, proposalId, coverage } = data;
       const capable = capabilities?.bidirectionalHistory === 'supported';
       const record = pool.record && (pool.record.kind === 'agreement' ? capabilities?.agreementRecord : capabilities?.completionRecord) === 'supported' ? pool.record : null;
-      const core = ['discussion', 'members', 'details'];
       const sections = ['members', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries'];
-      const extra = [...sections.slice(1), 'record'];
+      const tabsInOrder = ['discussion', 'members', 'details', ...sections.slice(1), 'record'];
       const evidence: EvidenceScope[] = [{ title: 'Details', topic: `pool:${id}:detail`, items: observations }];
-      return tabs(core, <>
+      return tabs(tabsInOrder, <>
         {tab === 'discussion' && <Discussion id={id} bidirectional={capable} />}
         {tab === 'details' && <>
           {capable && <CopyAction title="Copy discussion" load={async signal => {
@@ -261,7 +261,7 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
           <PoolContentView id={id} field="purpose" proposal={null} />
           {(proposal ?? proposalId) && <PoolContentView id={id} field="snapshot" proposal={proposal ?? proposalId} />}
         </>}
-        {tab === 'record' && (record ? <RecordView id={id} record={record} evidence={evidence} now={now} /> : <p>{label(pool.record === undefined ? 'Unreported' : pool.record ? 'unsupported_capability' : 'No records')}</p>)}
+        {tab === 'record' && (record ? <RecordView id={id} record={record} evidence={evidence} now={now} /> : <EmptyState title={pool.record === undefined ? 'Unreported' : pool.record ? 'unsupported_capability' : 'No records'} />)}
         {sections.includes(tab) && <>
           {proposal && tab !== 'members' && tab !== 'deliveries' && <Choice label={label('Proposal')} value={proposal}
             options={[[proposal, proposal], ['all', label('All proposals')]]} onChange={value => { if (value === 'all') select(null); }} />}
@@ -270,6 +270,6 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
         </>}
         {tab === 'details' && <CoverageLine value={coverage} />}
         {(tab === 'details' || tab === 'record' && !record) && <Sources items={observations} topic={`pool:${id}:detail`} title="Details" />}
-      </>, extra);
+      </>);
     }}</ReadState></>;
 }

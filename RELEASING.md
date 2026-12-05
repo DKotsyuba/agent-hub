@@ -63,5 +63,10 @@ gh attestation verify agent-hub-X.Y.Z-linux-x86_64.tar.gz --repo DKotsyuba/agent
 
 Keep reviewed source configuration in `/etc/agent-hub/` outside the release.
 The supplied unit expects `/opt/agent-hub/current` to select a whole extracted
-release. Upgrade or roll back by selecting the complete release and restarting
-the unit under the operator's reviewed activation procedure.
+release. When installing or upgrading, install the selected release's
+`share/systemd/agent-hub.service` as `/etc/systemd/system/agent-hub.service`
+and run `systemctl daemon-reload` before restarting the service under the
+reviewed activation procedure. Updating the `current` symlink alone does not
+replace the installed unit. The updated unit creates `/var/lib/agent-hub`
+for persistent disk scan state. Keep that directory when selecting a different
+release or rolling back.
