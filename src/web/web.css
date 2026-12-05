@@ -416,7 +416,7 @@ html {
 @media (max-width: 650px) {
   .web-cards, .web-overview { grid-template-columns: minmax(0, 1fr); }
   /* One column on phones keeps the original account order: the column wrappers dissolve and slots sort by their order. */
-  .web-quota-columns { display: flex; flex-direction: column; }
+  .web-quota-columns { display: flex; flex-direction: column; align-items: stretch; }
   .web-quota-column { display: contents; }
   .web-shell:not(:has(.web-has-detail)) { grid-template-rows: auto minmax(0, 1fr) auto; }
   .web-shell:not(:has(.web-has-detail)) .web-main { padding-block: 12px 8px; }
@@ -519,7 +519,7 @@ html {
 .speed-table :is(th, td) { padding-inline: 10px; }
 .speed-row { cursor: pointer; }
 .speed-row th { text-align: start; }
-.speed-row th button { max-width: 28ch; height: auto; min-height: 36px; padding: 5px 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.speed-row th button { display: block; width: 100%; max-width: 100%; height: auto; min-height: 36px; padding: 5px 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .speed-table td { overflow-wrap: anywhere; }
 .speed-range { min-width: 112px; display: grid; gap: 4px; }
 .speed-range small, .speed-chart-times { color: var(--muted); }
@@ -911,9 +911,9 @@ html {
 @media (min-width: 821px) {
   .tasks-table { display: block; min-width: 0; }
   .tasks-table thead, .tasks-table tbody { display: block; }
-  .tasks-table thead tr { display: flex; flex-wrap: wrap; gap: 4px; padding-block-end: 12px; }
+  .tasks-table thead tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding-block-end: 12px; }
   .tasks-table thead :is(th, th.tasks-key) { position: static; min-width: 0; background: var(--secondary); border-radius: 6px; border: 0; }
-  .tasks-table thead th button { white-space: normal; font-size: .75rem; min-height: 28px; }
+  .tasks-table thead :is(th, .tasks-num) button { justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: normal; font-size: .75rem; min-height: 28px; }
   .tasks-table tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .tasks-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; padding: 8px; border: 1px solid var(--border); border-radius: 12px; }
   .tasks-table .tasks-row :is(th, td) { min-width: 0; padding: 7px; border: 0; text-align: start; white-space: normal; }
@@ -932,7 +932,8 @@ html {
 }
 
 .web-filter-segments { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 8px; background: var(--secondary); }
-.web-filter-segments button { padding: 6px 10px; border-radius: 6px; color: var(--muted); font-size: .8125rem; }
+.web-filter-segments button { flex: 0 0 auto; width: max-content; padding: 6px 10px; border-radius: 6px; color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.tasks-more { width: max-content; white-space: nowrap; }
 .web-filter-segments button[aria-pressed=true] { color: var(--foreground); background: var(--background); }
 @media (pointer: coarse) { .web-filter-segments button { min-height: 44px; } }
 @media (min-width: 768px) {
@@ -961,3 +962,28 @@ html {
 }
 .disk-hidden[aria-checked=true] > span { background: var(--primary); }
 .disk-hidden[aria-checked=true] > span::before { justify-self: end; background: var(--primary-foreground); }
+
+/* Keep disk controls readable while deep breadcrumb paths wrap separately. */
+.collector-controls nav { flex: 1 1 12rem; min-width: 0; }
+.disk-hidden { flex: none; white-space: nowrap; }
+.collector-controls > [data-slot=button] { flex: none; }
+.disk-table { table-layout: fixed; }
+.disk-table th:first-child { width: 30%; }
+.disk-table th:nth-child(2) { width: 20%; }
+.disk-folder { width: 100%; min-width: 0; }
+.disk-folder-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disk-size { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+.disk-access { display: inline-flex; color: var(--muted); }
+.disk-access[data-denied] { color: var(--warning); }
+/* Keep the model and reasoning effort readable beside long session titles. */
+.web-detail-heading[data-status-first] .web-heading-model { max-width: 50%; }
+@media (max-width: 767px) {
+  .web-detail-heading[data-status-first] + .web-detail-identity { flex-wrap: wrap; }
+  .web-detail-heading[data-status-first] + .web-detail-identity .web-mobile-model {
+    order: 1;
+    flex: 0 0 100%;
+    border-radius: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

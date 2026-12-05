@@ -113,15 +113,16 @@ function UsageBar({ percent, title }: { percent: number | null; title: string })
 }
 
 /** Displays the observed disk capacity and the names of any additional mounts. */
-function DiskTile({ data }: { data: SystemSnapshot | null }) {
+function DiskTile({ data, compact = false }: { data: SystemSnapshot | null; compact?: boolean }) {
   const { label, tag } = useWebText();
   const bytes = useBytes();
   const pct = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
   const disk = data?.disk ?? null;
   const diskShare = disk && disk.totalBytes > 0 ? disk.usedBytes / disk.totalBytes * 100 : null;
   const diskDetail = disk ? label('System free') + ' ' + bytes(disk.availableBytes) + ' · ' + (diskShare === null ? '—' : pct.format(diskShare) + ' %') : '—';
-  return <Tile title={label('System disk usage')} value={disk ? bytes(disk.usedBytes) + ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '—'}
-      detail={diskDetail}>
+  const capacity = disk ? label('System of') + ' ' + bytes(disk.totalBytes) : '';
+  return <Tile title={label('System disk usage')} value={disk ? bytes(disk.usedBytes) + (compact ? '' : ' ' + capacity) : '—'}
+      detail={compact && disk ? capacity : diskDetail}>
       <UsageBar percent={diskShare} title={label('System disk usage') + (disk ? ' ' + label('System of') + ' ' + bytes(disk.totalBytes) : '')} />
       {disk && data?.disks?.length ? <span className="web-muted system-disk-others" title={data.disks.map(other => other.mountPoint).join(', ')}
         >{data.disks.map(other => other.mountPoint + ' ' + bytes(other.usedBytes) + ' ' + label('System of') + ' ' + bytes(other.totalBytes)).join(' · ')}</span> : null}
@@ -382,7 +383,7 @@ export function SystemOverviewWidget({ children }: { children: ReactNode }) {
   return <>
     <div className="overview-top-tiles">
       {children}
-      <Link href="/system" className="overview-disk-link"><DiskTile data={data} /></Link>
+      <Link href="/system" className="overview-disk-link"><DiskTile data={data} compact /></Link>
     </div>
     {data && <details className="web-expand overview-system-details">
       <summary>{label('System overview')}</summary>

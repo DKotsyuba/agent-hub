@@ -108,7 +108,7 @@ export function ModelSpeedTable({ data }: { data: ModelStats }) {
         const toggle = () => select(previous => previous === id ? null : id);
         return <Fragment key={id}>
           <TableRow role="row" data-state={expanded ? 'selected' : undefined} className="speed-row" onClick={event => activateRecordRow(event, toggle)}>
-            <th role="rowheader" scope="row"><Button type="button" variant="ghost" aria-expanded={expanded} aria-controls={expanded ? trendId : undefined} onClick={toggle}>{key.model}</Button></th>
+            <th role="rowheader" scope="row"><Button type="button" variant="ghost" aria-expanded={expanded} aria-controls={expanded ? trendId : undefined} title={key.model} onClick={toggle}>{key.model}</Button></th>
             {data.group_by === 'model+effort' && <MetricCell label={label('Effort')}>{key.effort ?? '—'}</MetricCell>}
             <MetricCell label={label('Provider')}>{key.provider ? <Badge variant="outline">{key.provider}</Badge> : '—'}</MetricCell>
             <MetricCell label={label('Calls')}>{format(metrics.count)}</MetricCell>

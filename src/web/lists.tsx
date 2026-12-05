@@ -59,7 +59,7 @@ export function InventoryList({ kind, query, id, now, update }: {
   const [technical, setTechnical] = useState(false);
   const { cursor, ...request } = filters(kind, query);
   const read = usePagedRead([kind, request], cursor, (cursor, signal) => client.get(kind, { query: { ...request, cursor }, signal }), kind);
-  const keys = kind === 'sessions' ? ['active', 'finished', 'failed', 'all'] : ['live', 'finished', 'all'];
+  const keys = kind === 'sessions' ? ['active', 'finished', 'failed', 'all'] : ['live', 'open', 'finished', 'all'];
   const groupKey = kind === 'pools' ? 'state' : 'status';
   const selected = query.get(groupKey) ?? keys[0];
   const folder = query.get('folder') ?? '';
@@ -71,7 +71,7 @@ export function InventoryList({ kind, query, id, now, update }: {
   };
   return <>
     <div className="web-list-filters" role="group" aria-label={label('Status')}>
-      {(kind === 'pools' && (selected === 'open' || selected === 'closed') ? [...keys, selected] : keys).map(key => {
+      {(kind === 'pools' && selected === 'closed' ? [...keys, selected] : keys).map(key => {
         const text = label(key === 'active' || key === 'live' ? 'Live' : key === 'finished' ? 'Finished' : key);
         return <Button size="sm" key={key} variant="ghost" aria-label={text} title={text} aria-pressed={selected === key}
           onClick={() => update({ [groupKey]: key })}>{key === 'finished' ? label('Finished short') : text}</Button>;

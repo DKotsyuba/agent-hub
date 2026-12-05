@@ -1,7 +1,8 @@
 /** Disk tree and Docker inventory panels for the System monitor. */
 import { useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, Folder, HardDrive } from 'lucide-react';
+import { ChevronRight, Folder, HardDrive, Info, LockKeyhole } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { decodeDiskTree, decodeDocker, decodeScan, systemRequest, type DiskTree } from './system-data';
 import { dockerFixture, fixtureDiskTree } from './system-fixture';
@@ -24,12 +25,25 @@ function denied(error: string | null) {
 }
 
 /** Scrolls wide inventory tables inside the card on narrow screens. */
-function CollectorTable({ columns, children }: { columns: string[]; children: ReactNode }) {
+function CollectorTable({ columns, children, className }: { columns: string[]; children: ReactNode; className?: string }) {
   const { label } = useWebText();
-  return <div className="collector-table"><table>
+  return <div className="collector-table"><table className={className}>
     <thead><tr>{columns.map(column => <th key={column} scope="col">{label(column)}</th>)}</tr></thead>
     <tbody>{children}</tbody>
   </table></div>;
+}
+
+/** Exposes the directory access state beside its measured size. */
+function DiskAccess({ access }: { access: 'partial' | 'denied' }) {
+  const { label } = useWebText();
+  const denied = access === 'denied';
+  const text = label(denied ? 'Disk access denied' : 'Disk partial');
+  const Icon = denied ? LockKeyhole : Info;
+  return <Tooltip><TooltipTrigger asChild>
+    <span className="disk-access" data-denied={denied || undefined} tabIndex={0} role="img" aria-label={text}>
+      <Icon size={14} aria-hidden="true" />
+    </span>
+  </TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>;
 }
 
 /** Lays out two proportional treemap strips and retains keyboard access to each folder. */
@@ -105,16 +119,18 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
       : <>
         <p className="collector-meta">{bytes(data.size_bytes, tag)} · {n(data.files)} {label('Disk files')} · {clock(data.scanned_at_ms)}</p>
         {uncounted > 0 && <div className="disk-uncounted">{label('Disk uncounted')} · <code>{bytes(uncounted, tag)}</code></div>}
-        {(data.unreadable_bytes > 0 || data.access === 'partial') && <p className="web-caution">{label('Disk partial')} · {bytes(data.unreadable_bytes, tag)}</p>}
+        {(data.unreadable_bytes > 0 || data.access === 'partial') && <p className="collector-meta">{label('Disk partial')} · {bytes(data.unreadable_bytes, tag)}</p>}
         {data.children.length === 0 ? <EmptyState title="Disk empty" /> : <>
           <DiskMap folders={data.children} open={setPath} />
-          <CollectorTable columns={['Disk folder', 'Size', 'Disk share', 'Disk modified', 'Disk files']}>
+          <CollectorTable className="disk-table" columns={['Disk folder', 'Size', 'Disk share', 'Disk modified', 'Disk files']}>
             {data.children.map(folder => <tr key={folder.path}>
               <td>{folder.has_children && folder.access !== 'denied'
-                ? <button type="button" className="disk-folder web-link" onClick={() => setPath(folder.path)}><Folder size={15} aria-hidden="true" />{folder.name}</button>
-                : folder.name}
-                {folder.access !== 'ok' && <span className="web-caution"> · {label(folder.access === 'denied' ? 'Disk access denied' : 'Disk partial')}</span>}</td>
-              <td>{bytes(folder.size_bytes, tag)}</td>
+                ? <button type="button" className="disk-folder web-link" title={folder.name} onClick={() => setPath(folder.path)}>
+                  <Folder size={15} aria-hidden="true" /><span className="disk-folder-name">{folder.name}</span>
+                </button>
+                : <span className="disk-folder-name" title={folder.name}>{folder.name}</span>}</td>
+              <td><span className="disk-size">{bytes(folder.size_bytes, tag)}
+                {folder.access !== 'ok' && <DiskAccess access={folder.access} />}</span></td>
               <td>{data.size_bytes > 0 ? new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }).format(folder.size_bytes / data.size_bytes) : '—'}</td>
               <td>{folder.modified_at_ms === null ? '—' : clock(folder.modified_at_ms)}</td>
               <td>{n(folder.files)}</td>

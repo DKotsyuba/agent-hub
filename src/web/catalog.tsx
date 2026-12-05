@@ -1,7 +1,7 @@
 /** Overview, Bridge and Quota presentation over v1 observations. */
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { Overview as OverviewData, Topic } from '@agent-hub/domain';
+import { PAGE_LIMITS, type Overview as OverviewData, type Topic } from '@agent-hub/domain';
 import { badgeVariants } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Progress } from '../components/ui/progress';
@@ -49,19 +49,21 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
   const read = useRead(JSON.stringify(bounds), signal => client.get('overview', { query: bounds, signal }), 'overview');
   // Account windows come from the Quota read; it follows the Overview topic because only that topic is subscribed here.
   const quota = useRead('overview-quota', signal => client.get('quota', { signal }), 'overview');
-  const pools = useRead('overview-pools', signal => client.get('pools', { query: { state: 'live', limit: 1 }, signal }), 'overview');
+  const pools = useRead('overview-pools', signal => client.get('pools', { query: { state: 'open', limit: PAGE_LIMITS.max }, signal }), 'overview');
   const held = useContext(HeldContext);
   const bridgeLink = <Link className="web-link" href={href('/incidents', bounds)}>{label('Incidents')}</Link>;
   return <>
     <ReadState read={read}>{({ data, observations }) => {
       const bridge = data.bridge;
+      const openPools = pools.value;
       const snapshot = quota.value?.data.snapshot;
       const pace = paceForSnapshot(quota.value?.data.pace, snapshot);
       return <>
         <SystemOverviewWidget>
           <Metric name="Agents working" value={data.run?.active ?? { kind: 'unknown', value: null }} />
-          <div className="web-metric"><span>{label('Open pools')}</span><strong>{pools.value?.data.totals?.live ?? '—'}</strong>
-            <Link href="/pools" className="web-link">{label('Pools')}</Link>
+          <div className="web-metric"><span>{label('Open pools')}</span><strong>{openPools ? (openPools.page.next || openPools.observations.some(item => item.coverage?.state !== 'complete') ? '≥ ' : '')
+              + openPools.data.items.length : '—'}</strong>
+            <Link href="/pools?state=open" className="web-link">{label('Pools')}</Link>
           </div>
           <div className="web-metric"><span>{label('Lowest remaining')}</span>
             <strong>{data.quota?.lowest && !data.quota.lowest.stale ? percent(data.quota.lowest.remaining) : '—'}</strong>
