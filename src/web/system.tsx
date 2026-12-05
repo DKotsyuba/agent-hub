@@ -1,7 +1,7 @@
 /** System tab: readable host totals with live sparklines and a sortable, filterable process table. */
 import { Loading } from './loading';
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { SYSTEM_LIMITS, type ApiResponse, type SystemDirection, type SystemFilter, type SystemProcess, type SystemSnapshot, type SystemSort } from '@agent-hub/domain';
 import { defaultDirection, filterProcesses, sortProcesses, toggleSort } from '../../packages/view-model/src/index';
 import { Button } from '../components/ui/button';
@@ -241,7 +241,6 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
   const { label, tag } = useWebText();
   const { visible, refresh, reportRead } = useContext(LiveContext);
   const [tab, setTab] = useState('disk');
-  const [expanded, setExpanded] = useState(true);
   const [sort, setSort] = useState<{ sort: SystemSort; dir: SystemDirection }>({ sort: 'cpu', dir: 'desc' });
   const [filter, setFilter] = useState<SystemFilter>('all');
   const [search, setSearch] = useState('');
@@ -255,7 +254,7 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
     const timer = window.setTimeout(() => setQ(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const processesVisible = tab === 'processes' && expanded;
+  const processesVisible = tab === 'processes';
   const key = JSON.stringify([sort.sort, sort.dir, filter, q, limit, processesVisible]);
   useEffect(() => {
     if (!visible) return;
@@ -297,22 +296,19 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
     {!read.value && !read.error && <Loading shape="tiles" count={5} />}
     {read.value && !data && <SystemNotice outcome={outcome} />}
     {data && <SystemTotals data={data} history={history} />}
-    <Tabs value={tab} onValueChange={value => { setTab(value); setExpanded(true); }} className="panel system-panel">
+    <Tabs value={tab} onValueChange={setTab} className="panel system-panel">
       <div className="collector-heading">
         <TabsList className="collector-tabs" aria-label={label('System views')}>
           <TabsTrigger value="disk">{label('Disk tree')}</TabsTrigger>
           <TabsTrigger value="processes">{label('System processes')}</TabsTrigger>
           <TabsTrigger value="docker">Docker</TabsTrigger>
         </TabsList>
-        <Button type="button" variant="ghost" size="icon" aria-expanded={expanded} aria-controls="system-collector-body"
-          aria-label={label(expanded ? 'System collapse' : 'System expand')} onClick={() => setExpanded(value => !value)}>
-          <ChevronDown className="collector-chevron" size={18} aria-hidden="true" />
-        </Button>
+
       </div>
-      <div id="system-collector-body" hidden={!expanded}>
-        <TabsContent value="disk"><DiskTreePanel fixture={fixture} /></TabsContent>
-        <TabsContent value="docker"><DockerPanel fixture={fixture} /></TabsContent>
-        <TabsContent value="processes" className="web-panel-body">
+      <div id="system-collector-body">
+        <TabsContent tabIndex={undefined} value="disk"><DiskTreePanel fixture={fixture} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="docker"><DockerPanel fixture={fixture} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="processes" className="web-panel-body">
           {!data && !read.error && !read.value ? <Loading /> : !data ? <EmptyState title="System source unavailable" description="Process unavailable description" /> : <>
           <div className="system-controls">
             <label className="web-search system-search">{label('Search')}

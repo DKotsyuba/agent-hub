@@ -38,7 +38,7 @@ test('the Docker decoder keeps unavailable and compose-less inventory distinct',
   assert.throws(() => decodeDocker({ ...dockerFixture, totals: null }), /totals/);
 });
 
-test('the System card exposes three named tabs and a separate collapse control', async () => {
+test('the System card exposes three named tabs and stays expanded', async () => {
   Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
   const { SystemMonitor } = await import('../system');
   const html = renderToStaticMarkup(<LocaleProvider><SystemMonitor fixture /></LocaleProvider>);
@@ -46,14 +46,28 @@ test('the System card exposes three named tabs and a separate collapse control',
   assert.match(html, /Дерево диска/);
   assert.match(html, />Процессы</);
   assert.match(html, />Docker</);
-  assert.match(html, /aria-expanded="true"[^>]*aria-controls="system-collector-body"/);
+  assert.doesNotMatch(html, /aria-controls="system-collector-body"/);
 });
 
-test('disk tiles split at 58 percent and retain the trailing uncounted allocation', async () => {
+test('disk tiles compress large allocations and group tiny folders at both viewport sizes', async () => {
   Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-  const { diskMapRows } = await import('../SystemStorage');
-  assert.deepEqual(diskMapRows([46, 22, 18, 14]), [
-    { start: 0, end: 2, sum: 68 }, { start: 2, end: 4, sum: 32 },
-  ]);
-  assert.deepEqual(diskMapRows([100]), [{ start: 0, end: 1, sum: 100 }]);
+  const { planDiskMap } = await import('../SystemStorage');
+  for (const sizes of [
+    [117e9, 6.7e9, 5.25e9, 3.8e9, .46e9, 6.7e6, 3e6, 4000, 3000],
+    [4.26e9, 471e6, 332e6, 190e6, 5e6, 2e6, 5000, 4000, 3000],
+  ]) for (const width of [320, 1100]) {
+    const folders = sizes.map((size_bytes, index) => ({
+      ...diskFixture.children[0], access: 'ok' as const, size_bytes, path: '/' + index, name: String(index),
+    }));
+    const rows = planDiskMap(folders, 73e9, width);
+    const tiles = rows.flatMap(row => row.tiles);
+    assert.ok(rows.length <= 2 && tiles.length <= 8);
+    assert.equal(tiles.at(-1)?.weight, Math.sqrt(73e9));
+    assert.ok(tiles.some(tile => tile.omitted > 0));
+    assert.equal(tiles.reduce((sum, tile) => sum + tile.size, 0), 73e9 + sizes.reduce((sum, size) => sum + size, 0));
+    for (const row of rows) {
+      assert.ok(row.tiles.length * 72 + (row.tiles.length - 1) * 3 <= width);
+      assert.ok(row.tiles.every(tile => !tile.folder || (width - (row.tiles.length - 1) * 3) * tile.weight / row.sum >= 72));
+    }
+  }
 });

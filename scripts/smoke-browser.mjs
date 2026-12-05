@@ -22,7 +22,10 @@ try {
       await browser.execute(selector => document.querySelector(selector).focus(), fixture);
       await browser.keys('Enter');
       await browser.$('.web-detail-pane').waitForDisplayed();
-      assert.equal(await browser.execute(() => document.activeElement?.tagName), 'H1');
+      await browser.waitUntil(() => browser.execute(() => document.activeElement?.matches('.web-detail-pane .web-back')));
+      assert.equal(await browser.execute(() => document.querySelector('.web-detail-pane h1')?.hasAttribute('tabindex')), false);
+      assert.equal(await browser.execute(() => getComputedStyle(document.activeElement).outlineStyle), 'none');
+      assert.equal(await browser.execute(() => getComputedStyle(document.activeElement).boxShadow), 'none');
       await browser.back();
       await browser.waitUntil(() => browser.execute(selector => document.activeElement?.matches(selector), fixture));
     }
@@ -54,8 +57,7 @@ try {
   const docker = tabs.$('button=Docker');
   await docker.click();
   assert.equal(await docker.getAttribute('aria-selected'), 'true');
-  await browser.$('.collector-heading button[aria-expanded="true"]').click();
-  await browser.$('#system-collector-body').waitForDisplayed({ reverse: true });
+  await browser.$('#system-collector-body').waitForDisplayed();
   console.log('Browser smoke passed for all three dark palettes, three viewports, keyboard navigation, sidebar persistence and System tabs.');
 } finally {
   await browser.deleteSession();

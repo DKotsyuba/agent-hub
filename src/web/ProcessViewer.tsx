@@ -75,7 +75,7 @@ export function ProcessOutputText({ value, label }: { value: string; label: stri
   const plain = value
     .replace(/(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)/g, '')
     .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
-  return <pre className="source-text process-output" tabIndex={0} role="region" aria-label={label}>{plain}</pre>;
+  return <pre className="source-text process-output" role="region" aria-label={label}>{plain}</pre>;
 }
 
 /** Owns source and line selection for one process incarnation and execution. */

@@ -139,7 +139,6 @@ export default function App() {
     ? (health.error ? 'disconnected' : health.value ? 'connected' : 'connecting') : live.connection;
   const unreachable = health.error === 'network_unavailable' && transport !== 'connected';
   const connection = unreachable ? 'Server unreachable' : transport;
-  const heading = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLElement>(null);
   const detail = useRef<HTMLElement>(null);
@@ -207,7 +206,7 @@ export default function App() {
         </TabsList>
 
       </div>
-      <TabsContent className={showHistory ? 'web-history-tab' : 'web-detail-scroll'} value={tab}>{content}</TabsContent>
+      <TabsContent tabIndex={undefined} className={showHistory ? 'web-history-tab' : 'web-detail-scroll'} value={tab}>{content}</TabsContent>
     </Tabs>;
   }
 
@@ -241,10 +240,18 @@ export default function App() {
     if (!snapshot && !focus) return;
     restore.current = null;
     fallbackFocus.current = false;
+    /** Uses a visible navigation control when this entry has no saved focus target. */
+    const focusRoute = () => {
+      const back = document.querySelector<HTMLElement>('.web-main [data-focus-key="back"]');
+      const current = [...document.querySelectorAll<HTMLElement>('.web-section-nav [aria-current="page"]')]
+        .find(item => item.getClientRects().length);
+      (back ?? current)?.focus({ preventScroll: true });
+    };
     const apply = () => {
       const target = snapshot?.focus && Array.from(document.querySelectorAll<HTMLElement>('[data-focus-key]')).find(item => item.dataset.focusKey === snapshot.focus && item.getClientRects().length);
       if (snapshot?.focus && !target) return false;
-      (target || heading.current)?.focus({ preventScroll: true });
+      if (target) target.focus({ preventScroll: true });
+      else focusRoute();
       if (page.current) page.current.scrollTop = snapshot?.scroll ?? 0;
       if (list.current) list.current.scrollTop = snapshot?.list ?? 0;
       const area = detailViewport();
@@ -256,7 +263,7 @@ export default function App() {
       if (apply()) { observer.disconnect(); window.clearTimeout(timeout); }
     });
     observer.observe(document.querySelector('main')!, { childList: true, subtree: true });
-    const timeout = window.setTimeout(() => { observer.disconnect(); heading.current?.focus(); }, 2000);
+    const timeout = window.setTimeout(() => { observer.disconnect(); focusRoute(); }, 2000);
     return () => { observer.disconnect(); window.clearTimeout(timeout); };
   }, [address]);
 
@@ -316,7 +323,7 @@ export default function App() {
         {backLink}
       </div>
       {options?.statusFirst && status}
-      <h1 ref={heading} tabIndex={-1} title={name}>{name || fallbackTitle}</h1>
+      <h1 title={name}>{name || fallbackTitle}</h1>
       {!options?.statusFirst && status}
       {model && <span className="web-heading-model" title={model}>{model}</span>}
       {headerControls}
@@ -331,7 +338,7 @@ export default function App() {
   const header = <div className={id ? 'web-heading web-heading-detail' : 'web-heading'}>
     <div className="web-heading-title">
       {backLink}
-      <div className="web-title-line"><h1 ref={heading} tabIndex={-1}>{id ? fallbackTitle : label(title)}</h1></div>
+      <div className="web-title-line"><h1>{id ? fallbackTitle : label(title)}</h1></div>
       {fixtureBadge}
     </div>
     <div className="web-heading-actions">{headerControls}<div ref={setInfoSlot} className="web-page-info-slot" /></div>
@@ -347,7 +354,11 @@ export default function App() {
 
   return <Navigation.Provider value={go}><HeldContext.Provider value={alarm}><LiveContext.Provider value={{ ...live, refresh, unreachable, reportRead, requestRefresh: () => setRefresh(value => value + 1) }}>
     <TooltipProvider delayDuration={250}><div className="web-shell" data-sidebar={expanded ? 'expanded' : 'collapsed'} data-immersive={immersive || undefined}>
-      <a className="skip-link" href="#web-main">{label('Skip to content')}</a>
+      <a className="skip-link" href="#web-main" onClick={event => {
+        const first = [...document.querySelectorAll<HTMLElement>('#web-main :is(a[href],button:not(:disabled),input:not(:disabled))')]
+          .find(item => item.getClientRects().length);
+        if (first) { event.preventDefault(); first.focus(); }
+      }}>{label('Skip to content')}</a>
       <aside className="web-rail" id="web-sidebar">
         <Tooltip><TooltipTrigger asChild>
           <Link className="web-brand" href="/" aria-label="Agent Hub" data-focus-key="brand">
@@ -390,18 +401,18 @@ export default function App() {
           <RailHint label={label(expanded ? 'Collapse sidebar' : 'Expand sidebar')}>{sidebarToggle}</RailHint>
         </div>
       </aside>
-      <main id="web-main" className="web-main" tabIndex={-1}>
+      <main id="web-main" className="web-main">
         {!immersive && header}
         {!id && updateAvailable && <div className="web-phone-update">{updateButton}</div>}
         <HeldAlert alarm={alarm} stale={heldSummary.stale} />
         {unreachable && <p className="web-warning web-offline" role="status">{label('Offline shell')}</p>}
         {appUpdate.error && <p className="web-warning" role="status">{label('Update failed')}</p>}
-        <PageInfoSlot.Provider value={infoSlot}><div ref={page} className="web-page" tabIndex={inventory ? undefined : 0}>
+        <PageInfoSlot.Provider value={infoSlot}><div ref={page} className="web-page">
         {inventory ? <div className={'web-split' + (id ? ' web-has-detail' : '') + (immersive && !listVisible ? ' web-list-collapsed' : '')}>
-          <section id="web-inventory" ref={list} tabIndex={0} className="web-list-pane" aria-label={label(title)}>
+          <section id="web-inventory" ref={list} className="web-list-pane" aria-label={label(title)}>
             <InventoryList key={inventory} kind={inventory as Inventory} query={query} id={id} now={Math.max(now, lastRead ?? 0)} update={update} />
           </section>
-          {id && <section ref={detail} tabIndex={immersive ? undefined : 0} className="web-detail-pane" aria-label={label('Details')} key={kind + ':' + id + ':' + query.get('execution')}>
+          {id && <section ref={detail} className="web-detail-pane" aria-label={label('Details')} key={kind + ':' + id + ':' + query.get('execution')}>
             {inventory === 'sessions' ? <SessionDetails id={id} execution={query.get('execution')} tab={tab} tabs={tabs} heading={compactHeader} now={Math.max(now, lastRead ?? 0)} />
               : inventory === 'pools' ? <PoolDetails id={id} tab={tab} tabs={tabs} heading={compactHeader} proposal={query.get('proposal')} select={proposal => update({ proposal }, true)} now={Math.max(now, lastRead ?? 0)} /> : null}
           </section>}

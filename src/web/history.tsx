@@ -173,7 +173,7 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
       }}>{label('Retry')}</Button>
     </p>}
     <div className="web-history-body">
-      <div className="web-transcript" ref={viewport} tabIndex={0} role="region" aria-label={label('History')} onScroll={event => {
+      <div className="web-transcript" ref={viewport} role="region" aria-label={label('History')} onScroll={event => {
         const area = event.currentTarget;
         setNearTop(area.scrollTop <= OLDER_THRESHOLD);
         if (area.scrollHeight - area.clientHeight - area.scrollTop <= END_THRESHOLD) setUnread(false);
@@ -192,7 +192,7 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
       </div>
       {unread && <div className="web-history-follow">
         <Button size="sm" onClick={() => {
-          viewport.current?.focus({ preventScroll: true });
+          viewport.current?.closest(".web-detail-tabs")?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
           virtualizer.scrollToEnd();
           setUnread(false);
         }}>

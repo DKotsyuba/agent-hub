@@ -32,6 +32,12 @@ export function paceTone(tone: Tone): 'priority' | 'warn' | 'error' | undefined 
   return tone === 'priority' || tone === 'warn' || tone === 'error' ? tone : undefined;
 }
 
+/** Gives a forecasted run-out its own exhausted colour, without overriding an evidence hold. */
+export function paceColour(view: PaceWindowView | null): PaceState | 'held' {
+  if (!view) return 'unknown';
+  return view.held ? 'held' : view.runsOut ? 'exhausted' : view.state;
+}
+
 const BADGE: Record<PaceState, { label: string; title: string; tone: 'priority' | 'neutral' | 'warning' | 'error' }> = {
   burn: { label: 'Pace burn', title: 'Pace burn title', tone: 'priority' },
   steady: { label: 'Pace steady', title: 'Pace steady title', tone: 'neutral' },
@@ -47,10 +53,11 @@ const HELD = { label: 'Pace held', title: 'Pace held title', tone: 'neutral' } a
 export function paceTitle(state: PaceState, label: (key: string) => string, held = false) { return label(held ? HELD.title : BADGE[state].title); }
 
 /** The state badge: its text names the state, so the colour is never the only signal. A held burn reads "Held". */
-export function PaceBadge({ state, held = false }: { state: PaceState; held?: boolean }) {
+export function PaceBadge({ state, held = false, runsOut = false }: { state: PaceState; held?: boolean; runsOut?: boolean }) {
   const { label } = useWebText();
-  const badge = held ? HELD : BADGE[state];
-  return <StatusBadge state={badge.label} tone={badge.tone} title={label(badge.title)} />;
+  const projected = runsOut && !held && state !== 'exhausted';
+  const badge = held ? HELD : projected ? { label: 'Pace projected run-out', title: 'Pace runs out before reset', tone: 'error' } : BADGE[state];
+  return <StatusBadge state={badge.label} tone={badge.tone} pace={held ? 'held' : runsOut ? 'exhausted' : state} title={label(badge.title)} />;
 }
 
 /** Why a window's state holds, then what its valid reliable projection says; a thin or aged window states only that.
@@ -157,6 +164,6 @@ export function QuotaOrder({ order, row, notice, extra }: {
         <span className="web-quota-order-state">{usable && badged(state) && <><PaceBadge state={state} />
           {window && <span className="web-quota-order-window">{label('Pace order window').replace('{window}', () => window)}</span>}</>}</span>
       </li>;
-    })}</ol></div>
+    })}</ol><p className="web-muted web-quota-legend">{label('Pace colour legend')}</p></div>
   </Panel>;
 }

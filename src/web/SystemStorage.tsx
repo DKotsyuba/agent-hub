@@ -1,6 +1,6 @@
 /** Disk tree and Docker inventory panels for the System monitor. */
 import { Loading } from './loading';
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Folder, HardDrive, Info, LockKeyhole } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
@@ -47,45 +47,90 @@ function DiskAccess({ access }: { access: 'partial' | 'denied' }) {
   </TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>;
 }
 
-/** Splits descending directory allocations at the mockup's 58% threshold. */
-export function diskMapRows(sizes: readonly number[]) {
-  const total = sizes.reduce((sum, size) => sum + size, 0);
+const TILE_WIDTH = 72;
+const TILE_GAP = 3;
+const TILE_LIMIT = 8;
+
+/** Splits weights at the mockup's threshold, respecting both rows' available columns. */
+function diskMapRows(weights: readonly number[], perRow: number) {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
   let first = 0;
   let split = 0;
-  while (split < sizes.length && first < total * .58) first += sizes[split++];
-  return [{ start: 0, end: split, sum: first }, { start: split, end: sizes.length, sum: total - first }]
+  while (split < weights.length && first < total * .58) first += weights[split++];
+  split = Math.max(weights.length - perRow, Math.min(split, perRow));
+  first = weights.slice(0, split).reduce((sum, weight) => sum + weight, 0);
+  return [{ start: 0, end: split, sum: first }, { start: split, end: weights.length, sum: total - first }]
     .filter(row => row.start < row.end);
 }
 
-/** Renders the two proportional strips, including the uncounted allocation as a noninteractive tile. */
-function DiskMap({ folders, uncounted, open }: { folders: DiskTree['children']; uncounted: number; open: (path: string) => void }) {
-  const { tag, label } = useWebText();
-  const directories = [...folders].sort((a, b) => b.size_bytes - a.size_bytes).filter(item => item.size_bytes > 0);
-  const tiles = directories.map(folder => ({ folder, size: folder.size_bytes }));
-  const items = uncounted > 0 ? [...tiles, { folder: null, size: uncounted }] : tiles;
-  const rows = diskMapRows(items.map(item => item.size));
-  return rows.length > 0 && <div className="disk-map" style={{ gridTemplateRows: rows.map(row => `minmax(0, ${row.sum}fr)`).join(' ') }}>
-    {rows.map(row => {
-      const strip = items.slice(row.start, row.end);
-      return <div key={row.start} className="disk-map-strip" style={{ gridTemplateColumns: strip.map(item => `minmax(0, ${item.size}fr)`).join(' ') }}>
-        {strip.map(({ folder, size }, index) => {
-          const mix = Math.max(10, 88 - (row.start + index) * 11);
-          const title = folder?.name ?? label('Disk uncounted');
-          const amount = bytes(size, tag);
-          const style = folder ? {
-            background: `color-mix(in oklch, var(--primary) ${mix}%, var(--background))`,
-            color: mix > 55 ? 'var(--primary-foreground)' : 'var(--foreground)',
-          } : undefined;
-          const content = <div className="disk-map-label">{folder
-            ? <><strong>{title}</strong><span>{amount}</span></>
-            : <span>{title} · {amount}</span>}</div>;
-          return folder?.has_children && folder.access !== 'denied'
-            ? <button type="button" key={folder.path} style={style} title={title + ' · ' + amount} onClick={() => open(folder.path)}>{content}</button>
-            : <div key={folder?.path ?? 'uncounted'} className={folder ? undefined : 'disk-map-uncounted'} style={style}
-              title={title + ' · ' + amount}>{content}</div>;
-        })}
-      </div>;
-    })}
+/** One visible allocation represents a directory, the grouped remainder, or uncounted bytes. */
+type DiskTile = { folder: DiskTree['children'][number] | null; size: number; omitted: number; weight: number };
+
+/** Compresses allocation weights and groups tail folders that would not fit at readable sizes. */
+export function planDiskMap(folders: DiskTree['children'], uncounted: number, width: number) {
+  const perRow = Math.floor((width + TILE_GAP) / (TILE_WIDTH + TILE_GAP));
+  if (perRow < 1) return [];
+  const sorted = [...folders].sort((a, b) => b.size_bytes - a.size_bytes);
+  const reserved = Number(uncounted > 0);
+  const capacity = Math.min(TILE_LIMIT, perRow * 2) - reserved;
+  let count = Math.min(sorted.length, capacity);
+  if (sorted.length > count) count = capacity - 1;
+  count = Math.min(count, sorted.filter(folder => folder.size_bytes > 0).length);
+  for (;;) {
+    const make = (size: number, folder: DiskTile['folder'], omitted = 0): DiskTile =>
+      ({ folder, size, omitted, weight: Math.max(1, Math.sqrt(size)) });
+    const rest = sorted.slice(count);
+    const tiles = sorted.slice(0, count).map(folder => make(folder.size_bytes, folder));
+    if (rest.length) tiles.push(make(rest.reduce((sum, folder) => sum + folder.size_bytes, 0), null, rest.length));
+    if (uncounted > 0) tiles.push(make(uncounted, null));
+    const rows = diskMapRows(tiles.map(tile => tile.weight), perRow)
+      .map(row => ({ sum: row.sum, tiles: tiles.slice(row.start, row.end) }));
+    if (count === 0 || rows.every(row => row.tiles.every(tile => !tile.folder ||
+      (width - (row.tiles.length - 1) * TILE_GAP) * tile.weight / row.sum >= TILE_WIDTH))) return rows;
+    count--;
+  }
+}
+
+/** Measures the available columns and retains exact bytes and shares in labels and tooltips. */
+function DiskMap({ folders, total, uncounted, open }: {
+  folders: DiskTree['children']; total: number; uncounted: number; open: (path: string) => void;
+}) {
+  const { tag, label, n } = useWebText();
+  const map = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = map.current;
+    if (!element) return;
+    const measure = () => setWidth(element.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const rows = planDiskMap(folders, uncounted, width);
+  const percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 2 });
+  const plural = new Intl.PluralRules(tag);
+  let rank = 0;
+  return <div ref={map} className="disk-map" hidden={folders.length === 0 && uncounted === 0}
+    style={{ gridTemplateRows: rows.map(row => `minmax(56px, ${row.sum}fr)`).join(' ') }}>
+    {rows.map((row, rowIndex) => <div key={rowIndex} className="disk-map-strip"
+      style={{ gridTemplateColumns: row.tiles.map(tile => `minmax(72px, ${tile.weight}fr)`).join(' ') }}>
+      {row.tiles.map(({ folder, size, omitted }) => {
+        const mix = Math.max(10, 88 - rank++ * 11);
+        const title = folder?.name ?? (omitted ? label('Disk more ' + plural.select(omitted)).replace('{count}', n(omitted)) : label('Disk uncounted'));
+        const share = total > 0 && (folder || omitted) ? ' · ' + percent.format(size / total) : '';
+        const amount = bytes(size, tag) + share;
+        const style = folder || omitted ? {
+          background: `color-mix(in oklch, var(--primary) ${mix}%, var(--background))`,
+          color: mix > 55 ? 'var(--primary-foreground)' : 'var(--foreground)',
+        } : undefined;
+        const content = <div className="disk-map-label"><strong>{title}</strong><span>{amount}</span></div>;
+        return folder?.has_children && folder.access !== 'denied'
+          ? <button type="button" key={folder.path} data-light={mix > 55 || undefined} style={style} title={title + ' · ' + amount} onClick={() => open(folder.path)}>{content}</button>
+          : <div key={folder?.path ?? title} className={!folder && !omitted ? 'disk-map-uncounted' : undefined} style={style}
+            title={title + ' · ' + amount}>{content}</div>;
+      })}
+    </div>)}
   </div>;
 }
 
@@ -152,7 +197,7 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
           {' · '}{label('Disk scanned')} {scanClock.format(data.scanned_at_ms)}
           {(data.unreadable_bytes > 0 || data.access === 'partial') && <> · {label('Disk partial')} · {bytes(data.unreadable_bytes, tag)}</>}
         </p>
-        <DiskMap folders={data.children} uncounted={uncounted} open={setPath} />
+        <DiskMap folders={data.children} total={data.size_bytes} uncounted={uncounted} open={setPath} />
         {data.children.length === 0 ? <EmptyState title="Disk empty" /> : <>
           <CollectorTable className="disk-table" columns={['Disk folder', 'Size', 'Disk share', 'Disk modified', 'Disk files']}>
             {data.children.map(folder => <tr key={folder.path}>
@@ -203,7 +248,7 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
         <TabsTrigger value="images">{label('Docker images')} · {images.length}</TabsTrigger>
         <TabsTrigger value="volumes">{label('Docker volumes')} · {volumes.length}</TabsTrigger>
       </TabsList>
-      <TabsContent value="projects">{projects.length === 0 ? <EmptyState title="Docker no containers" /> : projects.map(project =>
+      <TabsContent tabIndex={undefined} value="projects">{projects.length === 0 ? <EmptyState title="Docker no containers" /> : projects.map(project =>
         <details key={JSON.stringify([project.compose, project.name])} className="docker-project">
           <summary><strong>{project.name ?? label('Docker no compose')}</strong>
             <span data-running={project.state === 'running'}>{label(project.state)}</span>
@@ -217,7 +262,7 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
                 <td>{bytes(item.memory_bytes, tag)}{item.memory_limit_bytes !== null && ' / ' + bytes(item.memory_limit_bytes, tag)}</td></tr>)}
             </CollectorTable>}
         </details>)}</TabsContent>
-      <TabsContent value="images">
+      <TabsContent tabIndex={undefined} value="images">
         <Button type="button" size="sm" variant={unused ? 'default' : 'outline'} aria-pressed={unused} onClick={() => setUnused(value => !value)}>{label('Docker unused only')}</Button>
         {shownImages.length === 0 ? <EmptyState title="Docker no images" action={unused &&
           <Button variant="outline" onClick={() => setUnused(false)}>{label('Reset filters')}</Button>} /> :
@@ -228,7 +273,7 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
             </tr>)}
           </CollectorTable>}
       </TabsContent>
-      <TabsContent value="volumes">{volumes.length === 0 ? <EmptyState title="Docker no volumes" /> :
+      <TabsContent tabIndex={undefined} value="volumes">{volumes.length === 0 ? <EmptyState title="Docker no volumes" /> :
         <CollectorTable columns={['Docker volume', 'Project', 'Size', 'Docker containers']}>
           {volumes.map(item => <tr key={item.name}><td>{item.name}</td><td>{item.project ?? '—'}</td>
             <td>{bytes(item.size_bytes, tag)}</td><td>{item.containers.join(', ') || '—'}</td></tr>)}

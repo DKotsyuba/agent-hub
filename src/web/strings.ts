@@ -1,5 +1,10 @@
 /** Russian translations for v1-specific chrome and normalized producer enum values. */
 export const translations: Record<string, string> = {
+  'Pace projected run-out': 'Не хватит до сброса',
+  'Pace colour legend': 'Синий — дожечь · янтарный — беречь · красный — исчерпано или не хватит до сброса · светлый — ровно · серый — сдержано или нет данных.', 
+  'Task sorting': 'Сортировка', 'Sorting by {metric}': 'Сортировка: {metric}', 'Sort descending': 'По убыванию',
+  'Sort ascending': 'По возрастанию', 'Task duration': 'Время задачи', 'Quota per task': 'Квота на задачу',
+  'Disk more one': 'ещё {count} папка', 'Disk more few': 'ещё {count} папки', 'Disk more many': 'ещё {count} папок', 'Disk more other': 'ещё {count} папок',
   'Disk scanned': 'скан', 'Disk files one': 'файл', 'Disk files few': 'файла', 'Disk files many': 'файлов', 'Disk files other': 'файлов',
   Information: 'Сведения', 'Information title': '{title} — сведения',
   'Agents working': 'Агенты в работе', 'Open pools': 'Открытые пулы',
@@ -307,6 +312,10 @@ export const translations: Record<string, string> = {
 
 /** Human-readable v1 machine codes and English labels for normalized UI values. */
 export const english: Record<string, string> = {
+  'Pace projected run-out': 'Runs out before reset',
+  'Pace colour legend': 'Blue means burn · amber means conserve · red means exhausted or runs out before reset · light means steady · grey means held or no data.', 
+  'Task sorting': 'Sort', 'Sorting by {metric}': 'Sort: {metric}',
+  'Disk more one': '{count} more folder', 'Disk more other': '{count} more folders',
   'Information title': '{title} — information', 'Disk scanned': 'scan',
   'Disk files one': 'file', 'Disk files other': 'files',
   "neutral": "Neutral",

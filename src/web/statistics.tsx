@@ -1,4 +1,4 @@
-/** Statistics section: a compact tab bar above the unchanged statistics pages; the URL holds the tab. */
+/** Statistics section: a shared underline navigation above the statistics pages; the URL holds the tab. */
 import type { ComponentType } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { ModelSpeed } from './model-speed';
@@ -15,7 +15,7 @@ export function Statistics({ tab, select }: { tab: StatisticsTab; select: (tab: 
   const Page = PAGES[tab] ?? PAGES.speed;
   return <Tabs value={tab} onValueChange={select} className="web-stats" activationMode="manual">
     <div className="web-stats-bar">
-      <TabsList className="web-stats-tabs" aria-label={label('Statistics sections')}>
+      <TabsList variant="line" className="web-stats-tabs" aria-label={label('Statistics sections')}>
         {statisticsTabs.map(([key, name]) => {
           const target = statisticsHref(key);
           return <TabsTrigger key={key} value={key} asChild><Link href={target} onClick={event => {
@@ -24,6 +24,6 @@ export function Statistics({ tab, select }: { tab: StatisticsTab; select: (tab: 
         })}
       </TabsList>
     </div>
-    <TabsContent className="web-stats-tab" value={tab}><Page /></TabsContent>
+    <TabsContent tabIndex={undefined} className="web-stats-tab" value={tab}><Page /></TabsContent>
   </Tabs>;
 }

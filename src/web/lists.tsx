@@ -44,7 +44,7 @@ export function Row({ id, target, selected, title, hint, status, heldMessages, c
   </>;
   const record = target
     ? <Link href={target} data-focus-key={id} aria-current={selected ? 'page' : undefined} className="web-record">{content}</Link>
-    : <div className="web-record" data-focus-key={id} tabIndex={detail ? 0 : undefined}>{content}</div>;
+    : <div className="web-record" data-focus-key={id}>{content}</div>;
   return <Tooltip>
     <TooltipTrigger asChild>{record}</TooltipTrigger>
     {detail && <TooltipContent className="web-held-tooltip">{detail}</TooltipContent>}
