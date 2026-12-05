@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Пул — Доставки</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: oklch(0.145 0 0); color: oklch(0.985 0 0); font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+<dc-import name="Sidebar" active="pools" hint-size="232px,100vh"></dc-import>
+<dc-import name="PoolList" hint-size="380px,100vh"></dc-import>
+<main style="flex: 999 1 520px; min-width: 0; padding: 16px 28px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<dc-import name="PoolHead" tab="deliveries" hint-size="100%,170px"></dc-import>
+<div style="font-size: 12px; color: oklch(0.708 0 0)">88 доставок · ревизия 71</div>
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
+<article style="display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; border-radius: 12px; background: oklch(0.205 0 0); border: 1px solid oklch(1 0 0 / 10%)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="font-weight: 600">{{c.title}}</span><span class="mono" style="color: oklch(0.708 0 0); font-size: 12px">{{c.id}}</span><span style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; border-radius: 999px; border: 1px solid oklch(1 0 0 / 10%); font-size: 12px"><span style="{{c.dot}}"></span>{{c.state}}</span></div>
+<div style="font-size: 13px">{{c.text}}</div>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: oklch(0.708 0 0)"><span>{{c.proposal}}</span><span>{{c.time}}</span><span>{{c.evidence}}</span><details style="margin-left: auto"><summary style="cursor: pointer">Цепочка исполнений</summary><div style="padding-top: 4px">исполнение 3 · доставка подтверждена Bridge</div></details></div>
+</article>
+</sc-for>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var ok = 'oklch(0.765 0.177 163.223)', mfg = 'oklch(0.708 0 0)';
+    var C = [
+      ['Автоуведомление о простое', 'dlv-88', 'доставлено', ok, 'Пул молчит 20 минут: все участники ждут. Последние вопросы: голос по заморозке 68540f2 (2 из 3).', 'ведущий · owner_message', '11:23', 'служебное'],
+      ['Сообщение писателя', 'dlv-86', 'доставлено', ok, 'NEW FREEZE CANDIDATE 68540f2 (supersedes fc612a9)…', 'Ревьюер A, Ревьюер B · message', '10:57', '2 получателя'],
+      ['Личное сообщение', 'dlv-84', 'доставлено', ok, 'Additional isolated failure on 091211a: test_carry_rate.py…', 'Писатель · direct_message', '10:54', '1 получатель'],
+      ['Решение ведущего', 'dlv-61', 'не доставлено', 'oklch(0.704 0.191 22.216)', 'Leader decisions (sorry for the delay)…', 'Ревьюер B (прежний участник Green Glade) · message', '09:37', 'исполнение было потеряно']
+    ];
+    return { cards: C.map(function (c) { return { title: c[0], id: c[1], state: c[2], dot: 'width: 6px; height: 6px; border-radius: 3px; background: ' + c[3], text: c[4], proposal: c[5], time: c[6], evidence: c[7] }; }) };
+  }
+}
+</script>
+</body>
+</html>

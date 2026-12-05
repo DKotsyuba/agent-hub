@@ -19,6 +19,7 @@ import { Expand, href, Link, Navigation, relativeTime, useWebText } from './ui';
 import { useAppUpdate } from './pwa';
 import { Statistics } from './statistics';
 import { STATISTICS_PATH, statisticsHref, statisticsRoute, statisticsTitle, type StatisticsTab } from './stats-route';
+import { applyPalette, palettes, savedPalette } from './palette';
 import { SystemMonitor } from './system';
 import { HeldAlert, HeldContext } from './held';
 import { heldState } from '../../packages/view-model/src/index';
@@ -46,15 +47,6 @@ function locationView() {
 
 /** Per-entry scroll and focus snapshot, written only at route boundaries. */
 type Snapshot = { key: string; from: string | null; focus?: string; scroll?: number; list?: number; detail?: number };
-
-/** Persisted appearance defaults to the document's system preference. */
-function savedTheme() {
-  try {
-    const value = localStorage.getItem('agent-hub-theme');
-    return value === 'light' || value === 'dark' ? value : 'system';
-  }
-  catch { return 'system'; }
-}
 
 /** A stored override takes precedence over the desktop or tablet width default. */
 function savedSidebar() {
@@ -102,7 +94,7 @@ function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | n
 export default function App() {
   const { label, locale, setLocale, tag, clock } = useWebText();
   const [address, setAddress] = useState(() => location.pathname + location.search);
-  const [theme, setTheme] = useState(savedTheme);
+  const [palette, setPalette] = useState(() => savedPalette());
   const [sidebar, setSidebar] = useState(savedSidebar);
   const [wide, setWide] = useState(() => matchMedia('(min-width: 1280px)').matches);
   const [listVisible, setListVisible] = useState(true);
@@ -200,22 +192,19 @@ export default function App() {
     go(location.pathname + (next.size ? '?' + next : ''), true, false);
   }
 
-  /** Keeps primary tabs prominent and retains directly addressable secondary tabs. */
-  function tabs(items: string[], content: ReactNode, extra: string[] = []) {
+  /** Shows every detail section while preserving its direct URL. */
+  function tabs(items: string[], content: ReactNode) {
     const target = (value: string) => '/' + kind + '/' + id + '/' + value + location.search;
     const selectTab = (value: string) => go(target(value), true, false);
     const tabLink = (value: string, current = false) => <Link href={target(value)} aria-current={current ? 'page' : undefined} onClick={event => {
       if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) { event.preventDefault(); selectTab(value); }
     }}>{label(value)}</Link>;
-    const visible = extra.includes(tab) ? [...items, tab] : items;
     return <Tabs value={tab} onValueChange={selectTab} className="web-detail-tabs" activationMode="manual">
       <div className="web-detail-nav">
         <TabsList className={kind === 'sessions' ? 'web-tabs web-session-tabs' : 'web-tabs'} aria-label={label('Detail sections')}>
-          {visible.map(item => <TabsTrigger key={item} value={item} asChild>{tabLink(item)}</TabsTrigger>)}
+          {items.map(item => <TabsTrigger key={item} value={item} asChild>{tabLink(item)}</TabsTrigger>)}
         </TabsList>
-        {!!extra.length && <Choice label={label('More sections')} value="sections"
-          options={[['sections', label('More')], ...extra.map(item => [item, label(item)] as [string, string])]}
-          onChange={value => { if (value !== 'sections') selectTab(value); }} />}
+
       </div>
       <TabsContent className={showHistory ? 'web-history-tab' : 'web-detail-scroll'} value={tab}>{content}</TabsContent>
     </Tabs>;
@@ -270,20 +259,7 @@ export default function App() {
     return () => { observer.disconnect(); window.clearTimeout(timeout); };
   }, [address]);
 
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const dark = theme === 'dark' || (theme === 'system' && media.matches);
-      document.documentElement.classList.toggle('dark', dark);
-      for (const meta of document.querySelectorAll('meta[name=theme-color]')) meta.setAttribute('content', dark ? '#141c29' : '#f7f8fa');
-      const manifest = document.querySelector('link[rel=manifest]');
-      manifest?.setAttribute('href', dark ? '/manifest-dark.webmanifest' : '/manifest.webmanifest');
-    };
-    apply();
-    media.addEventListener('change', apply);
-    try { localStorage.setItem('agent-hub-theme', theme); } catch { /* Preference remains available in memory. */ }
-    return () => media.removeEventListener('change', apply);
-  }, [theme]);
+  useLayoutEffect(() => applyPalette(palette), [palette]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -307,12 +283,12 @@ export default function App() {
   const backLink = (id || kind === 'incidents') && <Link href={parent} data-focus-key="back" className="web-back web-link" onClick={event => {
     if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) { event.preventDefault(); back(); }
   }} aria-label={label('Back')} title={label('Back')}><ArrowLeft size={18} aria-hidden="true" /><span>{label('Back')}</span></Link>;
-  const sidebarToggle = <Button variant="ghost" size="icon" className="web-sidebar-toggle"
+  const sidebarToggle = <Button variant="ghost" className="web-sidebar-toggle web-rail-toggle"
     aria-expanded={expanded} aria-controls="web-sidebar" aria-label={label('Sidebar')} title={label(expanded ? 'Collapse sidebar' : 'Expand sidebar')}
     onClick={() => {
       setSidebar(!expanded);
       try { localStorage.setItem('agent-hub-sidebar', expanded ? 'collapsed' : 'expanded'); } catch { /* Keep the in-memory choice. */ }
-    }}><PanelLeft size={18} /></Button>;
+    }}><PanelLeft size={18} /><span>{label(expanded ? 'Collapse sidebar' : 'Expand sidebar')}</span></Button>;
   const updated = label('Updated') + ' ' + (lastRead ? relativeTime(lastRead, Math.max(now, lastRead), tag) : '—');
   const updateButton = updateAvailable && <Button className="web-update" size="sm" disabled={appUpdate.updating} onClick={() => void appUpdate.activate()}
     aria-label={label(appUpdate.updating ? 'Updating app' : 'Update app')} title={label(appUpdate.updating ? 'Updating app' : 'Update app')}>
@@ -335,7 +311,6 @@ export default function App() {
   const compactHeader: DetailHeading = (name, status, model, options) => <header className="web-detail-header">
     <div className="web-detail-heading" data-status-first={options?.statusFirst || undefined}>
       <div className="web-detail-actions">
-        {sidebarToggle}
         <Button variant="ghost" size="icon" className="web-list-toggle"
           aria-expanded={listVisible} aria-controls="web-inventory" aria-label={label('Inventory')}
           title={label(listVisible ? 'Hide list' : 'Show list')} onClick={() => setListVisible(value => !value)}><List size={18} /></Button>
@@ -356,7 +331,7 @@ export default function App() {
   const header = <div className={id ? 'web-heading web-heading-detail' : 'web-heading'}>
     <div className="web-heading-title">
       {backLink}
-      <div className="web-title-line">{sidebarToggle}<h1 ref={heading} tabIndex={-1}>{id ? fallbackTitle : label(title)}</h1></div>
+      <div className="web-title-line"><h1 ref={heading} tabIndex={-1}>{id ? fallbackTitle : label(title)}</h1></div>
       {fixtureBadge}
     </div>
     {headerControls}
@@ -388,8 +363,8 @@ export default function App() {
               <DialogTitle>{label('Settings')}</DialogTitle>
               <DialogDescription>{label('Keyboard shortcuts')} · {label('0–5 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
               <div className="web-settings-fields">
-                <span>{label('Appearance')}</span>
-                <Choice label={label('Appearance')} value={theme} options={['system', 'light', 'dark'].map(value => [value, label(value)])} onChange={setTheme} />
+                <span>{label('Palette')}</span>
+                <Choice label={label('Palette')} value={palette} options={palettes.map(value => [value, label(value)])} onChange={value => { const selected = palettes.find(item => item === value); if (selected) setPalette(selected); }} />
                 <span>{label('Language')}</span>
                 <Choice label={label('Language')} value={locale} options={[[ 'en', 'English'], ['ru', 'Русский']]} onChange={value => setLocale(value === 'ru' ? 'ru' : 'en')} />
                 <span>{label('Refresh cadence')}</span>
@@ -399,6 +374,13 @@ export default function App() {
               <div><DialogClose asChild><Button>{label('Done')}</Button></DialogClose></div>
             </DialogContent>
           </Dialog>
+          {!expanded && updateAvailable && <RailHint label={label('Update app')}>
+            <Button className="web-rail-update" variant="ghost" size="icon" disabled={appUpdate.updating}
+              onClick={() => void appUpdate.activate()} aria-label={label(appUpdate.updating ? 'Updating app' : 'Update app')}>
+              <Download size={18} aria-hidden="true" /><span aria-hidden="true" />
+            </Button>
+          </RailHint>}
+          <RailHint label={label(expanded ? 'Collapse sidebar' : 'Expand sidebar')}>{sidebarToggle}</RailHint>
         </div>
       </aside>
       <main id="web-main" className="web-main" tabIndex={-1}>
@@ -422,7 +404,7 @@ export default function App() {
             filter={<div className="web-overview-period"><Expand title={label('Period filter') + (query.has('from') || query.has('to') ? ' · ' + label('Filtered') : '')}>
               <Period query={query} update={update} />
             </Expand></div>} /> : kind === 'incidents'
-            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
+            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}
         </div>
         {!immersive && <footer className="web-footer">

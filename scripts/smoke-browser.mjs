@@ -10,13 +10,14 @@ try {
   await browser.url(origin + 'sessions');
   await browser.execute(() => localStorage.setItem('agent-hub-locale', 'en'));
   for (const [width, height] of [[1440, 900], [1100, 720], [390, 844]]) {
-    for (const theme of ['light', 'dark']) {
+    for (const palette of ['neutral', 'zinc', 'stone']) {
       await setViewport(browser, width, height);
-      await browser.execute(value => localStorage.setItem('agent-hub-theme', value), theme);
+      await browser.execute(value => localStorage.setItem('agent-hub-palette', value), palette);
       await browser.refresh();
       await browser.$(fixture).waitForDisplayed();
       await browser.waitUntil(() => browser.$$('.web-connection .online').length.then(count => count > 0));
-      assert.equal(await browser.execute(() => document.documentElement.classList.contains('dark')), theme === 'dark');
+      assert.equal(await browser.execute(() => document.documentElement.dataset.palette), palette);
+      assert.ok(await browser.execute(() => document.documentElement.classList.contains('dark')));
       assert.ok(await browser.execute(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
       await browser.execute(selector => document.querySelector(selector).focus(), fixture);
       await browser.keys('Enter');
@@ -30,8 +31,24 @@ try {
   await browser.url(origin + 'sessions?cursor=' + 'A'.repeat(11) + '.e30.' + 'A'.repeat(43));
   await browser.$(fixture).waitForDisplayed();
   await browser.url(origin + 'sessions?q=no-matching-fixture');
-  await browser.waitUntil(async () => (await browser.$('main').getText()).includes('No records'));
-  console.log('Browser smoke passed for both themes, three viewports, keyboard entry and Back focus, SSE, stale-cursor recovery and empty search.');
+  await browser.waitUntil(async () => (await browser.$('main').getText()).includes('No filter matches'));
+  await setViewport(browser, 1440, 900);
+  await browser.$('.web-rail-toggle').click();
+  const sidebar = await browser.$('.web-shell').getAttribute('data-sidebar');
+  await browser.refresh();
+  assert.equal(await browser.$('.web-shell').getAttribute('data-sidebar'), sidebar);
+  await browser.url(origin + 'system');
+  const tabs = browser.$('.collector-heading [role="tablist"]');
+  assert.equal(await tabs.$$('[role="tab"]').length, 3);
+  const processes = tabs.$('button=Processes');
+  await processes.click();
+  assert.equal(await processes.getAttribute('aria-selected'), 'true');
+  const docker = tabs.$('button=Docker');
+  await docker.click();
+  assert.equal(await docker.getAttribute('aria-selected'), 'true');
+  await browser.$('.collector-heading button[aria-expanded="true"]').click();
+  await browser.$('#system-collector-body').waitForDisplayed({ reverse: true });
+  console.log('Browser smoke passed for all three dark palettes, three viewports, keyboard navigation, sidebar persistence and System tabs.');
 } finally {
   await browser.deleteSession();
 }

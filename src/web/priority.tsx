@@ -1,7 +1,7 @@
 /** Owner priority controls on the Quota page: a chip per provider row, a small inline editor and the change history.
  * Agent Quota owns the rules and decides who may write; the Hub only proxies the owner's action and refreshes the order. */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { LoaderCircle, SlidersHorizontal } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { PRIORITY_MULTIPLIERS, type PriorityAuditEntry, type PriorityExpiry, type PriorityRule } from '../../packages/domain/src/index';
 import { accountTitle, activePriority, priorityState, priorityView, type PaceOrderProviderView, type PriorityRuleView,
   type PriorityState, type PriorityView } from '../../packages/view-model/src/index';
@@ -142,10 +142,17 @@ export function QuotaPriorityOrder({ order, now }: { order: PaceOrderProviderVie
   const { requestRefresh } = useContext(LiveContext);
   const { list, error, reload } = usePriorityList();
   const [editing, setEditing] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [status, setStatus] = useState<WriteStatus>({ phase: 'idle' });
   const [history, setHistory] = useState<PriorityAuditEntry[] | null | 'error'>(null);
   const historyFor = useRef(-1);
   const view: PriorityView | null = list && priorityView(list, now);
+
+  /** Closes the editor and restores keyboard focus to its priority chip. */
+  function closeEditor() {
+    setEditing(null);
+    trigger.current?.focus();
+  }
 
   /** Sends one owner action; a stale revision reloads the rules so the owner can save again. */
   async function write(input: PriorityWrite) {
@@ -156,7 +163,7 @@ export function QuotaPriorityOrder({ order, now }: { order: PaceOrderProviderVie
       reload();
       if (result.kind === 'conflict') { setStatus({ phase: 'error', key: 'conflict' }); return; }
       setStatus({ phase: 'idle' });
-      setEditing(null);
+      closeEditor();
       requestRefresh?.();
     } catch (failure) {
       const code = failure instanceof HubHttpError ? failure.code : 'network_unavailable';
@@ -179,14 +186,15 @@ export function QuotaPriorityOrder({ order, now }: { order: PaceOrderProviderVie
     const title = label(accountTitle(provider, [provider]));
     const rule = view?.rules.get(provider);
     return {
-      chip: active && <PriorityChip rule={active} now={now} />,
-      action: view?.canWrite && <button type="button" className="web-priority-edit" aria-expanded={editing === provider}
+      chip: !view?.canWrite && active && <PriorityChip rule={active} now={now} />,
+      action: view?.canWrite && <button type="button" className="web-priority-chip web-priority-trigger" aria-expanded={editing === provider}
+        aria-disabled={status.phase === 'working' || undefined}
         aria-label={label('Priority edit') + ' · ' + title} title={label('Priority edit')}
-        onClick={() => { setStatus({ phase: 'idle' }); setEditing(editing === provider ? null : provider); }}>
-        <SlidersHorizontal size={16} aria-hidden="true" /></button>,
+        onClick={event => { if (status.phase === 'working') return; trigger.current = event.currentTarget; setStatus({ phase: 'idle' }); setEditing(editing === provider ? null : provider); }}>
+        {active ? <PriorityChip rule={active} now={now} /> : priorityFactor(1, text.tag)}</button>,
       below: view?.canWrite && editing === provider && <PriorityEditor key={provider} title={title} rule={rule}
         untilResetAt={view.providers.find(item => item.provider === provider)?.untilResetAt ?? null} now={now} busy={status.phase === 'working'}
-        status={statusLine} onCancel={() => setEditing(null)}
+        status={statusLine} onCancel={closeEditor}
         onSave={(choice, expiry, reason) => void write({ action: 'set', provider, multiplier: choice === 'excluded' ? null : choice,
           excluded: choice === 'excluded', expiry, reason: reason.trim() || null, expected_revision: view.revision })}
         onClear={rule ? () => void write({ action: 'clear', provider, expected_revision: view.revision }) : undefined} />,

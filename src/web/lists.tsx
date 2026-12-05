@@ -7,7 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import { Input } from '../components/ui/input';
 import { Choice } from '../components/hub-primitives';
 import { client, usePagedRead } from './data';
-import { modelTitle, poolBadge, poolTitle, sessionPhase, sessionTitle } from './model';
+import { sessionModel, poolBadge, poolTitle, sessionPhase, sessionTitle } from './model';
 import { Next, period, Period } from './catalog';
 import { EmptyRows, Expand, href, Link, ReadState, SessionFooter, SessionStatus, sessionHref, Sources, StatusBadge, useWebText } from './ui';
 import type { Session } from '@agent-hub/domain';
@@ -95,7 +95,9 @@ export function InventoryList({ kind, query, id, now, update }: {
       const shown = data.items.filter(row => !('workdir' in row) || !folder || row.workdir === folder);
       return <>
         <p className="web-muted web-loaded">{label('Loaded')} {n(shown.length)}{shown.length !== data.items.length && ' / ' + n(data.items.length)}</p>
-        <EmptyRows count={shown.length} observations={observations} />
+        <EmptyRows count={shown.length} observations={observations}
+          title={request.q || folder ? 'No filter matches' : selected === keys[0] ? kind === 'sessions' ? 'No active sessions' : 'No active pools' : 'No records'}
+          action={(request.q || folder) && <Button variant="outline" onClick={() => update({ q: null, folder: null, cursor: null })}>{label('Reset filters')}</Button>} />
         <div className="web-records">{shown.map(row => {
           if ('workdir' in row) return <SessionCard key={row.id + ':' + row.execution} row={row} now={now} target={detailUrl(row.id, row.execution)}
             selected={id === row.id && (!query.has('execution') || row.execution === query.get('execution'))} />;
@@ -122,7 +124,7 @@ export function SessionCard({ row, now, selected = false, target, heldMessages =
   return <Row id={row.id + ':' + row.execution} target={target ?? sessionHref(row.id, row.execution)} selected={selected}
     title={sessionTitle(row) ?? label('Session detail')} hint={row.id} status={<SessionStatus row={row} now={now} />}
     heldMessages={sessionPhase(row, now).kind === 'waiting' ? heldMessages : undefined}>
-    <span>{[row.model && modelTitle(row.model), row.model && row.effort, row.workdir?.split('/').filter(Boolean).at(-1)].filter(Boolean).join(' · ')}</span>
+    <span>{[sessionModel(row.model, row.effort), row.workdir?.split('/').filter(Boolean).at(-1)].filter(Boolean).join(' · ')}</span>
     <span className="web-record-preview">{row.lastAction ?? (row.name ? row.summary : null)}</span>{row.failureKind && <span className="error-text">{row.failureKind}{row.failureText && ' · ' + row.failureText}</span>}
     <SessionFooter row={row} now={now} />
   </Row>;

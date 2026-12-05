@@ -182,7 +182,7 @@ test('aged evidence becomes unknown, a latched exhaustion holds until its reset,
   // A latch outlives its evidence validity (900 s) until the reset an hour after evaluation, in the row and the card header.
   const latched = card('acct-codex-done', later(1000));
   assert.equal(tone(primary(latched), 'Исчерпано'), 'error');
-  assert.match(latched, /web-panel-actions"><div[^>]*data-tone="error">Исчерпано</);
+  assert.match(latched, /web-panel-actions"><span[^>]*data-tone="error">Исчерпано</);
   const reset = primary(card('acct-codex-done', (pace.evaluatedAt + 3660) * 1000));
   assert.doesNotMatch(reset, /Исчерпано/);
   assert.match(reset, />Нет данных</);
