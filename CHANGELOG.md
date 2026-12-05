@@ -4,6 +4,10 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Hub System API endpoints for the cached root filesystem tree, on-demand disk scans, and read-only Docker inventory and usage.
+
 ## [0.3.50] - 2026-12-04
 
 ### Removed

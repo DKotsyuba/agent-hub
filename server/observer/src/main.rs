@@ -16,6 +16,8 @@ mod config;
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/contract.rs"]
 mod contract;
+#[cfg(target_os = "linux")]
+mod disk_tree;
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/mcp.rs"]
 mod mcp;
@@ -47,8 +49,15 @@ use tokio::sync::{oneshot, watch};
 /// One identity response can combine three independently bounded producer frames.
 const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 
-/// Bounds runtime shutdown even if a malformed config path blocks a filesystem worker.
+/// Dispatches the standalone disk worker or starts the one-request observer.
 fn main() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--disk-tree-scan")) {
+        if disk_tree::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

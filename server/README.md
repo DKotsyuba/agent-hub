@@ -49,6 +49,40 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
 - Each write logs one `quota_priority` JSON line (action, provider, request
   ID, outcome).
 
+### System collectors
+
+- `GET /api/v1/system/disk-tree?path=/&hidden=1` returns the last disk snapshot
+  for the selected directory. Before the first completed scan, the root returns
+  a null `scanned_at_ms` and an empty child list. Use `hidden=0` to omit
+  dot-directory rows while retaining full totals. A client can sum hidden rows
+  from the unfiltered response when it needs a hidden remainder. Unknown or
+  unretained paths return 404. Malformed or noncanonical paths return 400.
+- `POST /api/v1/system/disk-tree/scan` accepts an empty request and returns 202
+  with `scan_started_at_ms`. Concurrent requests reuse the active scan's
+  timestamp. The cached snapshot remains readable during scans and after a scan
+  failure. The Linux observer worker walks the root mount using directory
+  descriptors and `openat2`. It skips mounted subtrees, never follows symlinks,
+  counts allocated 512-byte blocks, and counts hard-linked inodes once.
+  A denied directory contributes only known inode bytes and appears as
+  `access: "denied"`. Ancestors with unreadable descendants are marked partial.
+- The worker yields for 5 ms every 256 entries and has a 120-second process
+  deadline, a 128-level traversal limit, a one-million hard-link identity
+  budget, and a 16 MiB snapshot limit. It retains up to 8,000 directory nodes
+  through depth 8, with a maximum of 256 children per directory. File and
+  omitted directory usage remains in the ancestor totals. If
+  `AGENT_HUB_STATE_DIR` or systemd's `STATE_DIRECTORY` names an existing
+  writable directory, Hub atomically saves the last successful snapshot there.
+- `GET /api/v1/system/docker` reads only `/var/run/docker.sock`. The service
+  account needs permission to connect. Hub issues GETs for the container, image
+  and volume lists, disk usage, and container inspect and finite stats. Recent
+  results are shared for five seconds. Each response has a 4 MiB limit, each
+  request has a five-second deadline, and the refresh has a 20-second deadline.
+  Details cover up to 64 containers, running first, with at most four requests
+  in flight. Missing samples have null container metrics and do not contribute
+  to aggregates. Missing per-volume allocation contributes zero bytes.
+  Unavailable inventory replies include `socket_missing`,
+  `permission_denied`, `timeout` or `engine_error`.
+
 Compile the server for a release with Bun 1.4.4.
 
 ```sh

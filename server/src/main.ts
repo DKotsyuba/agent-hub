@@ -3,6 +3,7 @@ import { chmod, lstat, realpath, unlink } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDiskTree, diskWorker } from './disk-tree.ts';
 import { createHttp } from './http.ts';
 import { errorResponse, HubError } from './errors.ts';
 import { createNativeClient } from './observer.ts';
@@ -118,6 +119,9 @@ async function main(): Promise<void> {
   const root = compiled ? releaseRoot : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const executable = compiled ? resolve(root, 'libexec/agent-hub-observer')
     : resolve(process.env.CARGO_TARGET_DIR ?? resolve(root, 'server/observer/target'), 'debug/agent-hub-observer');
+  const stateDir = process.env.AGENT_HUB_STATE_DIR ?? process.env.STATE_DIRECTORY;
+  const diskTree = createDiskTree(process.platform === 'linux' ? diskWorker(executable) : undefined,
+    stateDir && isAbsolute(stateDir) ? stateDir : undefined);
   const http = createHttp(createNativeClient(executable), {
     localHost: unix !== null ? 'localhost' : '127.0.0.1:' + Number(value),
     publicOrigin: publicOrigin(process.env.AGENT_HUB_PUBLIC_ORIGIN), release: project.version,
@@ -125,6 +129,7 @@ async function main(): Promise<void> {
     redeem: createRedeemService(createQuotaRedeemClient()),
     priority: createPriorityService(),
     plan: createPlanService(),
+    diskTree,
   });
   const listener = await listen(http, unix === null ? { port: Number(value) } : { unix });
   /** Stops intake immediately, then waits for owned work before leaving the service. */

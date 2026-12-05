@@ -16,6 +16,8 @@ import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProce
 import { shareReads } from './reads.ts';
 import { readModelSpeed } from './model-speed.ts';
 import { readTasks } from './tasks.ts';
+import { createDiskTree, diskQuery } from './disk-tree.ts';
+import { createDocker } from './docker.ts';
 import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
@@ -85,6 +87,10 @@ export interface HttpOptions {
   plan?: PlanService;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
+  /** Owns the cached disk scan and its optional persistence. */
+  diskTree?: ReturnType<typeof createDiskTree>;
+  /** Overrides the Docker Unix socket for isolated fixtures. */
+  dockerSocket?: string;
 }
 
 /** Largest accepted redeem request body, matching the listener's own limit. */
@@ -101,6 +107,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   const cursors = new Cursors();
   const events = new Events(client);
   const systemState = systemCache();
+  const diskTree = options.diskTree ?? createDiskTree();
+  const docker = createDocker(options.dockerSocket);
   const bindings = new Map<string, RunStatusRequest>();
   const shutdown = new AbortController();
   let finite = 0;
@@ -221,7 +229,31 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
         return await redeemAdmitted(() => planWrite(request, url, action));
       }
+      if (url.pathname === '/api/v1/system/disk-tree/scan') {
+        if (request.method !== 'POST') {
+          const response = errorResponse(new HubError('method_not_allowed'), requestId);
+          response.headers.set('Allow', 'POST');
+          return response;
+        }
+        const site = request.headers.get('sec-fetch-site');
+        if (site !== null && site !== 'same-origin') throw new HubError('forbidden');
+        if (url.search || request.body !== null || request.headers.has('transfer-encoding')
+          || Number(request.headers.get('content-length')) !== 0) throw new HubError('invalid_request');
+        if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+        return json(diskTree.start(), 202);
+      }
       if (request.method !== 'GET') throw new HubError('method_not_allowed');
+      if (url.pathname === '/api/v1/system/disk-tree' || url.pathname === '/api/v1/system/docker') {
+        if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+        if (finite >= FINITE_LIMIT) throw new HubError('saturated');
+        finite++;
+        admitted = true;
+        const isDisk = url.pathname.endsWith('/disk-tree');
+        if (!isDisk && url.search) throw new HubError('invalid_request');
+        const result = isDisk ? await diskTree.read(diskQuery(url.searchParams)) : await docker.read();
+        if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+        return json(result);
+      }
       if (url.pathname.startsWith(REDEEM_PATH + '/')) return await redeemAdmitted(() => redeemStatus(url));
       if (url.pathname === PLAN_PATH || url.pathname.startsWith(PLAN_PATH + '/')) return await redeemAdmitted(() => planRead(url));
       if (url.pathname === PRIORITY_PATH || url.pathname.startsWith(PRIORITY_PATH + '/')) return await redeemAdmitted(() => priorityRead(url));
@@ -283,7 +315,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   async function close(): Promise<void> {
     shutdown.abort();
     events.close();
-    await client.close();
+    await Promise.all([client.close(), diskTree.close(), docker.close()]);
   }
 
   return { fetch, close };
