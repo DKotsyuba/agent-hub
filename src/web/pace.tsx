@@ -21,21 +21,21 @@ function rateSpan(seconds: number, label: (key: string) => string, n: (amount: n
   return seconds >= 3600 && hours <= 48 ? n(hours) + ' ' + label('hour short') : forecastDuration(seconds, label, n);
 }
 
-/** Names the rate a run-out forecast rests on, in percent per hour: since the window began with the time it covers, an estimate
+/** Names the rate a run-out forecast rests on, in percent per minute (like every other burn rate): since the window began with the time it covers, an estimate
  * flagged as thin while history is still building, or the bare rate of a producer that publishes no evidence. */
 export function paceBasis(rate: RateView | null, text: Pick<Text, 'label' | 'n'> & { tag?: string }) {
   if (!rate) return null;
   const { label, n } = text, tag = text.tag ?? 'ru-RU', { basis } = rate;
-  if (basis.kind === 'legacy') return label('Pace basis').replace('{rate}', formatRate(basis.percentPerHour, tag));
+  if (basis.kind === 'legacy') return label('Pace basis').replace('{rate}', formatRate(basis.percentPerHour / 60, tag));
   return label(basis.kind === 'cycle' ? 'Pace basis cycle' : 'Pace basis building')
-    .replace('{rate}', formatRate(basis.rate.percentPerHour, tag)).replace('{span}', rateSpan(basis.rate.spanSeconds, label, n));
+    .replace('{rate}', formatRate(basis.rate.percentPerHour / 60, tag)).replace('{span}', rateSpan(basis.rate.spanSeconds, label, n));
 }
 
 /** The recent rate as a second, muted note; only when it differs noticeably from the rate the forecast rests on. */
 export function paceRecentNote(rate: RateView | null, text: Pick<Text, 'label' | 'n'> & { tag?: string }) {
   if (!rate?.recent) return null;
   const { label, n } = text;
-  return label('Pace basis recent').replace('{rate}', formatRate(rate.recent.percentPerHour, text.tag ?? 'ru-RU'))
+  return label('Pace basis recent').replace('{rate}', formatRate(rate.recent.percentPerHour / 60, text.tag ?? 'ru-RU'))
     .replace('{span}', rateSpan(rate.recent.spanSeconds, label, n));
 }
 
