@@ -2193,6 +2193,7 @@
       "accounts": [
         {
           "account": "acct-test",
+          "identity": { "title": "Example Codex Plus", "email": "owner@example.com", "organization": "Example Org", "plan": "ChatGPT Plus", "source": "codex-id-token" },
           "models": [
             {
               "provider": "codex",
@@ -2248,6 +2249,7 @@
         },
         {
           "account": "acct-exhausted",
+          "identity": { "email": "second@example.com", "organization": "Example Org", "plan": "Team · Max 5x", "source": "claude-config" },
           "models": [
             {
               "provider": "codex",

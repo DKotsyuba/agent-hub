@@ -465,6 +465,7 @@
       "accounts": [
         {
           "account": "acct-test",
+          "identity": { "title": "Example Codex Plus", "email": "owner@example.com", "plan": "ChatGPT Plus", "source": "codex-id-token" },
           "models": [
             {
               "provider": "codex",

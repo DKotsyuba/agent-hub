@@ -1,7 +1,7 @@
 /** Runtime-checked Quota snapshot (schema 2) and status projections for display only.
  * Absent or null producer values stay Unknown; they are never shown as zero capacity. */
 
-import type { ResetCredits } from '../../domain/src/index.ts';
+import { accountIdentity, type AccountIdentity, type ResetCredits } from '../../domain/src/index.ts';
 import { producerAccountPlan, type PlanPrice } from './plan.ts';
 import { array, bool, count, nullable, number, object, text as string } from '../../domain/src/schema.ts';
 
@@ -29,7 +29,16 @@ export interface QuotaLatch { pool: string; window: string; source: string; acti
 /** Paid provider credits usable after the plan window is exhausted (Codex); `balance` is an exact decimal string. */
 export interface CreditBalance { hasCredits: boolean; unlimited: boolean; balance: string | null }
 
-export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean; plan?: PlanPrice | null }
+export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean; plan?: PlanPrice | null; identity?: AccountIdentity }
+
+/** What names an account's subscription on its card: the owner-set title, then `email · organization · plan`.
+ * Pace identity fills in when the snapshot account carries none. Null when nothing is known. */
+export function accountIdentityView(...sources: (AccountIdentity | undefined)[]): { title: string | null; details: string[] } | null {
+  const identity = sources.find(item => item && Object.keys(item).length);
+  if (!identity) return null;
+  const details = [identity.email, identity.organization, identity.plan].filter((item): item is string => !!item);
+  return identity.title || details.length ? { title: identity.title ?? null, details } : null;
+}
 
 /** Accounts agents may use: everything except the owner's observe-only subscriptions. */
 export function agentAccounts(snapshot: QuotaSnapshot): QuotaAccount[] { return snapshot.accounts.filter(account => !account.observeOnly); }
@@ -191,6 +200,7 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
         creditBalance: parseCreditBalance(account.credit_balance),
         // Only the producer's explicit `true` marks an account; absent or false is an ordinary account.
         ...(account.observe_only === true ? { observeOnly: true } : {}),
+        ...(() => { const identity = accountIdentity(account.identity); return identity ? { identity } : {}; })(),
         ...(() => { const plan = producerAccountPlan(account.plan); return plan === undefined ? {} : { plan }; })(),
         models: rows(account.models, 'models').map(model => {
           const state = text(model.state, 'state') as QuotaState;
