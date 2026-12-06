@@ -6,7 +6,7 @@ import { fixtureSystem } from '../../../packages/client/fixtures/system.ts';
 import { LocaleProvider } from '../../i18n';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-const { ProcessTable, SystemNotice, SystemTotals, appendPoint, cpuTime, sparkPaths } = await import('../system');
+const { ProcessTable, SystemNotice, SystemTotals, appendPoint, cpuTime, sparkPaths, sparkTop } = await import('../system');
 
 const now = 1_800_000_000_000;
 const query = { route: 'system', sort: 'cpu', dir: 'desc', filter: 'all', q: '', limit: 200 } as const;
@@ -87,4 +87,22 @@ test('sparklines stretch the available history across the full width and draw on
   assert.equal(two.area, 'M 0.0 31.0 L 120.0 2.0 L 120 31 L 0 31 Z');
   const html = renderToStaticMarkup(<LocaleProvider><SystemTotals data={data} history={[{ at: 1, cpu: 10, memory: 20 }]} /></LocaleProvider>);
   assert.equal(html.match(/class="system-spark-line"/g)?.length, 2);
+});
+
+test('sparklines use the smallest range that holds the peak and name it when it is narrower than 0-100%', () => {
+  const pick = (point: { cpu: number }) => point.cpu;
+  const series = (...values: number[]) => values.map((cpu, at) => ({ at: at * 1000, cpu, memory: 0 }));
+  assert.equal(sparkTop([], pick), 10);
+  assert.equal(sparkTop(series(5, 7), pick), 10);
+  assert.equal(sparkTop(series(8, 9), pick), 25);
+  assert.equal(sparkTop(series(20, 30), pick), 50);
+  assert.equal(sparkTop(series(40, 60), pick), 100);
+  assert.equal(sparkTop(series(40, 100), pick), 100);
+  assert.equal(sparkPaths(series(0, 25), pick, 25)!.line, sparkPaths(series(0, 100), pick)!.line);
+  const html = renderToStaticMarkup(<LocaleProvider><SystemTotals data={data} history={[{ at: 1, cpu: 10, memory: 20 }, { at: 2, cpu: 12, memory: 22 }]} /></LocaleProvider>);
+  assert.match(html, /class="system-spark-scale"[^>]*>0–25\u00a0%</);
+  assert.match(html, /class="system-spark-scale"[^>]*>0–50\u00a0%</);
+  const flat = renderToStaticMarkup(<LocaleProvider><SystemTotals data={data} history={[{ at: 1, cpu: 10, memory: 20 }]} /></LocaleProvider>);
+  assert.match(flat, /data-collecting="true"/);
+  assert.doesNotMatch(flat, /system-spark-scale/);
 });

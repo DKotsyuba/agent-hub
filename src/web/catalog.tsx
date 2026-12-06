@@ -1,5 +1,5 @@
 /** Overview, Bridge and Quota presentation over v1 observations. */
-import { useContext, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { PAGE_LIMITS, type Overview as OverviewData, type Topic } from '@agent-hub/domain';
 import { badgeVariants } from '../components/ui/badge';
@@ -11,7 +11,7 @@ import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
-import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountIdentityView, accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
 import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
@@ -112,7 +112,8 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
 
 /** Distinguishes accounts that share one provider title by their stable position among siblings. */
 function quotaAccountTitles(snapshot: QuotaSnapshot, label: (text: string) => string) {
-  const titles = snapshot.accounts.map(account => label(quotaAccountTitle(account, snapshot)));
+  // An owner-set title names the account as written; the provider title is the fallback.
+  const titles = snapshot.accounts.map(account => account.identity?.title ?? label(quotaAccountTitle(account, snapshot)));
   const siblings = new Map<string, string[]>();
   snapshot.accounts.forEach((account, i) => siblings.set(titles[i], [...siblings.get(titles[i]) ?? [], account.account].sort()));
   return snapshot.accounts.map((account, i) => {
@@ -398,15 +399,25 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   </div>;
 }
 
+/** The subscription an account is: `email · organization · plan`, each part ellipsized with its full value as a tooltip. */
+function AccountIdentity({ details }: { details: string[] }) {
+  if (!details.length) return null;
+  return <p className="web-account-identity web-muted">{details.map((detail, i) => <Fragment key={i}>
+    {i > 0 && <span className="web-account-identity-dot" aria-hidden="true">·</span>}
+    <span title={detail}>{detail}</span></Fragment>)}</p>;
+}
+
 /** Renders one account with compact samples and an information dialog.
  * `pace` is the producer's view of this account; without it the card keeps the legacy balance forecast. */
-export function QuotaCard({ account, title, discriminator, now, pace, selected = false, plans, onPlanSaved }: {
+export function QuotaCard({ account, title: providerTitle, discriminator, now, pace, selected = false, plans, onPlanSaved }: {
   account: QuotaAccount; title: string; discriminator?: string; now: number; pace?: PaceAccount; selected?: boolean;
   /** The owner plan prices of the page; absent, the card only shows what the snapshot carries. */
   plans?: PlanSource; onPlanSaved?: () => void;
 }) {
   const { label, clock, percent, tag } = useWebText();
   const body = useRef<HTMLDivElement>(null);
+  const raw = account.identity ?? pace?.identity, identity = accountIdentityView(raw);
+  const title = identity?.title ?? providerTitle;
   // An account opened from the Overview is brought into view once; later refreshes do not move the page.
   useEffect(() => { if (selected) body.current?.closest('.panel')?.scrollIntoView({ block: 'start' }); }, [selected]);
   const quotaClock = (seconds: number | null) => clock(seconds === null ? null : seconds * 1000);
@@ -436,7 +447,8 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
     {exhausted && <StatusBadge state="exhausted" pace="exhausted" />}
     <InfoDialog title={title} health={samples.some(sample => sample.stale) ? 'warning' : undefined}>
       <InfoSection title="Technical evidence">
-        <Facts rows={[[ 'Account', account.account]]} />
+        <Facts rows={[['Account', account.account], ...([['Email', raw?.email], ['Organization', raw?.organization], ['Subscription plan', raw?.plan],
+          ['Identity source', raw?.source]] as const).filter(([, value]) => value).map(([name, value]): [string, string] => [name, value!])]} />
         {!!account.advice.length && <><h3>{label('Producer advice')}</h3>{account.advice.map((advice, i) => <Text key={i}>{advice}</Text>)}</>}
         {windows.map((window, i) => <section className="web-subcard" key={i}><h3>{[window.pool, window.source, window.window].join(' · ')}</h3>
           <Facts rows={[[ 'Last sample', quotaClock(window.observedAt)], ['Valid until', quotaClock(window.validUntil)],
@@ -454,6 +466,7 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
     </InfoDialog>
   </div>}>
     <div className="web-panel-body" ref={body}>
+      {identity && <AccountIdentity details={identity.details} />}
       <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
         reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
       <QuotaResetCredits account={account} title={title} now={now} />

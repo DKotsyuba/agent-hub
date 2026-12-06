@@ -421,3 +421,32 @@ test('every pace string exists in both catalogs with the same placeholders', () 
     assert.deepEqual(placeholders(english[key]!), placeholders(translations[key]!), key);
   }
 });
+
+test('an account card names its subscription: owner title as headline, e-mail · organization · plan with full-value tooltips', () => {
+  const raw = snapshotOf(pace) as { accounts: Record<string, unknown>[] };
+  const email = 'a.very.long.address.for.the.owner@example.com';
+  Object.assign(raw.accounts[0]!, { identity: { title: 'Claude Max 5x', email, organization: 'Example Org', plan: 'Team · Max 5x', source: 'claude-config' } });
+  Object.assign(raw.accounts[3]!, { identity: { email: 'glm@example.com' } });
+  const snapshot = quotaSnapshot(raw);
+  const shown = (index: number, locale: 'ru' | 'en' = 'en') => render(<QuotaCard account={snapshot.accounts[index]!} title="Provider title" now={now}
+    pace={paceAccount(pace, snapshot.accounts[index]!.account)} />, locale);
+  const html = shown(0);
+  assert.match(html, /<h2>Claude Max 5x<\/h2>/);
+  assert.match(html, /class="web-account-identity web-muted"/);
+  assert.ok(html.includes(`<span title="${email}">${email}</span>`), 'the full e-mail is the tooltip');
+  assert.ok(html.includes('<span title="Example Org">Example Org</span>') && html.includes('<span title="Team · Max 5x">Team · Max 5x</span>'));
+  assert.ok(html.indexOf(email) < html.indexOf('Example Org') && html.indexOf('Example Org') < html.indexOf('Team · Max 5x'));
+  // The diagnostic source is never part of the primary display.
+  assert.ok(!primary(html).includes('claude-config'));
+  // Without an owner title the provider headline stays; only the details line is added.
+  const second = shown(3);
+  assert.match(second, /<h2>Provider title<\/h2>/);
+  assert.ok(second.includes('<span title="glm@example.com">glm@example.com</span>'));
+  // An account without identity renders as before.
+  assert.ok(!shown(1).includes('web-account-identity'));
+  // Observe-only keeps its badge next to the identity.
+  Object.assign(raw.accounts[2]!, { observe_only: true, identity: { email: 'me@example.com' } });
+  const owner = quotaSnapshot(raw).accounts[2]!;
+  const observed = render(<QuotaCard account={owner} title="Provider title" now={now} pace={paceAccount(pace, owner.account)} />, 'ru');
+  assert.ok(observed.includes('только наблюдение') && observed.includes('me@example.com'));
+});

@@ -110,6 +110,27 @@ function optionalCreditBalance(value: unknown) {
   try { return creditBalance(value); } catch { return undefined; }
 }
 
+/** Longest identity string kept; longer or empty values are dropped rather than truncated. */
+export const IDENTITY_TEXT_MAX = 200;
+/** The identity fields Agent Quota may publish, all optional display strings. */
+const IDENTITY_FIELDS = ['title', 'email', 'organization', 'plan', 'source'] as const;
+/** Which subscription an account is: owner-set title, e-mail, organization and plan label (Agent Quota 0.5.x). */
+export type AccountIdentity = { title?: string; email?: string; organization?: string; plan?: string; source?: string };
+
+/** Reads an account's optional `identity` tolerantly, on the producer wire and the Hub DTO alike (same field names):
+ * a non-object, or no usable string field, is `undefined`; each field is trimmed and kept only when a non-empty string within
+ * the bound; unknown keys are ignored. It never throws, so a malformed identity cannot hide the account's windows. */
+export function accountIdentity(value: unknown): AccountIdentity | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const fields = value as Record<string, unknown>, identity: AccountIdentity = {};
+  for (const key of IDENTITY_FIELDS) {
+    const raw = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (trimmed && trimmed.length <= IDENTITY_TEXT_MAX) identity[key] = trimmed;
+  }
+  return Object.keys(identity).length ? identity : undefined;
+}
+
 /** Account projection with advice and technical detail. */
 const quotaAccount = object({
   account: text, models: array(quotaModel), windows: array(quotaWindow), latches: array(quotaLatch), advice: array(text),
@@ -118,6 +139,8 @@ const quotaAccount = object({
   observeOnly: optional(bool),
   /** The owner's subscription price (Agent Quota 0.5.0); absent or null when none is set. */
   plan: optionalAccountPlan,
+  /** Which subscription the account is (Agent Quota 0.5.x); absent when unknown. */
+  identity: accountIdentity,
 });
 
 /** The plan of a snapshot account, in Hub field names. */
@@ -192,7 +215,7 @@ const paceBinding = object({
  */
 export const quotaPace = object({
   evaluatedAtMs: count, reevaluateAtMs: count, coverageState: text,
-  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding), observeOnly: optional(bool) })),
+  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding), observeOnly: optional(bool), identity: accountIdentity })),
   order: array(object({
     provider: text, score: nullable(number), paceState, eligibility,
     models: array(object({ model: text, paceState, eligibility, reason: text, effectiveScore: nullable(number), validUntilMs: nullable(count) })),

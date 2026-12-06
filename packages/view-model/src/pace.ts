@@ -1,7 +1,7 @@
 /** Quota pace view (`pace_snapshot`, schema 1 and policy 1) shared by the web and TUI.
  * The producer owns every state, threshold and score; Hub validates the payload, ages the evidence against the
  * page clock and renders the result. Clocks use epoch seconds like the rest of the Quota view model. */
-import { type QuotaPace as QuotaPaceDto } from '../../domain/src/index.ts';
+import { accountIdentity, type QuotaPace as QuotaPaceDto } from '../../domain/src/index.ts';
 import { array, bool, type Decoded, nullable, number, object, oneOf, optional, text as string } from '../../domain/src/schema.ts';
 import type { Tone } from './quota.ts';
 
@@ -78,7 +78,7 @@ const producerPace = object({
   schema_version: number, pace_policy_version: number, evaluated_at: number, reevaluate_at: number,
   coverage: object({ state: string }),
   // `observe_only` (Agent Quota 0.4.9) marks the owner's personal subscription; an older service omits it.
-  accounts: array(object({ account: string, windows: array(producerWindow), bindings: array(producerBinding), observe_only: optional(bool) })),
+  accounts: array(object({ account: string, windows: array(producerWindow), bindings: array(producerBinding), observe_only: optional(bool), identity: accountIdentity })),
   capacity: object({ providers: array(object({
     provider: string, score: nullable(number), pace_state: paceState, eligibility,
     models: array(object({
@@ -131,6 +131,7 @@ export function quotaPace(value: unknown): QuotaPace {
     accounts: data.accounts.map(account => ({
       account: account.account, windows: account.windows.map(windowView), bindings: account.bindings.map(bindingView),
       ...(account.observe_only === true ? { observeOnly: true } : {}),
+      ...(account.identity ? { identity: account.identity } : {}),
     })),
     // The producer's account-free quota-only order: eligible models first, then by effective score.
     order: data.capacity.providers.map(provider => ({
