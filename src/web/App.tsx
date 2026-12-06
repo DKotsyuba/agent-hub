@@ -206,7 +206,7 @@ export default function App() {
         </TabsList>
 
       </div>
-      <TabsContent tabIndex={undefined} className={showHistory ? 'web-history-tab' : 'web-detail-scroll'} value={tab}>{content}</TabsContent>
+      <TabsContent key={id} tabIndex={undefined} className={showHistory ? 'web-history-tab' : 'web-detail-scroll'} value={tab}>{content}</TabsContent>
     </Tabs>;
   }
 
@@ -412,7 +412,7 @@ export default function App() {
           <section id="web-inventory" ref={list} className="web-list-pane" aria-label={label(title)}>
             <InventoryList key={inventory} kind={inventory as Inventory} query={query} id={id} now={Math.max(now, lastRead ?? 0)} update={update} />
           </section>
-          {id && <section ref={detail} className="web-detail-pane" aria-label={label('Details')} key={kind + ':' + id + ':' + query.get('execution')}>
+          {id && <section ref={detail} className="web-detail-pane" aria-label={label('Details')} key={kind}>
             {inventory === 'sessions' ? <SessionDetails id={id} execution={query.get('execution')} tab={tab} tabs={tabs} heading={compactHeader} now={Math.max(now, lastRead ?? 0)} />
               : inventory === 'pools' ? <PoolDetails id={id} tab={tab} tabs={tabs} heading={compactHeader} proposal={query.get('proposal')} select={proposal => update({ proposal }, true)} now={Math.max(now, lastRead ?? 0)} /> : null}
           </section>}

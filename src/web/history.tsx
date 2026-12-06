@@ -1,5 +1,5 @@
 /** Virtualized transcript and discussion feeds with independent older and live continuations. */
-import { Loading } from './loading';
+import { HistorySkeleton } from './loading';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
@@ -160,7 +160,8 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
 
   const coverage = current && label(current.coverage.scope) + ' · ' + label(current.coverage.state);
   return <section className="web-history">
-    {coverage && <div className="web-history-bar"><span className="web-history-coverage" title={coverage}>{coverage}</span></div>}
+    {/* The bar keeps its height while the first page loads, so the feed below does not move when coverage arrives. */}
+    <div className="web-history-bar"><span className="web-history-coverage" title={coverage ?? undefined}>{coverage ?? '\u00a0'}</span></div>
     {liveError && <p role="status" className="web-warning">{label(liveError)}{' '}
       <Button variant="ghost" size="sm" onClick={() => setRetryLive(value => value + 1)}>{label('Retry')}</Button>
     </p>}
@@ -188,7 +189,7 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
               }}>{render(item)}</li>;
           })}
         </ol> : current ? <EmptyRows count={0} observations={current.observations} />
-          : !liveError && <Loading shape="cards" count={3} />}
+          : !liveError && <HistorySkeleton />}
       </div>
       {unread && <div className="web-history-follow">
         <Button size="sm" onClick={() => {
@@ -274,26 +275,33 @@ function discussionPosition(item: PoolHistory['items'][number]) {
   return item.position;
 }
 
+/** One transcript group: a message card, or only its tool rows when an assistant turn has no text of its own. */
+export function TranscriptEntry({ item }: { item: SessionHistory['entries'][number] }) {
+  const { label } = useWebText();
+  const { head } = item;
+  const related = [...item.calls, ...item.results].filter(part => part.position !== head.position);
+  const partial = item.partialBefore || item.partialAfter;
+  if (head.role === 'tool' || head.role === 'tool_call' || head.role === 'tool_result') {
+    return <ToolRow head={head} related={related} partial={partial} />;
+  }
+  // An assistant turn without text only announces its tool calls: the calls render, the empty card and its timestamp do not.
+  if (head.role === 'assistant' && !fragmentText(head).trim() && !partial && !head.error && head.complete) {
+    return related.length ? <div className="web-tool-group">{related.map(part => <ToolRow key={part.position} head={part} related={[]} />)}</div> : null;
+  }
+  return <article className="web-message" data-role={head.role}>
+    <Fragment value={head} />
+    {partial && <p className="web-muted">{label('Partial history block')}</p>}
+    {related.map(part => <ToolRow key={part.position} head={part} related={[]} />)}
+  </article>;
+}
+
 /** Session history opens at the retained tail and discloses unmatched results. */
 export function Transcript({ id, execution }: { id: string; execution?: string | null }) {
-  const { label } = useWebText();
   return <History<SessionHistory['entries'][number]> key={JSON.stringify([id, execution])} topic={`session:${id}:history`} identity={transcriptId}
     merge={mergeTranscript} load={async (position, signal) => {
       const { data, page, observations } = await client.get('sessionHistory', { params: { id }, query: { execution, ...position, limit: 12 }, signal });
       return { items: data.entries, page, observations, coverage: data.coverage };
-    }} render={item => {
-      const { head } = item;
-      const related = [...item.calls, ...item.results].filter(part => part.position !== head.position);
-      const partial = item.partialBefore || item.partialAfter;
-      if (head.role === 'tool' || head.role === 'tool_call' || head.role === 'tool_result') {
-        return <ToolRow head={head} related={related} partial={partial} />;
-      }
-      return <article className="web-message" data-role={head.role}>
-        <Fragment value={head} />
-        {partial && <p className="web-muted">{label('Partial history block')}</p>}
-        {related.map(part => <ToolRow key={part.position} head={part} related={[]} />)}
-      </article>;
-    }} />;
+    }} render={item => <TranscriptEntry item={item} />} />;
 }
 
 /** Pool discussion resolves participant names and merges multipart messages. */

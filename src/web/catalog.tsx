@@ -15,7 +15,8 @@ import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding
 import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
-import { forecastDuration, PaceBadge, paceColour, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
+import { formatRate } from './format';
+import { forecastDuration, PaceBadge, paceBasis, paceColour, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
 import { PlanLine, usePlanList, type PlanSource } from './plan';
 import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, PageInfo, SourceInfo, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, StatusBadge, Text, useWebText } from './ui';
@@ -169,7 +170,7 @@ export function OverviewQuota({ summary, snapshot, pace, now }: {
 function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
   account: QuotaAccount; title: string; discriminator?: string; focus: BriefFocus; now: number;
 }) {
-  const { label, percent, n, clock } = useWebText();
+  const { label, percent, n, clock, tag } = useWebText();
   const legacy = focus.pace ? null : focus.legacy!.forecast;
   const view = focus.pace?.view ?? null;
   // Pace is authoritative for a window the producer judged: its state and colour replace the legacy risk forecast.
@@ -181,8 +182,8 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
   const duration = (left: number) => forecastDuration(Math.max(0, left), label, n);
   const toReset = view ? view.toReset : legacy!.resetAt !== null && legacy!.resetAt > seconds ? legacy!.resetAt - seconds : null;
   const untilReset = toReset === null ? null : label('Time until reset').replace('{time}', duration(toReset));
-  const runsOut = view ? view.runsOut ? label(view.runsOutAt !== null && view.runsOutAt > seconds ? 'Runs out in' : 'Pace runs out before reset')
-    .replace('{time}', duration((view.runsOutAt ?? seconds) - seconds)) : null
+  const runsOut = view ? view.runsOut ? [label(view.runsOutAt !== null && view.runsOutAt > seconds ? 'Runs out in' : 'Pace runs out before reset')
+    .replace('{time}', duration((view.runsOutAt ?? seconds) - seconds)), paceBasis(view.window.burn, label, tag)].filter(Boolean).join(' · ') : null
     : focus.rank === 1 ? label('Runs out in').replace('{time}', duration(focus.urgency)) : null;
   const state = view?.state;
   const hint = runsOut ?? (state ? state === 'exhausted' ? label('Exhausted') + (untilReset ? ' · ' + untilReset : '')
@@ -357,7 +358,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
     reserve: 'Quota pace reserve', deficit: 'Quota pace deficit', even: 'Quota on pace', unknown: 'Quota pace unknown',
   }[forecast.note.kind]).replace('{amount}', percent(forecast.note.points));
   const exhaustion = judged || !usable ? null : forecast.exhaust.kind === 'runs_out' && forecast.exhaust.seconds !== null
-    ? label('Runs out in').replace('{time}', forecastDuration(forecast.exhaust.seconds, label, n))
+    ? [label('Runs out in').replace('{time}', forecastDuration(forecast.exhaust.seconds, label, n)), paceBasis(burn, label, tag)].filter(Boolean).join(' · ')
     : forecast.exhaust.kind === 'lasts' ? label('Lasts until reset')
       : forecast.exhaust.kind === 'exhausted' ? label('Exhausted') : null;
   // The legacy line carries the reset time only next to a run-out; the pace line never repeats it.
@@ -368,9 +369,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
     : forecast && (usable ? [note, exhaustion, untilReset].filter(Boolean).join(' · ') : label('Forecast unknown'));
   // The producer reports %/hour; the owner reads burn in %/minute.
   const perMinute = burn === null ? null : burn / 60;
-  const tinyBurn = perMinute !== null && perMinute > 0 && perMinute < 0.01;
-  const burnText = perMinute === null ? null : label(tinyBurn ? 'Forecast tiny burn' : 'Forecast burn')
-    .replace('{rate}', new Intl.NumberFormat(tag, { maximumFractionDigits: 2 }).format(tinyBurn ? 0.01 : perMinute));
+  const burnText = perMinute === null ? null : label('Forecast burn').replace('{rate}', formatRate(perMinute, tag));
   // The legacy risk badge never labels a window the producer judged: under-use before a reset is a priority, not a risk.
   const riskVisible = !judged && (forecast ? usable && ['low', 'medium', 'high'].includes(risk)
     : value !== null && ['medium', 'high', 'critical'].includes(risk));
@@ -406,7 +405,7 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
   /** The owner plan prices of the page; absent, the card only shows what the snapshot carries. */
   plans?: PlanSource; onPlanSaved?: () => void;
 }) {
-  const { label, clock, percent } = useWebText();
+  const { label, clock, percent, tag } = useWebText();
   const body = useRef<HTMLDivElement>(null);
   // An account opened from the Overview is brought into view once; later refreshes do not move the page.
   useEffect(() => { if (selected) body.current?.closest('.panel')?.scrollIntoView({ block: 'start' }); }, [selected]);
@@ -442,13 +441,13 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
         {windows.map((window, i) => <section className="web-subcard" key={i}><h3>{[window.pool, window.source, window.window].join(' · ')}</h3>
           <Facts rows={[[ 'Last sample', quotaClock(window.observedAt)], ['Valid until', quotaClock(window.validUntil)],
             ['Projected reserve', pct(window.projected)], ['Sustainable reserve', pct(window.sustainable)],
-            ['Burn', window.burn != null ? Math.round(window.burn / 60 * 100) / 100 + ' ' + label('pp/hour') : null], ['Risk', label(window.risk)],
+            ['Burn', window.burn != null ? formatRate(window.burn / 60, tag) + ' ' + label('pp/hour') : null], ['Risk', label(window.risk)],
             ['Models', window.models.join(', ')], ['Forecast known', window.forecastKnown], ['Marker', window.marker]]} /></section>)}
         {account.models.map((model, i) => <section className="web-subcard" key={i}><h3>{modelTitle(model.model)}</h3>
           <Facts rows={[[ 'Native model', model.nativeModel ?? model.model], ['Provider', model.provider], ['Score', model.score],
             ['Evidence', label(model.evidence)], ['Last sample', quotaClock(model.newestObservedAt)], ['Exhausted until', quotaClock(model.exhaustedUntil)],
             ['Validity', model.validity.kind === 'until' ? quotaClock(model.validity.at) : label(model.validity.kind)],
-            ['Burn', model.burn != null ? Math.round(model.burn / 60 * 100) / 100 + ' ' + label('pp/hour') : null], ['Risk', label(model.risk)], ['Pools', model.pools.join(', ')],
+            ['Burn', model.burn != null ? formatRate(model.burn / 60, tag) + ' ' + label('pp/hour') : null], ['Risk', label(model.risk)], ['Pools', model.pools.join(', ')],
             ['Window', model.window && [model.window.pool, model.window.source, model.window.window].join(' · ')]]} /></section>)}
         {account.latches.map((latch, i) => <p className="web-warning" key={i}>{label('Exhaustion latch')} · {latch.window} · {label(latch.active ? 'active' : 'Inactive')} · {quotaClock(latch.observedAt)} → {quotaClock(latch.resetAt)}</p>)}
       </InfoSection>
