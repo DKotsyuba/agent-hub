@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-06
+
+### Fixed
+
+- Quota: pace basis and recent-rate notes use %/мин like the burn line, instead of %/ч.
+
 ## [0.4.11] - 2026-12-06
 
 ### Added
@@ -544,6 +550,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.12]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.12
 [0.4.11]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.11
 [0.4.10]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.10
 [0.4.9]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.9

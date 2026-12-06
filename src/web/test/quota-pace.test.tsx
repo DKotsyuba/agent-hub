@@ -192,8 +192,8 @@ test('aged evidence becomes unknown, a latched exhaustion holds until its reset,
   const window = paceAccount(pace, 'acct-opencode')!.windows[0]!;
   const runningOut = { ...window, paceState: 'conserve' as const, reason: 'projected_runout', projection: 'reliable' as const, projectedLeft: -5, surplus: -9 };
   // A run-out keeps the warning colour and names how far behind even pace the window is.
-  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · темп с начала окна (за 12 д): 0,05 %/ч · на ~9 % ниже равномерного');
-  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · темп с начала окна (за 12 д): 0,05 %/ч · на ~9 % ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · темп с начала окна (за 12 д): 0,00083 %/мин · на ~9 % ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · темп с начала окна (за 12 д): 0,00083 %/мин · на ~9 % ниже равномерного');
   // A reliable projection that lasts and a thin one differ only by the forecast they may claim.
   const steady = { ...window, paceState: 'steady' as const, projection: 'reliable' as const, projectedLeft: 4, surplus: 1 };
   assert.equal(paceForecast(paceWindowView(steady, pace.evaluatedAt), text, pace.evaluatedAt), 'хватит до сброса');
@@ -333,11 +333,11 @@ test('burn per minute keeps two significant digits instead of flooring small rat
   assert.doesNotMatch(primary(card('acct-claude', now, zero)), /&lt;/);
 });
 
-test('a run-out forecast names the rate it rests on in percent per hour', () => {
+test('a run-out forecast names the rate it rests on in percent per minute', () => {
   const text = { ...createLocaleTools('ru'), label: (key: string) => translations[key] ?? key };
   const window = paceAccount(pace, 'acct-opencode')!.windows[0]!;
   const runningOut = { ...window, paceState: 'conserve' as const, reason: 'projected_runout', projection: 'reliable' as const, projectedLeft: -5, surplus: -9, burn: 0.9, runoutAt: pace.evaluatedAt + 7200 };
-  assert.match(paceForecast(paceWindowView(runningOut, pace.evaluatedAt), text, pace.evaluatedAt), /закончится через ~2 ч · при текущем темпе 0,9 %\/ч/);
+  assert.match(paceForecast(paceWindowView(runningOut, pace.evaluatedAt), text, pace.evaluatedAt), /закончится через ~2 ч · при текущем темпе 0,015 %\/мин/);
   const none = paceForecast(paceWindowView({ ...runningOut, burn: 0 }, pace.evaluatedAt), text, pace.evaluatedAt);
   assert.doesNotMatch(none, /при текущем темпе/);
 });
@@ -369,7 +369,7 @@ test('a projected run-out ahead of the even-spend marker reads «Быстрый 
   assert.equal(tone(ahead, 'Быстрый темп'), 'fast');
   assert.match(ahead, /data-pace="fast"/);
   assert.doesNotMatch(ahead, /Не хватит до сброса|data-pace="exhausted"|data-tone="error"/);
-  assert.match(ahead, /<p class="web-quota-forecast" data-pace="fast"[^>]*>при таком темпе закончится через ~2 д 8 ч · при текущем темпе 1,2 %\/ч/);
+  assert.match(ahead, /<p class="web-quota-forecast" data-pace="fast"[^>]*>при таком темпе закончится через ~2 д 8 ч · при текущем темпе 0,02 %\/мин/);
   assert.match(rowOf(weekCard(66, 'en'), 'Weekly window'), />Fast pace</);
   // On the marker is not yet past it; below it the existing red status returns.
   assert.equal(tone(rowOf(weekCard(48), 'Окно 7 дн.'), 'Быстрый темп'), 'fast');
@@ -389,28 +389,28 @@ test('a run-out names the rate since the window began with its span, and a notic
   const at = pace.evaluatedAt, forecast = (window: PaceWindow, text = ru) => paceForecast(paceWindowView(window, at), text, at);
   const recent = (window: PaceWindow, text = ru) => paceRecentNote(windowRate(window), text);
   const week = runOutWeek({ burn: 0.38, rateCycle: { percentPerHour: 0.38, spanSeconds: 3 * 86400 + 14 * 3600 }, rateRecent: { percentPerHour: 1, spanSeconds: 86400 } });
-  assert.equal(forecast(week), 'закончится через ~2 ч · темп с начала окна (за 3 д 14 ч): 0,38 %/ч · на ~9 % ниже равномерного');
-  assert.equal(recent(week), 'за последние 24 ч: 1 %/ч');
-  assert.equal(forecast(week, en), 'runs out in ~2 h · rate since the window began (over 3 d 14 h): 0.38 %/h · ~9 % below even pace');
-  assert.equal(recent(week, en), 'over the last 24 h: 1 %/h');
+  assert.equal(forecast(week), 'закончится через ~2 ч · темп с начала окна (за 3 д 14 ч): 0,0063 %/мин · на ~9 % ниже равномерного');
+  assert.equal(recent(week), 'за последние 24 ч: 0,017 %/мин');
+  assert.equal(forecast(week, en), 'runs out in ~2 h · rate since the window began (over 3 d 14 h): 0.0063 %/min · ~9 % below even pace');
+  assert.equal(recent(week, en), 'over the last 24 h: 0.017 %/min');
   // A recent rate close to the cycle rate adds nothing; a much slower one is noted too.
   assert.equal(recent({ ...week, rateRecent: { percentPerHour: 0.4, spanSeconds: 86400 } }), null);
-  assert.equal(recent({ ...week, rateRecent: { percentPerHour: 0.12, spanSeconds: 5 * 3600 } }), 'за последние 5 ч: 0,12 %/ч');
+  assert.equal(recent({ ...week, rateRecent: { percentPerHour: 0.12, spanSeconds: 5 * 3600 } }), 'за последние 5 ч: 0,002 %/мин');
   // Little history on a week: the span is named and the estimate is flagged, with no second rate.
   const young = { ...week, rateCycle: { percentPerHour: 0.38, spanSeconds: 5 * 3600 }, rateRecent: { percentPerHour: 1, spanSeconds: 5 * 3600 } };
-  assert.equal(forecast(young), 'закончится через ~2 ч · темп 0,38 %/ч, оценка по последним 5 ч, данных пока мало · на ~9 % ниже равномерного');
+  assert.equal(forecast(young), 'закончится через ~2 ч · темп 0,0063 %/мин, оценка по последним 5 ч, данных пока мало · на ~9 % ниже равномерного');
   assert.equal(recent(young), null);
-  assert.match(forecast(young, en), /rate 0\.38 %\/h, estimated from the last 5 h, little data so far/);
+  assert.match(forecast(young, en), /rate 0\.0063 %\/min, estimated from the last 5 h, little data so far/);
   // A payload without the evidence reads exactly as before, in both languages.
   const old = runOutWeek({ burn: 0.38, clear: true });
-  assert.equal(forecast(old), 'закончится через ~2 ч · при текущем темпе 0,38 %/ч · на ~9 % ниже равномерного');
-  assert.equal(forecast(old, en), 'runs out in ~2 h · at the current rate of 0.38 %/h · ~9 % below even pace');
+  assert.equal(forecast(old), 'закончится через ~2 ч · при текущем темпе 0,0063 %/мин · на ~9 % ниже равномерного');
+  assert.equal(forecast(old, en), 'runs out in ~2 h · at the current rate of 0.0063 %/min · ~9 % below even pace');
   assert.equal(recent(old), null);
   // Evidence that does not match the burn the projection uses never shows a second number.
-  assert.match(forecast({ ...week, burn: 0.9 }), /при текущем темпе 0,9 %\/ч/);
+  assert.match(forecast({ ...week, burn: 0.9 }), /при текущем темпе 0,015 %\/мин/);
   // A five-hour window measures both rates the same way: the span is named, there is no thin flag and no second rate.
   const session = { ...runOutWeek(), window: 'five_hour', periodSeconds: 18000, burn: 12, rateCycle: { percentPerHour: 12, spanSeconds: 1800 }, rateRecent: { percentPerHour: 30, spanSeconds: 1800 } };
-  assert.equal(forecast(session), 'закончится через ~2 ч · темп с начала окна (за 30 мин): 12 %/ч · на ~9 % ниже равномерного');
+  assert.equal(forecast(session), 'закончится через ~2 ч · темп с начала окна (за 30 мин): 0,2 %/мин · на ~9 % ниже равномерного');
   assert.equal(recent(session), null);
 });
 
@@ -422,18 +422,18 @@ test('the Quota card shows the cycle basis and the recent note under a run-out, 
   }));
   const rate = (percent_per_hour: number, span_seconds: number) => ({ percent_per_hour, span_seconds });
   const html = primary(card('acct-claude', now, run(week => { week.rate_cycle = rate(0.38, 302400 + 7200); week.rate_recent = rate(1, 86400); })));
-  assert.match(html, /web-quota-forecast"[^>]*>закончится через ~2 ч · темп с начала окна \(за 3 д 14 ч\): 0,38 %\/ч/);
-  assert.match(html, /<p class="web-quota-forecast web-quota-rate-recent">за последние 24 ч: 1 %\/ч<\/p>/);
+  assert.match(html, /web-quota-forecast"[^>]*>закончится через ~2 ч · темп с начала окна \(за 3 д 14 ч\): 0,0063 %\/мин/);
+  assert.match(html, /<p class="web-quota-forecast web-quota-rate-recent">за последние 24 ч: 0,017 %\/мин<\/p>/);
   // The %/мин line is the same published burn in its own labelled unit.
   assert.match(html, /расход ~0,0063 %\/мин/);
   const thin = primary(card('acct-claude', now, run(week => { week.rate_cycle = rate(0.38, 3 * 3600); week.rate_recent = rate(1, 3 * 3600); })));
-  assert.match(thin, /темп 0,38 %\/ч, оценка по последним 3 ч, данных пока мало/);
+  assert.match(thin, /темп 0,0063 %\/мин, оценка по последним 3 ч, данных пока мало/);
   assert.doesNotMatch(thin, /web-quota-rate-recent/);
   const old = primary(card('acct-claude', now, run(week => { delete week.rate_cycle; delete week.rate_recent; delete week.rate_basis; })));
-  assert.match(old, /закончится через ~2 ч · при текущем темпе 0,38 %\/ч/);
+  assert.match(old, /закончится через ~2 ч · при текущем темпе 0,0063 %\/мин/);
   assert.doesNotMatch(old, /web-quota-rate-recent|с начала окна|данных пока мало/);
   assert.match(primary(card('acct-claude', now, run(week => { week.rate_cycle = rate(0.38, 302400); week.rate_recent = rate(1, 86400); }), 'en')),
-    /rate since the window began \(over 3 d 12 h\): 0\.38 %\/h[\s\S]*over the last 24 h: 1 %\/h/);
+    /rate since the window began \(over 3 d 12 h\): 0\.0063 %\/min[\s\S]*over the last 24 h: 0\.017 %\/min/);
 });
 
 test('an observe-only subscription is shown for what it is and stays out of the order, the Overview and the summary', () => {
