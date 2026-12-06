@@ -1,5 +1,6 @@
 /** History view contracts: empty assistant turns collapse into their tool rows and the loading placeholder is delayed and stable. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -8,7 +9,7 @@ import { LocaleProvider } from '../../i18n';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
 const { TranscriptEntry } = await import('../history');
-const { HistorySkeleton, SKELETON_DELAY_MS, waitElapsed } = await import('../loading');
+const { HistoryPending, HistorySkeleton, SKELETON_DELAY_MS, waitElapsed } = await import('../loading');
 
 type Entry = SessionHistory['entries'][number];
 type Part = Entry['head'];
@@ -49,4 +50,13 @@ test('the history placeholder waits 150 ms, then looks like the list, and a foll
   assert.ok(waitElapsed(state, 10_250) >= SKELETON_DELAY_MS, 'the continued wait is already past the delay, so the second skeleton shows at once');
   state.end = 10_300;
   assert.equal(waitElapsed(state, 20_000), 0, 'a later read starts a new wait');
+});
+
+test('the placeholder is top-aligned in the feed container, so the first rows replace it in place', () => {
+  const css = readFileSync(new URL('../web.css', import.meta.url), 'utf8');
+  const rule = css.match(/^\.web-history-skeleton \{([^}]*)\}/m)?.[1] ?? '';
+  assert.match(rule, /padding: 14px 0 48px/, 'same start/end padding as the virtualized list');
+  assert.doesNotMatch(rule, /margin-top: auto|margin: auto/, 'never pinned to the bottom of the container');
+  assert.doesNotMatch(css, /\.web-transcript:has\(> \.web-history-skeleton\)/, 'the container keeps the list layout');
+  assert.match(render(<HistoryPending />), /class="web-transcript"[^>]*><\/div>/, 'the pending frame has the feed container (skeleton is delayed)');
 });
