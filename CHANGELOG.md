@@ -4,6 +4,19 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-06
+
+### Changed
+
+- No focus outlines; short labels never wrap; task statistics as cards with a sort select; balanced disk treemap; one colour per quota pace status; System card always expanded.
+
+## [0.4.3] - 2026-12-06
+
+### Changed
+
+- Secondary details open from an info button in each card header instead of inline disclosures; per-model quota rows removed.
+- Loading shows content-shaped skeletons; the disk treemap follows the mockup; the footer is replaced by the version and a connection dot on the sidebar brand.
+
 ## [0.4.2] - 2026-12-06
 
 ### Changed
@@ -482,6 +495,8 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.4]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.4
+[0.4.3]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.3
 [0.4.2]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.2
 [0.3.50]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.50
 [0.3.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.3.49

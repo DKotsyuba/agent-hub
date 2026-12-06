@@ -1,13 +1,13 @@
 /** Model speed filters, summary and on-demand model-wide trends. */
-import { Fragment, useEffect, useId, useRef, useState, type ComponentProps } from 'react';
+import { Loading } from './loading';
+import { useState, type ComponentProps } from 'react';
 import type { ModelSeries, ModelStats, Observation, SpeedDistribution } from '@agent-hub/domain';
 import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
-import { activateRecordRow, Panel } from '../components/hub-primitives';
+import { Panel } from '../components/hub-primitives';
 import { EmptyState } from './empty';
 import { client, useRead } from './data';
-import { ReadState, SegmentedFilter, useWebText } from './ui';
+import { InfoDialog, ReadState, SegmentedFilter, useWebText } from './ui';
 
 /** Renders the median and central 80% against a shared scale for the column. */
 function Range({ value, scale, format, estimated }: { value: SpeedDistribution; scale: number; format: (value: number | null) => string; estimated?: boolean }) {
@@ -61,14 +61,9 @@ function Trend({ model, window }: { model: string; window: ModelStats['window'] 
   const { label } = useWebText();
   const bucket = window === '24h' ? 'hour' : 'day';
   const read = useRead(JSON.stringify([model, window]), signal => client.get('modelSpeedSeries', { query: { model, bucket, window }, signal }));
-  const content = useRef<HTMLDivElement>(null);
-  const ready = !read.loading;
-  useEffect(() => {
-    if (ready && matchMedia('(max-width: 820px)').matches) content.current?.scrollIntoView({ block: 'nearest' });
-  }, [ready]);
-  return <div ref={content}>
+  return <div>
     <h3>{label('Model-wide trend')} · {model}</h3>
-    <ReadState read={read}>{({ data, observations }) => data && observations[0]?.outcome === 'ok'
+    <ReadState read={read} pending={<Loading />}>{({ data, observations }) => data && observations[0]?.outcome === 'ok'
       ? <div className="speed-charts">
         <Sparkline series={data} metric="speed_tokens_per_second" title={label('Speed, tok/s')} />
         <Sparkline series={data} metric="ttft_ms" title={label('TTFT, ms')} />
@@ -84,8 +79,6 @@ function MetricCell({ label, children, ...props }: ComponentProps<typeof TableCe
 /** Renders grouped calls in descending median speed, with unknown medians last. */
 export function ModelSpeedTable({ data }: { data: ModelStats }) {
   const { label, tag } = useWebText();
-  const [selected, select] = useState<string | null>(null);
-  const trendId = useId();
   const number = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 });
   const format = (value: number | null) => value === null ? '—' : number.format(value);
   const rows = [...data.groups].sort((a, b) =>
@@ -104,21 +97,17 @@ export function ModelSpeedTable({ data }: { data: ModelStats }) {
       </TableRow></TableHeader>
       <TableBody role="rowgroup">{rows.map(({ key, metrics }) => {
         const id = JSON.stringify([key.model, key.provider, key.effort]);
-        const expanded = selected === id;
-        const toggle = () => select(previous => previous === id ? null : id);
-        return <Fragment key={id}>
-          <TableRow role="row" data-state={expanded ? 'selected' : undefined} className="speed-row" onClick={event => activateRecordRow(event, toggle)}>
-            <th role="rowheader" scope="row"><Button type="button" variant="ghost" aria-expanded={expanded} aria-controls={expanded ? trendId : undefined} title={key.model} onClick={toggle}>{key.model}</Button></th>
+        return <TableRow key={id} role="row" className="speed-row">
+            <th role="rowheader" scope="row"><div className="web-info-heading">
+              <strong className="speed-model-name" title={key.model}>{key.model}</strong>
+              <InfoDialog title={key.model}><Trend model={key.model} window={data.window} /></InfoDialog>
+            </div></th>
             {data.group_by === 'model+effort' && <MetricCell label={label('Effort')}>{key.effort ?? '—'}</MetricCell>}
             <MetricCell label={label('Provider')}>{key.provider ? <Badge variant="outline">{key.provider}</Badge> : '—'}</MetricCell>
             <MetricCell label={label('Calls')}>{format(metrics.count)}</MetricCell>
             <MetricCell label={label('Speed, tok/s')}><Range value={metrics.speed_tokens_per_second} scale={speedScale} format={format} estimated={metrics.speed_estimated === true} /></MetricCell>
             <MetricCell label={label('TTFT, ms')}><Range value={metrics.ttft_ms} scale={ttftScale} format={format} /></MetricCell>
-          </TableRow>
-          {expanded && <TableRow role="row" className="speed-trend-row"><TableCell role="cell" colSpan={data.group_by === 'model+effort' ? 6 : 5}>
-            <div id={trendId} className="speed-trend"><Trend model={key.model} window={data.window} /></div>
-          </TableCell></TableRow>}
-        </Fragment>;
+          </TableRow>;
       })}</TableBody>
     </Table>
   </div>;
@@ -141,7 +130,7 @@ export function ModelSpeed() {
           ['model', label('Model')], ['provider+model', label('Provider + model')], ['model+effort', label('Model + effort')],
         ]} onChange={setGrouping} />
       </div>
-      <ReadState read={read}>{({ data, observations }) => data && data.groups.length > 0 && observations[0]?.outcome === 'ok'
+      <ReadState read={read} pending={<Loading />}>{({ data, observations }) => data && data.groups.length > 0 && observations[0]?.outcome === 'ok'
         ? <ModelSpeedTable key={key} data={data} /> : <SpeedNotice outcome={observations[0]?.outcome} />}</ReadState>
     </div>
   </Panel>;

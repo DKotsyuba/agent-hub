@@ -1,6 +1,7 @@
 /** System tab: readable host totals with live sparklines and a sortable, filterable process table. */
-import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
+import { Loading } from './loading';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { SYSTEM_LIMITS, type ApiResponse, type SystemDirection, type SystemFilter, type SystemProcess, type SystemSnapshot, type SystemSort } from '@agent-hub/domain';
 import { defaultDirection, filterProcesses, sortProcesses, toggleSort } from '../../packages/view-model/src/index';
 import { Button } from '../components/ui/button';
@@ -11,7 +12,7 @@ import { Input } from '../components/ui/input';
 import { Choice } from '../components/hub-primitives';
 import { client, errorCode, LiveContext } from './data';
 import { sessionModel } from './model';
-import { Link, sessionHref, useWebText } from './ui';
+import { InfoDialog, Link, sessionHref, useWebText } from './ui';
 
 /** Delay after a completed read; the observer itself samples CPU over one second, so rows refresh about every two. */
 export const SYSTEM_POLL_MS = 1_000;
@@ -191,8 +192,6 @@ export function ProcessTable({ rows, sort, dir, onSort, now }: {
 }) {
   const { label, tag, duration } = useWebText();
   const bytes = useBytes();
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const detailsId = useId();
   const pct = new Intl.NumberFormat(tag, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const n = new Intl.NumberFormat(tag);
   const cell = (key: SystemSort, content: ReactNode, numeric = false, wide = false) =>
@@ -208,17 +207,13 @@ export function ProcessTable({ rows, sort, dir, onSort, now }: {
         </button>
       </th>)}</tr></thead>
       <tbody>{rows.map(row => {
-        const open = expanded === row.pid;
-        const toggle = () => setExpanded(current => current === row.pid ? null : row.pid);
-        return <Fragment key={row.pid}>
-          <tr className="system-row" data-state={open ? 'selected' : undefined} data-agent={row.agent ? '' : undefined} onClick={event => {
-            if ((event.target as Element).closest('a,button') || window.getSelection()?.isCollapsed === false) return;
-            toggle();
-          }}>
+        return <tr key={row.pid} className="system-row" data-agent={row.agent ? '' : undefined}>
             {cell('pid', row.pid, true)}
             <th scope="row" data-column="name">
-              <button type="button" className="system-name" aria-expanded={open} aria-controls={open ? detailsId : undefined}
-                title={row.command ?? row.comm} onClick={toggle}>{row.name}</button>
+              <div className="web-info-heading">
+                <span className="system-name" title={row.command ?? row.comm}>{row.name}</span>
+                <InfoDialog title={row.name}><ProcessDetails row={row} now={now} /></InfoDialog>
+              </div>
             </th>
             {cell('user', row.user ?? row.uid ?? '—')}
             {cell('cpu', pct.format(row.cpuPercent), true)}
@@ -228,9 +223,7 @@ export function ProcessTable({ rows, sort, dir, onSort, now }: {
             {cell('agent', <AgentCell agent={row.agent} />)}
             {cell('state', label('System state ' + row.state), false, true)}
             {cell('started', row.startedAtMs === null ? '—' : duration(Math.max(0, now - row.startedAtMs)), true, true)}
-          </tr>
-          {open && <tr className="system-details-row"><td colSpan={COLUMNS.length} id={detailsId}><ProcessDetails row={row} now={now} /></td></tr>}
-        </Fragment>;
+          </tr>;
       })}</tbody>
     </table>
   </div>;
@@ -248,7 +241,6 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
   const { label, tag } = useWebText();
   const { visible, refresh, reportRead } = useContext(LiveContext);
   const [tab, setTab] = useState('disk');
-  const [expanded, setExpanded] = useState(true);
   const [sort, setSort] = useState<{ sort: SystemSort; dir: SystemDirection }>({ sort: 'cpu', dir: 'desc' });
   const [filter, setFilter] = useState<SystemFilter>('all');
   const [search, setSearch] = useState('');
@@ -262,7 +254,7 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
     const timer = window.setTimeout(() => setQ(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const processesVisible = tab === 'processes' && expanded;
+  const processesVisible = tab === 'processes';
   const key = JSON.stringify([sort.sort, sort.dir, filter, q, limit, processesVisible]);
   useEffect(() => {
     if (!visible) return;
@@ -301,26 +293,23 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
   const agentsNote = data && data.agents !== 'ok' ? label('System agents ' + data.agents) : null;
   return <div className="system-page">
     {read.error && <p className="web-warning" role="status">{label(read.error)}</p>}
-    {!read.value && !read.error && <p className="web-muted" role="status">{label('Loading')}</p>}
+    {!read.value && !read.error && <Loading shape="tiles" count={5} />}
     {read.value && !data && <SystemNotice outcome={outcome} />}
     {data && <SystemTotals data={data} history={history} />}
-    <Tabs value={tab} onValueChange={value => { setTab(value); setExpanded(true); }} className="panel system-panel">
+    <Tabs value={tab} onValueChange={setTab} className="panel system-panel">
       <div className="collector-heading">
         <TabsList className="collector-tabs" aria-label={label('System views')}>
           <TabsTrigger value="disk">{label('Disk tree')}</TabsTrigger>
           <TabsTrigger value="processes">{label('System processes')}</TabsTrigger>
           <TabsTrigger value="docker">Docker</TabsTrigger>
         </TabsList>
-        <Button type="button" variant="ghost" size="icon" aria-expanded={expanded} aria-controls="system-collector-body"
-          aria-label={label(expanded ? 'System collapse' : 'System expand')} onClick={() => setExpanded(value => !value)}>
-          <ChevronDown className="collector-chevron" size={18} aria-hidden="true" />
-        </Button>
+
       </div>
-      <div id="system-collector-body" hidden={!expanded}>
-        <TabsContent value="disk"><DiskTreePanel fixture={fixture} /></TabsContent>
-        <TabsContent value="docker"><DockerPanel fixture={fixture} /></TabsContent>
-        <TabsContent value="processes" className="web-panel-body">
-          {!data && !read.error && !read.value ? <p role="status">{label('Loading')}</p> : !data ? <EmptyState title="System source unavailable" description="Process unavailable description" /> : <>
+      <div id="system-collector-body">
+        <TabsContent tabIndex={undefined} value="disk"><DiskTreePanel fixture={fixture} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="docker"><DockerPanel fixture={fixture} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="processes" className="web-panel-body">
+          {!data && !read.error && !read.value ? <Loading /> : !data ? <EmptyState title="System source unavailable" description="Process unavailable description" /> : <>
           <div className="system-controls">
             <label className="web-search system-search">{label('Search')}
               <Input type="search" maxLength={200} value={search} placeholder={label('System search hint')} onChange={event => setSearch(event.target.value)} />
@@ -353,7 +342,7 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
 
 /** Overview widget: the System tab's host totals with live sparklines, linking to the full monitor.
  * It reads one row only, so the poll stays cheap while the Overview is visible. */
-export function SystemOverviewWidget({ children }: { children: ReactNode }) {
+export function SystemOverviewWidget({ children, info }: { children: ReactNode; info: (totals: ReactNode) => ReactNode }) {
   const { label } = useWebText();
   const { visible, refresh } = useContext(LiveContext);
   const [data, setData] = useState<SystemSnapshot | null>(null);
@@ -383,11 +372,8 @@ export function SystemOverviewWidget({ children }: { children: ReactNode }) {
   return <>
     <div className="overview-top-tiles">
       {children}
-      <Link href="/system" className="overview-disk-link"><DiskTile data={data} compact /></Link>
+      <Link href="/system" className="overview-disk-link">{data ? <DiskTile data={data} compact /> : <Loading shape="tiles" count={1} />}</Link>
     </div>
-    {data && <details className="web-expand overview-system-details">
-      <summary>{label('System overview')}</summary>
-      <SystemTotals data={data} history={history} />
-    </details>}
+    {info(data && <SystemTotals data={data} history={history} />)}
   </>;
 }

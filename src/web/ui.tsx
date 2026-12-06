@@ -1,11 +1,16 @@
 /** Shared web presentation primitives for source evidence and navigable read views. */
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
-import { createContext, useContext, useId, useState } from 'react';
-import { ChevronDown, LoaderCircle } from 'lucide-react';
+import { createContext, useContext } from 'react';
+import { Info, LoaderCircle } from 'lucide-react';
 import type { Coverage, Observation, Session, Topic } from '@agent-hub/domain';
 import { useLocale } from '../i18n';
 import { ru } from '../locales';
 import { EmptyState } from './empty';
+import { createPortal } from 'react-dom';
+import { Button } from '../components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip';
+import { Loading } from './loading';
 import { Badge } from '../components/ui/badge';
 import { english, translations } from './strings';
 import { LiveContext, type Read } from './data';
@@ -62,12 +67,12 @@ export function sessionHref(id: string, execution?: string | null) {
 }
 
 /** Read failure and loading are independent from retained content. */
-export function ReadState<T>({ read, children }: { read: Read<T>; children: (value: T) => ReactNode }) {
+export function ReadState<T>({ read, children, pending = <Loading /> }: { read: Read<T>; children: (value: T) => ReactNode; pending?: ReactNode }) {
   const { label, clock } = useWebText();
   const { unreachable } = useContext(LiveContext);
   const error = unreachable && read.error === 'network_unavailable' && read.value === null ? null : read.error;
   return <>{error && <p className="web-warning" role="status">{label(error)}{read.failedAt && read.value ? ' · ' + label('Retained since') + ' ' + clock(read.failedAt) : ''}</p>}
-    {read.value !== null ? children(read.value) : read.loading && <p className="web-muted" role="status"><LoaderCircle className="web-spin" size={16} /> {label('Loading')}</p>}</>;
+    {read.value !== null ? children(read.value) : read.loading && pending}</>;
 }
 
 /** Empty is an observed value rather than an unavailable or unsupported state. */
@@ -89,13 +94,13 @@ export function CoverageLine({ value }: { value?: Coverage }) {
 }
 
 /** Uses the shared visual tones for session, source and quota states; `tone` and `title` override a state's defaults. */
-export function StatusBadge({ state, tone: forced, title }: { state: string; tone?: string; title?: string }) {
+export function StatusBadge({ state, tone: forced, title, pace }: { state: string; tone?: string; title?: string; pace?: string }) {
   const { label } = useWebText();
   const tone = forced ?? (['ok', 'succeeded', 'ready', 'low'].includes(state) ? 'good'
     : ['running', 'starting', 'open', 'pool:live'].includes(state) ? 'active'
     : ['failed', 'timed_out', 'exhausted', 'invalid', 'high', 'critical'].includes(state) ? 'error'
     : ['partial', 'unavailable', 'incompatible', 'missing', 'Stale', 'medium'].includes(state) ? 'warning' : 'neutral');
-  return <Badge variant="outline" className="web-status" data-tone={tone} title={title}>{label(state)}</Badge>;
+  return <Badge variant="outline" className="web-status" data-tone={tone} data-pace={pace} title={title}>{label(state)}</Badge>;
 }
 
 /** Shows what a session is doing before its name: working, waiting with its duration, or the lifecycle status. */
@@ -155,13 +160,47 @@ export function useEvidence(scopes: EvidenceScope[]) {
   });
 }
 
-/** Displays one entry per source, with scope labels inside its evidence. */
-export function Sources({ items, topic, title, additional = [], strip = false, bridgeLink }: {
-  items: Observation[]; topic?: Topic; title?: string; additional?: EvidenceScope[]; strip?: boolean; bridgeLink?: ReactNode;
+/** Keeps page-wide evidence at the end of the owning heading. */
+export const PageInfoSlot = createContext<HTMLElement | null>(null);
+
+/** Places an evidence action in the page header without moving the data read. */
+export function PageInfo({ children }: { children: ReactNode }) {
+  const slot = useContext(PageInfoSlot);
+  return slot ? createPortal(children, slot) : null;
+}
+
+/** Groups a technical section within an information dialog. */
+export function InfoSection({ title, children }: { title: string; children: ReactNode }) {
+  const { label } = useWebText();
+  return <section className="web-info-section"><h3>{label(title)}</h3>{children}</section>;
+}
+
+/** Opens technical content and exposes source problems on the header control. */
+export function InfoDialog({ title, children, health }: {
+  title: string; children: ReactNode; health?: 'warning' | 'error';
 }) {
   const { label } = useWebText();
-  const id = useId();
-  const [selected, setSelected] = useState<Observation['source'] | null>(null);
+  return <Dialog>
+    <TooltipProvider><Tooltip><TooltipTrigger asChild><DialogTrigger asChild>
+      <Button className="web-info-trigger" type="button" variant="ghost" size="icon"
+        aria-label={label('Information')} data-health={health}>
+        <Info size={16} aria-hidden="true" />
+      </Button>
+    </DialogTrigger></TooltipTrigger><TooltipContent>{label('Information')}{health && ' · ' + label('Source health')}</TooltipContent></Tooltip></TooltipProvider>
+    <DialogContent className="web-info-dialog" showCloseButton={false}>
+      <DialogTitle>{label('Information title').replace('{title}', () => title)}</DialogTitle>
+      <DialogDescription className="sr-only">{label('Information')}</DialogDescription>
+      <div className="web-info-body">{children}</div>
+      <DialogClose asChild><Button variant="outline">{label('Done')}</Button></DialogClose>
+    </DialogContent>
+  </Dialog>;
+}
+
+/** Combines scoped source receipts and optional technical sections in one action. */
+export function SourceInfo({ heading, items, topic, title, additional = [], children }: {
+  heading: string; items: Observation[]; topic?: Topic; title?: string; additional?: EvidenceScope[]; children?: ReactNode;
+}) {
+  const { label } = useWebText();
   const scopes = useEvidence([{ items, topic, title }, ...additional]);
   const groups = new Map<Observation['source'], Observation[]>();
   for (const item of scopes.flatMap(scope => scope.items)) {
@@ -169,33 +208,25 @@ export function Sources({ items, topic, title, additional = [], strip = false, b
     group.push(item);
     groups.set(item.source, group);
   }
-  if (!groups.size) return null;
-  const active = selected && groups.get(selected);
-  const evidence = (source: Observation['source']) => scopes.map((scope, index) => {
-    const scoped = scope.items.filter(item => item.source === source);
-    return scoped.length > 0 && <div key={index}>
-      {scope.title && <h3 className="web-evidence-title">{scope.probe && scope.title !== 'Live probe' ? label(scope.title) + ' · ' : ''}
-        {label(scope.probe ? 'Live probe' : scope.title)}</h3>}
-      <SourceEvidence items={scoped} />
-    </div>;
-  });
-  return <section className={strip ? 'web-sources web-source-strip' : 'web-sources'} aria-label={label('Source health')}>
-    {strip && <h2>{label('Source health')}</h2>}
-    <div className="web-source-items">{[...groups].map(([source, group]) => strip
-      ? <button type="button" key={source} className="web-source-control" aria-expanded={selected === source} aria-controls={id}
-          onClick={() => setSelected(selected === source ? null : source)}>
-          <strong>{label(source)} <ChevronDown size={14} aria-hidden="true" /></strong><StatusBadge state={sourceState(group)} />
-        </button>
-      : <details key={source} className="web-source">
-          <summary><strong>{label(source)}</strong>{additional.length > 0 && <span className="web-source-scope">{label('Scoped source evidence')}</span>}
-            <StatusBadge state={sourceState(group)} /></summary>
-          {evidence(source)}
-        </details>)}</div>
-    {strip && <div id={id} className="web-source-panel" hidden={!active}>
-      {active && evidence(selected)}
-      {selected === 'bridge' && bridgeLink}
-    </div>}
-  </section>;
+  if (!groups.size && !children) return null;
+  const states = [...groups.values()].map(sourceState);
+  const health = states.some(state => ['invalid', 'unavailable', 'incompatible'].includes(state)) ? 'error'
+    : states.some(state => state !== 'ok') ? 'warning' : undefined;
+  return <InfoDialog title={heading} health={health}>
+    {groups.size > 0 && <InfoSection title="Source">
+      {[...groups].map(([source, group]) => <section key={source}>
+        <h4>{label(source)} · <StatusBadge state={sourceState(group)} /></h4>
+        {scopes.map((scope, index) => {
+          const scoped = scope.items.filter(item => item.source === source);
+          return scoped.length > 0 && <div key={index}>
+            {scope.title && <p className="web-muted">{label(scope.title)}{scope.probe && scope.title !== 'Live probe' && ' · ' + label('Live probe')}</p>}
+            <SourceEvidence items={scoped} />
+          </div>;
+        })}
+      </section>)}
+    </InfoSection>}
+    {children}
+  </InfoDialog>;
 }
 
 /** Formats a timestamp against a shared page clock in minutes, hours, or days. */

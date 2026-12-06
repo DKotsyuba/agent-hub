@@ -11,13 +11,14 @@ import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
-import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaModelRemaining, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
-import { paceExclusion, forecastDuration, PaceBadge, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
+import { forecastDuration, PaceBadge, paceColour, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
 import { QuotaPriorityOrder } from './priority';
 import { PlanLine, usePlanList, type PlanSource } from './plan';
-import { CoverageLine, EmptyRows, Expand, Facts, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, SourceEvidence, Sources, StatusBadge, Text, useEvidence, useWebText } from './ui';
+import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, PageInfo, SourceInfo, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, StatusBadge, Text, useWebText } from './ui';
 
 /** URL period bounds are shared with the Bridge and failed execution drill-downs. */
 export function period(query: URLSearchParams) {
@@ -53,13 +54,16 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
   const held = useContext(HeldContext);
   const bridgeLink = <Link className="web-link" href={href('/incidents', bounds)}>{label('Incidents')}</Link>;
   return <>
-    <ReadState read={read}>{({ data, observations }) => {
+    <ReadState read={read} pending={<><Loading shape="tiles" /><Loading shape="cards" count={2} /></>}>{({ data, observations }) => {
       const bridge = data.bridge;
       const openPools = pools.value;
       const snapshot = quota.value?.data.snapshot;
       const pace = paceForSnapshot(quota.value?.data.pace, snapshot);
       return <>
-        <SystemOverviewWidget>
+        <SystemOverviewWidget info={totals => <PageInfo><SourceInfo heading={label('Overview')} items={observations} topic="overview">
+          {totals && <InfoSection title="System overview">{totals}</InfoSection>}
+          {bridgeLink}
+        </SourceInfo></PageInfo>}>
           <Metric name="Agents working" value={data.run?.active ?? { kind: 'unknown', value: null }} />
           <div className="web-metric"><span>{label('Open pools')}</span><strong>{openPools ? (openPools.page.next || openPools.observations.some(item => item.coverage?.state !== 'complete') ? '≥ ' : '')
               + openPools.data.items.length : '—'}</strong>
@@ -102,7 +106,6 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
 
       </>;
     }}</ReadState>
-    <Sources items={read.value?.observations ?? []} topic="overview" strip bridgeLink={bridgeLink} />
   </>;
 }
 
@@ -193,10 +196,10 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
           title={creditExpiry(credits.soonestExpiryMs, now, label, n)}>
           <span className="sr-only">{label('Banked resets')} </span><RotateCcw aria-hidden="true" className="mr-1 size-3" />{n(credits.count)}
         </span>}
-        {!view && account.latches.some(latch => latch.active) && focus.rank !== 0 && <StatusBadge state="exhausted" />}
-        {view && (state === 'burn' || state === 'conserve' || state === 'unknown') && <PaceBadge state={state} held={view.held !== null} />}
+        {!view && account.latches.some(latch => latch.active) && focus.rank !== 0 && <StatusBadge state="exhausted" pace="exhausted" />}
+        {view && (state === 'burn' || state === 'conserve' || state === 'unknown' || view.runsOut) && <PaceBadge state={view.state} held={view.held !== null} runsOut={view.runsOut} />}
         {value === null ? <span className="web-muted">{label('quota unknown')}</span> : <span className="web-quota-value">{percent(value)}</span>}</span></span>
-    {value !== null && <span className="web-quota-bar" data-tone={view ? paceTone(view.tone) : stale ? undefined : legacy!.tone}>
+    {value !== null && <span className="web-quota-bar" data-pace={view ? paceColour(view) : undefined} data-tone={view ? paceTone(view.tone) : stale ? undefined : legacy!.tone}>
       <Progress value={Math.max(0, Math.min(value, 100))} aria-label={title + ' · ' + window + ' · ' + label('Remaining')}
         aria-valuetext={percent(value) + (view ? ' · ' + paceTitle(view.state, label, view.held !== null) : '')
           + (even === null ? '' : ' · ' + label('Expected remaining') + ' ' + percent(even))} />
@@ -204,7 +207,7 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
         style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }} />}
     </span>}
     {(value !== null || view) && <span className="web-quota-brief-line web-quota-brief-meta"><span>{window}</span>
-      {view ? <span data-tone={view.runsOut || state === 'exhausted' ? 'error' : undefined}
+      {view ? <span data-pace={paceColour(view)} data-tone={view.runsOut || state === 'exhausted' ? 'error' : undefined}
           title={toReset === null ? undefined : label('Reset') + ' · ' + clock((seconds + toReset) * 1000)}>{hint}</span>
         : stale ? <StatusBadge state="Stale" />
           : <span data-tone={focus.rank <= 1 ? 'error' : undefined} title={legacy!.resetAt === null || untilReset === null ? undefined : label('Reset') + ' · ' + clock(legacy!.resetAt * 1000)}>
@@ -239,7 +242,7 @@ export function Incidents({ query, next }: { query: URLSearchParams; next: (curs
         </TableRow>)}</TableBody>
       </Table>
     </div>}
-    <Next cursor={page.next} update={next} /><Sources items={observations} topic="incidents" />
+    <Next cursor={page.next} update={next} /><PageInfo><SourceInfo heading={label('Bridge incidents')} items={observations} topic="incidents" /></PageInfo>
   </>}</ReadState></>;
 }
 
@@ -374,10 +377,10 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const resetMs = resetAt !== null && Math.abs(resetAt * 1000) <= 8.64e15 ? resetAt * 1000 : null;
   return <div className="web-quota-row" data-stale={stale || undefined}>
     <div className="web-quota-row-heading"><strong>{title}</strong>
-      <span className="web-quota-reading">{judged ? view && <PaceBadge state={view.state} held={view.held !== null} /> : riskVisible && <StatusBadge state={risk} />}
+      <span className="web-quota-reading">{judged ? <PaceBadge state={view?.state ?? 'unknown'} held={!!view?.held} runsOut={view?.runsOut} /> : riskVisible && <StatusBadge state={risk} />}
         <span className="web-quota-value">{shown !== null ? percent(shown) : label('Unknown')}</span></span></div>
     {shown === null ? <div className="web-quota-track" aria-hidden="true" /> :
-      <div className="web-quota-bar" data-tone={tone}>
+      <div className="web-quota-bar" data-pace={judged ? paceColour(view) : undefined} data-tone={tone}>
         <Progress value={Math.max(0, Math.min(shown, 100))} aria-label={title + ' · ' + label('Remaining')}
           aria-valuetext={percent(shown) + (judged ? ' · ' + paceTitle(view?.state ?? 'unknown', label, !!view?.held) : '')
             + (even === null ? '' : ' · ' + label('Expected remaining') + ' ' + percent(even))} />
@@ -385,7 +388,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
           style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }}
           title={label('Expected remaining') + ' ' + percent(even)} />}
       </div>}
-    {forecastText && <p className="web-quota-forecast" data-tone={judged ? tone : usable ? forecast?.tone : undefined}
+    {forecastText && <p className="web-quota-forecast" data-pace={judged ? paceColour(view) : undefined} data-tone={judged ? tone : usable ? forecast?.tone : undefined}
       title={untilReset ? clock(resetMs) : undefined}>{forecastText}</p>}
     <div className="web-quota-row-meta">
       {!untilReset && (resetMs === null ? <span>{label('Reset unknown')}</span> :
@@ -396,7 +399,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   </div>;
 }
 
-/** Renders one account with compact samples, a model disclosure and a single evidence section.
+/** Renders one account with compact samples and an information dialog.
  * `pace` is the producer's view of this account; without it the card keeps the legacy balance forecast. */
 export function QuotaCard({ account, title, discriminator, now, pace, selected = false, plans, onPlanSaved }: {
   account: QuotaAccount; title: string; discriminator?: string; now: number; pace?: PaceAccount; selected?: boolean;
@@ -431,26 +434,9 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
   return <Panel title={title} className={selected ? 'web-quota-selected' : ''} extra={<div className="web-panel-actions">
     {(observeOnly(account) || observeOnly(pace)) && <StatusBadge state="Observe only" tone="neutral" title={label('Observe only title')} />}
     {discriminator && <span className="web-muted web-account-discriminator" title={account.account}>{discriminator}</span>}
-    {exhausted && <StatusBadge state="exhausted" />}
-  </div>}>
-    <div className="web-panel-body" ref={body}>
-      <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
-        reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
-      <QuotaResetCredits account={account} title={title} now={now} />
-      {reserve && <PaceReserveLine reserve={reserve} fresh={judged.some(view => view?.fresh)} />}
-      {windows.length === 0 && <EmptyState title="No account windows reported" />}
-      {windows.map((window, i) => <QuotaRow key={i} title={quotaWindowName(window, label, windows.some(other => other !== window && other.window === window.window && !other.lane.startsWith('model:')))}
-        value={samples[i].remaining} reset={samples[i].resetAt} now={now} risk={window.risk} forecast={samples[i]}
-        state={judged[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined} />)}
-      {!!account.models.length && <Expand title={label('Models') + ' · ' + account.models.length}>
-        {account.models.map((model, i) => <QuotaRow key={i} title={modelTitle(model.model)} value={quotaModelRemaining(model)}
-          reset={model.state === 'unknown' ? null : model.resetAt} now={now}
-          state={modelPace[i] ? undefined : model.state === 'exhausted' ? model.state : model.evidence === 'stale' ? 'Stale' : undefined} risk={model.risk}
-          pace={modelPace[i] && { view: modelPace[i]!.view, marker: false, exclusion: paceExclusion(modelPace[i]!.binding, label) }} />)}
-      </Expand>}
-      {/* The producer's risk advice restates the legacy forecast; pace already says whether to burn or conserve. */}
-      {!pace && [...new Set(account.advice.map(quotaAdviceKind))].map(kind => kind && <p key={kind} className="web-muted web-quota-advice">{label(kind)}</p>)}
-      <Expand title="Technical evidence">
+    {exhausted && <StatusBadge state="exhausted" pace="exhausted" />}
+    <InfoDialog title={title} health={samples.some(sample => sample.stale) ? 'warning' : undefined}>
+      <InfoSection title="Technical evidence">
         <Facts rows={[[ 'Account', account.account]]} />
         {!!account.advice.length && <><h3>{label('Producer advice')}</h3>{account.advice.map((advice, i) => <Text key={i}>{advice}</Text>)}</>}
         {windows.map((window, i) => <section className="web-subcard" key={i}><h3>{[window.pool, window.source, window.window].join(' · ')}</h3>
@@ -465,7 +451,21 @@ export function QuotaCard({ account, title, discriminator, now, pace, selected =
             ['Burn', model.burn != null ? Math.round(model.burn / 60 * 100) / 100 + ' ' + label('pp/hour') : null], ['Risk', label(model.risk)], ['Pools', model.pools.join(', ')],
             ['Window', model.window && [model.window.pool, model.window.source, model.window.window].join(' · ')]]} /></section>)}
         {account.latches.map((latch, i) => <p className="web-warning" key={i}>{label('Exhaustion latch')} · {latch.window} · {label(latch.active ? 'active' : 'Inactive')} · {quotaClock(latch.observedAt)} → {quotaClock(latch.resetAt)}</p>)}
-      </Expand>
+      </InfoSection>
+    </InfoDialog>
+  </div>}>
+    <div className="web-panel-body" ref={body}>
+      <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
+        reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
+      <QuotaResetCredits account={account} title={title} now={now} />
+      {reserve && <PaceReserveLine reserve={reserve} fresh={judged.some(view => view?.fresh)} />}
+      {windows.length === 0 && <EmptyState title="No account windows reported" />}
+      {windows.map((window, i) => <QuotaRow key={i} title={quotaWindowName(window, label, windows.some(other => other !== window && other.window === window.window && !other.lane.startsWith('model:')))}
+        value={samples[i].remaining} reset={samples[i].resetAt} now={now} risk={window.risk} forecast={samples[i]}
+        state={judged[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined} />)}
+      {/* The producer's risk advice restates the legacy forecast; pace already says whether to burn or conserve. */}
+      {!pace && [...new Set(account.advice.map(quotaAdviceKind))].map(kind => kind && <p key={kind} className="web-muted web-quota-advice">{label(kind)}</p>)}
+
     </div>
   </Panel>;
 }
@@ -476,12 +476,11 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
   const { label, clock, tag } = useWebText();
   const read = useRead('quota', signal => client.get('quota', { signal }), 'quota');
   const quotaClock = (seconds: number | null) => clock(seconds === null ? null : seconds * 1000);
-  const evidence = useEvidence([{ topic: 'quota', items: read.value?.observations ?? [] }]);
   const plans = usePlanList();
   const { requestRefresh } = useContext(LiveContext);
   if (read.error && !read.value) return <EmptyState title="Quota data unavailable" description="Quota unavailable description"
     action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />;
-  return <ReadState read={read}>{({ data, observations }) => {
+  return <ReadState read={read} pending={<Loading shape="cards" count={2} />}>{({ data, observations }) => {
     const status = data.status && projectQuotaStatus(data.status);
     const snapshot = data.snapshot && projectQuotaSnapshot(data.snapshot);
     // Pace only annotates a snapshot it is not older than; otherwise the page keeps today's balance forecast.
@@ -510,25 +509,22 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
               plans={plans} onPlanSaved={() => requestRefresh?.()} /></div>)}
         </div>)}</div>
       </> : <EmptyState title="Quota data unavailable" description="Quota unavailable description" action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />}
-      {(status || snapshot || evidence.some(scope => scope.items.length > 0)) && <Expand title="Quota source evidence">
+      <PageInfo><SourceInfo heading={label('Quota')} items={observations} topic="quota">
         {status && <><h2>{label('Service status')}</h2><Facts rows={[[ 'Status', label(status.status)], ['Started', quotaClock(status.startedAt)],
           ['Last collection', quotaClock(status.lastCollectionAt)], ['Collection successful', status.lastCollectionOk], ['Sources', status.sourceCount]]} />
-          {!!status.external.length && <Expand title="External collections">{status.external.map((entry, i) => <Facts key={i} rows={[
+          {!!status.external.length && <InfoSection title="External collections">{status.external.map((entry, i) => <Facts key={i} rows={[
             ['Account', label(accountTitle(entry.account, [entry.provider]))], ['Provider', entry.provider], ['Source', entry.source],
             ['Accepted', quotaClock(entry.acceptedAt)], ['Revision', entry.revision],
-          ]} />)}</Expand>}
+          ]} />)}</InfoSection>}
         </>}
         {snapshot && <><h2>{label('Collection coverage')}</h2><Facts rows={[[ 'Status', label(snapshot.coverage.state)],
           ['Evaluated', quotaClock(snapshot.evaluatedAt)], ['Last collection', quotaClock(snapshot.coverage.lastCollectionAt)],
           ['Collection successful', snapshot.coverage.lastCollectionOk], ['Unobserved', snapshot.coverage.unobserved.join(', ') || '—']]} />
-          {snapshot.coverage.sources.map((entry, i) => <Expand key={i} title={entry.source + ' · ' + label(accountTitle(entry.account, [entry.provider]))}><Facts rows={[
+          {snapshot.coverage.sources.map((entry, i) => <InfoSection key={i} title={entry.source + ' · ' + label(accountTitle(entry.account, [entry.provider]))}><Facts rows={[
             ['Status', label(entry.status)], ['Provider', entry.provider], ['Windows', entry.windows], ['Issues', entry.issues.join(', ') || '—'],
-          ]} /></Expand>)}
+          ]} /></InfoSection>)}
         </>}
-        {evidence.map((scope, i) => scope.items.length > 0 && <section key={i}>
-          <h2>{label(scope.title ?? 'Source observations')}</h2><SourceEvidence items={scope.items} />
-        </section>)}
-      </Expand>}
+      </SourceInfo></PageInfo>
     </>;
   }}</ReadState>;
 }

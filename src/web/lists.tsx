@@ -9,7 +9,7 @@ import { Choice } from '../components/hub-primitives';
 import { client, usePagedRead } from './data';
 import { sessionModel, poolBadge, poolTitle, sessionPhase, sessionTitle } from './model';
 import { Next, period, Period } from './catalog';
-import { EmptyRows, Expand, href, Link, ReadState, SessionFooter, SessionStatus, sessionHref, Sources, StatusBadge, useWebText } from './ui';
+import { EmptyRows, InfoSection, href, Link, ReadState, SessionFooter, SessionStatus, sessionHref, SourceInfo, StatusBadge, useWebText } from './ui';
 import type { Session } from '@agent-hub/domain';
 
 export type Inventory = 'sessions' | 'pools';
@@ -44,7 +44,7 @@ export function Row({ id, target, selected, title, hint, status, heldMessages, c
   </>;
   const record = target
     ? <Link href={target} data-focus-key={id} aria-current={selected ? 'page' : undefined} className="web-record">{content}</Link>
-    : <div className="web-record" data-focus-key={id} tabIndex={detail ? 0 : undefined}>{content}</div>;
+    : <div className="web-record" data-focus-key={id}>{content}</div>;
   return <Tooltip>
     <TooltipTrigger asChild>{record}</TooltipTrigger>
     {detail && <TooltipContent className="web-held-tooltip">{detail}</TooltipContent>}
@@ -70,12 +70,18 @@ export function InventoryList({ kind, query, id, now, update }: {
     return '/' + kind + '/' + encodeURIComponent(row) + (target.size ? '?' + target : '');
   };
   return <>
-    <div className="web-list-filters" role="group" aria-label={label('Status')}>
+    <div className="web-info-heading"><div className="web-list-filters" role="group" aria-label={label('Status')}>
       {(kind === 'pools' && selected === 'closed' ? [...keys, selected] : keys).map(key => {
         const text = label(key === 'active' || key === 'live' ? 'Live' : key === 'finished' ? 'Finished' : key);
         return <Button size="sm" key={key} variant="ghost" aria-label={text} title={text} aria-pressed={selected === key}
           onClick={() => update({ [groupKey]: key })}>{key === 'finished' ? label('Finished short') : text}</Button>;
       })}
+    </div>
+      {read.value && <SourceInfo heading={label(kind === 'sessions' ? 'Sessions' : 'Pools')} items={read.value.observations} topic={kind} title="Inventory">
+        {'totals' in read.value.data && read.value.data.totals && <InfoSection title="Snapshot totals"><p className="web-muted">
+          {label('Retained')} {read.value.data.totals.retained} · {label('Live')} {read.value.data.totals.live ?? '—'} · {label('closed')} {read.value.data.totals.closed} · {label('Completed')} {read.value.data.totals.completed ?? '—'} · {label('Unknown')} {read.value.data.totals.unknown}
+        </p></InfoSection>}
+      </SourceInfo>}
     </div>
     <label className="web-search">{label('Search')}<Input type="search" maxLength={200} value={query.get('q') ?? ''} onChange={event => update({ q: event.target.value })} /></label>
     {kind === 'sessions' && <>
@@ -106,8 +112,7 @@ export function InventoryList({ kind, query, id, now, update }: {
           </Row>;
         })}</div>
         <Next cursor={page.next} update={cursor => update({ cursor }, true)} />
-        {'totals' in data && data.totals && <Expand title="Snapshot totals"><p className="web-muted">{label('Retained')} {data.totals.retained} · {label('Live')} {data.totals.live ?? '—'} · {label('closed')} {data.totals.closed} · {label('Completed')} {data.totals.completed ?? '—'} · {label('Unknown')} {data.totals.unknown}</p></Expand>}
-        <Sources items={observations} topic={kind} title="Inventory" />
+
       </>;
     }}</ReadState>
   </>;

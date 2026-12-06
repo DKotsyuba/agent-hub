@@ -14,7 +14,7 @@ test('renders model rows in median order with accessible expansion and both dist
   }} /></LocaleProvider>);
   assert.ok(html.indexOf('claude-haiku-5-5') < html.indexOf('gpt-6.2-sol'));
   assert.match(html, /aria-sort="descending"/);
-  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /aria-haspopup="dialog"/);
   assert.match(html, /Первый токен, мс/);
   assert.match(html, /112,8/);
   assert.equal(html.match(/p10–p90/g)?.length, 8);

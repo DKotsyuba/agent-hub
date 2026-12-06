@@ -34,20 +34,17 @@ test('renders one tab per entry as an accessible link tab with only the active p
   assert.doesNotMatch(html, /class="panel speed-panel"/);
 });
 
-test('desktop and phone layouts: one sidebar entry, a self-scrolling tab bar, captions only in phone cards', () => {
+test('desktop and phone layouts: one sidebar entry and a self-scrolling underline tab bar', () => {
   const css = readFileSync(new URL('../web.css', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes(`['stats', STATISTICS_PATH, 'Statistics', ChartNoAxesCombined]`));
   assert.doesNotMatch(app, /'\/model-speed'|'\/tasks'/);
   assert.match(css, /\.web-phone-nav \{\s*display: grid;\s*grid-template-columns: repeat\(7, minmax\(44px, 1fr\)\);/);
-  assert.match(css, /\.web-stats-bar \{ flex: none; max-width: 100%; overflow-x: auto; \}/);
-  assert.match(css, /\.web-stats-tabs a \{[^}]*white-space: nowrap; \}/);
+  assert.match(css, /\.web-stats-bar \{[^}]*flex: none; max-width: 100%; overflow-x: auto;/);
+  assert.match(css, /\.web-stats-tabs a \{[^}]*white-space: nowrap;/);
   assert.match(css, /\.speed-filters \.choice-trigger \{[^}]*min-width: max-content; white-space: nowrap;/);
-  /** Desktop: the cell-caption rule skips the phone captions, which stay hidden outside the phone block. */
-  assert.match(css, /\.tasks-cell > :is\(strong, small, span, div\):not\(\.tasks-mobile-label\) \{ display: block; \}/);
-  const phone = css.slice(css.indexOf('.tasks-mobile-label { display: none; }'));
-  assert.match(phone, /\.tasks-mobile-label \{ display: none; \}/);
-  assert.match(phone, /\.tasks-table \.tasks-row td\.tasks-cell:not\(\[data-primary\]\) \{ display: none; \}/);
-  assert.match(phone, /\.tasks-row\[data-open\] td\.tasks-cell \{ display: block; \}/);
-  assert.match(css, /\.tasks-key \{ position: sticky; left: 0;[^}]*white-space: nowrap;/);
+  // The underline navigation has no boxed track: the active tab carries a short rule under its own label.
+  assert.match(css, /\.web-stats-tabs \{[^}]*background: transparent;/);
+  assert.match(css, /\.web-stats-tabs a\[data-state=active\]::after \{[^}]*height: 2px;/);
+  assert.doesNotMatch(css, /\.web-stats-bar \{[^}]*background/);
 });

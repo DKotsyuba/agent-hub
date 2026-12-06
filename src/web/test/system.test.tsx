@@ -24,7 +24,7 @@ test('the table marks the sorted column, links agents and shows Russian headers'
   assert.match(html, /1,3 ГБ/);
   assert.match(html, /node · vite/);
   assert.match(html, /title="python3.12 -m pytest -q tests"/);
-  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /aria-haspopup="dialog"/);
   const ascending = renderToStaticMarkup(<LocaleProvider><ProcessTable rows={data.items} sort="name" dir="asc" onSort={() => {}} now={now} /></LocaleProvider>);
   assert.match(ascending, /aria-sort="ascending"><button type="button">Процесс/);
 });

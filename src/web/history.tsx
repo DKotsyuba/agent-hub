@@ -1,4 +1,5 @@
 /** Virtualized transcript and discussion feeds with independent older and live continuations. */
+import { Loading } from './loading';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
@@ -172,7 +173,7 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
       }}>{label('Retry')}</Button>
     </p>}
     <div className="web-history-body">
-      <div className="web-transcript" ref={viewport} tabIndex={0} role="region" aria-label={label('History')} onScroll={event => {
+      <div className="web-transcript" ref={viewport} role="region" aria-label={label('History')} onScroll={event => {
         const area = event.currentTarget;
         setNearTop(area.scrollTop <= OLDER_THRESHOLD);
         if (area.scrollHeight - area.clientHeight - area.scrollTop <= END_THRESHOLD) setUnread(false);
@@ -187,11 +188,11 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
               }}>{render(item)}</li>;
           })}
         </ol> : current ? <EmptyRows count={0} observations={current.observations} />
-          : !liveError && <p role="status">{label('Loading')}</p>}
+          : !liveError && <Loading shape="cards" count={3} />}
       </div>
       {unread && <div className="web-history-follow">
         <Button size="sm" onClick={() => {
-          viewport.current?.focus({ preventScroll: true });
+          viewport.current?.closest(".web-detail-tabs")?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
           virtualizer.scrollToEnd();
           setUnread(false);
         }}>

@@ -1,6 +1,7 @@
 /** Redesign contracts for persisted palettes, collector decoding and the System tab names. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleProvider } from '../../i18n';
 import { decodeDiskTree, decodeDocker, decodeScan } from '../system-data';
@@ -38,7 +39,7 @@ test('the Docker decoder keeps unavailable and compose-less inventory distinct',
   assert.throws(() => decodeDocker({ ...dockerFixture, totals: null }), /totals/);
 });
 
-test('the System card exposes three named tabs and a separate collapse control', async () => {
+test('the System card exposes three named tabs and stays expanded', async () => {
   Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
   const { SystemMonitor } = await import('../system');
   const html = renderToStaticMarkup(<LocaleProvider><SystemMonitor fixture /></LocaleProvider>);
@@ -46,5 +47,56 @@ test('the System card exposes three named tabs and a separate collapse control',
   assert.match(html, /Дерево диска/);
   assert.match(html, />Процессы</);
   assert.match(html, />Docker</);
-  assert.match(html, /aria-expanded="true"[^>]*aria-controls="system-collector-body"/);
+  assert.doesNotMatch(html, /aria-controls="system-collector-body"/);
+});
+
+test('disk tiles compress large allocations and group tiny folders at both viewport sizes', async () => {
+  Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
+  const { planDiskMap } = await import('../SystemStorage');
+  for (const sizes of [
+    [117e9, 6.7e9, 5.25e9, 3.8e9, .46e9, 6.7e6, 3e6, 4000, 3000],
+    [4.26e9, 471e6, 332e6, 190e6, 5e6, 2e6, 5000, 4000, 3000],
+  ]) for (const width of [320, 1100]) {
+    const folders = sizes.map((size_bytes, index) => ({
+      ...diskFixture.children[0], access: 'ok' as const, size_bytes, path: '/' + index, name: String(index),
+    }));
+    const rows = planDiskMap(folders, 73e9, width);
+    const tiles = rows.flatMap(row => row.tiles);
+    assert.ok(rows.length <= 2 && tiles.length <= 8);
+    assert.equal(tiles.at(-1)?.weight, Math.sqrt(73e9));
+    assert.ok(tiles.some(tile => tile.omitted > 0));
+    assert.equal(tiles.reduce((sum, tile) => sum + tile.size, 0), 73e9 + sizes.reduce((sum, size) => sum + size, 0));
+    for (const row of rows) {
+      assert.ok(row.tiles.length * 72 + (row.tiles.length - 1) * 3 <= width);
+      assert.ok(row.tiles.every(tile => !tile.folder || (width - (row.tiles.length - 1) * 3) * tile.weight / row.sum >= 72));
+    }
+  }
+});
+
+test('keyboard focus never draws an outline or ring and no container takes focus', () => {
+  const css = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+  assert.match(css, /\* \{\s*outline: none !important;\s*--tw-ring-shadow: 0 0 #0000 !important;/);
+  assert.doesNotMatch(css, /:focus-visible \{ outline/);
+  assert.match(css, /:focus-visible \{\s*background-color: var\(--focus-fill/);
+  // Inputs and selects keep their resting border instead of the ring colour.
+  assert.match(css, /\[data-slot=input\], \[data-slot=select-trigger\][^{]*\):focus-visible[^{]*\{\s*border-color: var\(--border\)/);
+  // Only the icon tooltip anchor of the disk table is a focusable non-button; headings, regions and tab panels are not.
+  const sources = readdirSync(new URL('..', import.meta.url)).filter(name => /\.tsx$/.test(name));
+  const focusable = sources.flatMap(name => [...readFileSync(new URL('../' + name, import.meta.url), 'utf8').matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name));
+  assert.deepEqual(focusable, ['SystemStorage.tsx']);
+});
+
+test('one status colour table names every pace state and the legend sits under the order', async () => {
+  const css = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+  assert.match(css, /--status-burn: oklch\(0\.70 0\.15 250\);/);
+  assert.match(css, /--status-conserve: oklch\(0\.80 0\.16 80\);/);
+  assert.match(css, /--status-exhausted: oklch\(0\.70 0\.19 22\);/);
+  assert.match(css, /--status-steady: oklch\(0\.92 0 0\);/);
+  assert.match(css, /--status-muted: oklch\(0\.67 0 0\);/);
+  const { QuotaOrder } = await import('../pace');
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => 'ru', setItem() {} }, configurable: true });
+  const html = renderToStaticMarkup(<LocaleProvider><QuotaOrder order={[]} /></LocaleProvider>);
+  const legend = /<ul class="web-quota-legend"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
+  assert.deepEqual([...legend.matchAll(/data-pace="(\w+)"/g)].map(match => match[1]), ['burn', 'conserve', 'exhausted', 'steady', 'held']);
+  for (const word of ['Дожечь', 'Беречь', 'Исчерпано', 'Ровно', 'Сдержано']) assert.match(legend, new RegExp(word));
 });
