@@ -347,9 +347,41 @@ function runOutWeek(edit: Partial<PaceWindow> & { clear?: boolean } = {}) {
   const { clear, ...fields } = edit;
   const week = { ...paceAccount(pace, 'acct-claude')!.windows.find(item => item.window === 'seven_day')!, paceState: 'conserve' as const, reason: 'projected_runout',
     projection: 'reliable' as const, projectedLeft: -5, surplus: -9, runoutAt: pace.evaluatedAt + 7200, ...fields };
+  // Behind the even-spend marker, as `surplus` says: the red shortfall, not the fast-pace status.
+  week.evenRemaining = fields.evenRemaining ?? (week.remaining ?? 0) + 9;
   if (clear) { delete week.rateCycle; delete week.rateRecent; delete week.rateBasis; }
   return week;
 }
+
+/** The Claude week as a run-out at `remaining` with the even-spend marker at 48 %, rendered as a card with the snapshot to match. */
+function weekCard(remaining: number, locale: 'ru' | 'en' = 'ru') {
+  const view = structuredClone(pace), claude = paceAccount(view, 'acct-claude')!;
+  const index = claude.windows.findIndex(item => item.window === 'seven_day');
+  claude.windows[index] = runOutWeek({ clear: true, remaining, lastRemaining: remaining, evenRemaining: 48, surplus: remaining - 48, burn: 1.2,
+    runoutAt: pace.evaluatedAt + 2 * 86400 + 8 * 3600 });
+  const snapshot = quotaSnapshot(snapshotOf(view));
+  return primary(render(<QuotaCard account={snapshot.accounts.find(item => item.account === 'acct-claude')!} title="acct-claude" now={now}
+    pace={claude} />, locale));
+}
+
+test('a projected run-out ahead of the even-spend marker reads «Быстрый темп»; behind it the red shortfall stays', () => {
+  const ahead = rowOf(weekCard(66), 'Окно 7 дн.');
+  assert.equal(tone(ahead, 'Быстрый темп'), 'fast');
+  assert.match(ahead, /data-pace="fast"/);
+  assert.doesNotMatch(ahead, /Не хватит до сброса|data-pace="exhausted"|data-tone="error"/);
+  assert.match(ahead, /<p class="web-quota-forecast" data-pace="fast"[^>]*>при таком темпе закончится через ~2 д 8 ч · при текущем темпе 1,2 %\/ч/);
+  assert.match(rowOf(weekCard(66, 'en'), 'Weekly window'), />Fast pace</);
+  // On the marker is not yet past it; below it the existing red status returns.
+  assert.equal(tone(rowOf(weekCard(48), 'Окно 7 дн.'), 'Быстрый темп'), 'fast');
+  const behind = rowOf(weekCard(30), 'Окно 7 дн.');
+  assert.equal(tone(behind, 'Не хватит до сброса'), 'error');
+  assert.match(behind, /data-pace="exhausted"/);
+  assert.match(behind, /<p class="web-quota-forecast" data-pace="exhausted"[^>]*>закончится через ~2 д 8 ч/);
+  assert.doesNotMatch(behind, /Быстрый темп|data-pace="fast"/);
+  // Without a projected run-out the window keeps its own status.
+  const steady = rowOf(primary(card('acct-claude')), 'Окно 7 дн.');
+  assert.doesNotMatch(steady, /Быстрый темп|Не хватит до сброса|data-pace="fast"/);
+});
 
 test('a run-out names the rate since the window began with its span, and a noticeably different recent rate as a second note', () => {
   const ru = { ...createLocaleTools('ru'), label: (key: string) => translations[key] ?? key };
@@ -385,7 +417,7 @@ test('a run-out names the rate since the window began with its span, and a notic
 test('the Quota card shows the cycle basis and the recent note under a run-out, and nothing new for an older payload', () => {
   const run = (edit: (week: Record<string, any>) => void) => quotaPace(paceAt(pace.evaluatedAt, view => {
     const week = view.accounts[0].windows.find((item: Record<string, any>) => item.window === 'seven_day');
-    Object.assign(week, { pace_state: 'conserve', reason_code: 'projected_runout', surplus_pp: -9, projected_left_pp: -5, runout_at: pace.evaluatedAt + 7200, burn_percent_per_hour: 0.38 });
+    Object.assign(week, { pace_state: 'conserve', reason_code: 'projected_runout', surplus_pp: -9, even_remaining_percent: 22, projected_left_pp: -5, runout_at: pace.evaluatedAt + 7200, burn_percent_per_hour: 0.38 });
     edit(week);
   }));
   const rate = (percent_per_hour: number, span_seconds: number) => ({ percent_per_hour, span_seconds });

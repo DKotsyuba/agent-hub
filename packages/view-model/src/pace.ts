@@ -279,6 +279,15 @@ export function paceWindowView(window: PaceWindow, now: number, account?: PaceAc
   };
 }
 
+/** A reliable projection runs out before reset while the balance the bar draws is still at or above the even-spend marker
+ * (`evenRemaining`, the value the marker is placed at): the pace is too fast, but usage has not crossed the marker yet.
+ * Behind the marker (below it), a held burn and an exhausted window keep their own status. `remaining` defaults to the
+ * window's balance; pass the balance the bar draws when it differs. */
+export function paceTooFast(view: PaceWindowView, remaining: number | null = view.window.remaining): boolean {
+  const even = view.known ? view.window.evenRemaining : null;
+  return view.runsOut && view.held === null && view.state !== 'exhausted' && even !== null && remaining !== null && remaining >= even;
+}
+
 /** Standing of the owner reserve that governs an account's starts, independent of pace. */
 export interface PaceReserveView {
   reserve: PaceReserve;

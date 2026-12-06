@@ -4,6 +4,7 @@ import { dockerEn, dockerRu } from './docker-strings';
 export const translations: Record<string, string> = {
   ...dockerRu,
   'Pace projected run-out': 'Не хватит до сброса',
+  'Pace fast': 'Быстрый темп',
   'Pace colour legend': 'Цвета статусов',
   'Task sorting': 'Сортировка', 'Sorting by {metric}': 'Сортировка: {metric}', 'Sort descending': 'По убыванию',
   'Sort ascending': 'По возрастанию', 'Task duration': 'Время задачи', 'Quota per task': 'Квота на задачу',
@@ -94,6 +95,8 @@ export const translations: Record<string, string> = {
   'Burn priority': 'приоритет расхода', 'Pace held by': 'запас есть, но {window} идёт ровно — дожигать не нужно',
   'Pace above even': 'на ~{amount} выше равномерного', 'Pace below even': 'на ~{amount} ниже равномерного',
   'Pace leftover': 'сгорит при сбросе: ~{amount}', 'pp': '%', 'Pace runs out before reset': 'закончится раньше сброса',
+  'Pace fast runs out in': 'при таком темпе закончится через ~{time}', 'Pace fast runs out before reset': 'при таком темпе закончится раньше сброса',
+  'Pace fast title': 'Темп выше равномерного: при нём лимита не хватит до сброса, но расход ещё не дошёл до черты',
   'Pace insufficient history': 'прогноз пока неизвестен: мало истории', 'Pace evidence age': 'замер {time} назад',
   'Pace awaiting sample': 'ждём замер после сброса', 'Pace no evidence': 'нет данных',
   'Owner reserve': 'Запас владельца {threshold} · выше на {amount}', 'Owner reserve threshold': 'Запас владельца {threshold}',
@@ -327,6 +330,7 @@ export const translations: Record<string, string> = {
 export const english: Record<string, string> = {
   ...dockerEn,
   'Pace projected run-out': 'Runs out before reset',
+  'Pace fast': 'Fast pace',
   'Pace colour legend': 'Status colours',
   'Task sorting': 'Sort', 'Sorting by {metric}': 'Sort: {metric}',
   'Disk files here': 'Files in this folder', 'Disk more one': '{count} more folder', 'Disk more other': '{count} more folders',
@@ -442,6 +446,8 @@ export const english: Record<string, string> = {
   'Burn priority': 'burn priority', 'Pace held by': 'surplus, but the {window} is on pace — no need to burn',
   'Pace above even': '~{amount} above even pace', 'Pace below even': '~{amount} below even pace',
   'Pace leftover': '~{amount} expires at reset', 'pp': '%', 'pp/hour': '%/min', 'Pace runs out before reset': 'runs out before reset',
+  'Pace fast runs out in': 'at this pace runs out in ~{time}', 'Pace fast runs out before reset': 'at this pace runs out before reset',
+  'Pace fast title': 'Burning faster than even pace: the limit will not last until reset, but usage has not reached the tick yet',
   'Pace insufficient history': 'no forecast yet: thin history', 'Pace evidence age': 'sampled {time} ago',
   'Pace awaiting sample': 'waiting for a sample after reset', 'Pace no evidence': 'no evidence',
   'Owner reserve': 'Owner reserve {threshold} · {amount} above', 'Owner reserve threshold': 'Owner reserve {threshold}',

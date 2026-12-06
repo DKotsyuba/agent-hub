@@ -91,14 +91,15 @@ test('one status colour table names every pace state and the legend sits under t
   assert.match(css, /--status-burn: oklch\(0\.70 0\.15 250\);/);
   assert.match(css, /--status-conserve: oklch\(0\.80 0\.16 80\);/);
   assert.match(css, /--status-exhausted: oklch\(0\.70 0\.19 22\);/);
+  assert.match(css, /--status-fast: oklch\(0\.74 0\.17 52\);/);
   assert.match(css, /--status-steady: oklch\(0\.92 0 0\);/);
   assert.match(css, /--status-muted: oklch\(0\.67 0 0\);/);
   const { QuotaOrder } = await import('../pace');
   Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => 'ru', setItem() {} }, configurable: true });
   const html = renderToStaticMarkup(<LocaleProvider><QuotaOrder order={[]} /></LocaleProvider>);
   const legend = /<ul class="web-quota-legend"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
-  assert.deepEqual([...legend.matchAll(/data-pace="(\w+)"/g)].map(match => match[1]), ['burn', 'conserve', 'exhausted', 'steady', 'held']);
-  for (const word of ['Дожечь', 'Беречь', 'Исчерпано', 'Ровно', 'Сдержано']) assert.match(legend, new RegExp(word));
+  assert.deepEqual([...legend.matchAll(/data-pace="(\w+)"/g)].map(match => match[1]), ['burn', 'conserve', 'fast', 'exhausted', 'steady', 'held']);
+  for (const word of ['Дожечь', 'Беречь', 'Быстрый темп', 'Исчерпано', 'Ровно', 'Сдержано']) assert.match(legend, new RegExp(word));
 });
 
 test('disk children list openable folders first, then plain ones, each by size', async () => {
