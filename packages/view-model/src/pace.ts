@@ -58,6 +58,11 @@ const reserve = object({
   threshold_percent: number, status: oneOf('clear', 'blocked', 'unverified'), remaining_percent: nullable(number),
   headroom_pp: nullable(number), projected_headroom_pp: nullable(number),
 });
+/** A rate measurement of Agent Quota 0.5.1: percentage points per hour over the real time between its two observations. */
+const producerRate = object({
+  percent_per_hour: number,
+  span_seconds: (value, path = '$') => { const span = number(value, path); if (span < 0) throw new Error('quota_pace_rate'); return span; },
+});
 const producerWindow = object({
   lane: string, source: string, window: string, label: string, scope: string, models: nullable(array(string)),
   observed_at: nullable(number), valid_until: nullable(number), reset_at: nullable(number), last_remaining_percent: nullable(number), latched: bool,
@@ -66,6 +71,8 @@ const producerWindow = object({
   burn_percent_per_hour: nullable(number), projected_left_pp: nullable(number),
   projection_status: oneOf('reliable', 'insufficient_history', 'unavailable'), decision_basis: nullable(string),
   runout_at: nullable(number), base_score: nullable(number), state_until: nullable(number),
+  // Rate evidence (Agent Quota 0.5.1): optional, omitted when a measurement lacks observations; an older service has none.
+  rate_cycle: optional(nullable(producerRate)), rate_recent: optional(nullable(producerRate)), rate_basis: optional(nullable(string)),
 });
 const producerBinding = object({
   provider: string, model: string, native_model: string, governing_windows: array(ref), binding_window: nullable(ref),
@@ -97,13 +104,16 @@ function at(value: number | null): number | null {
 function windowView(value: Decoded<typeof producerWindow>): PaceWindow {
   const { pace_state, reason_code, remaining_percent, period_seconds, period_basis, time_share, even_remaining_percent, pace_ratio, surplus_pp,
     burn_percent_per_hour, projected_left_pp, projection_status, decision_basis, base_score, observed_at, valid_until, reset_at, runout_at,
-    last_remaining_percent, state_until, ...identity } = value;
+    last_remaining_percent, state_until, rate_cycle, rate_recent, rate_basis, ...identity } = value;
   return {
     ...identity, observedAt: at(observed_at), validUntil: at(valid_until), resetAt: at(reset_at), runoutAt: at(runout_at),
     lastRemaining: last_remaining_percent, stateUntil: at(state_until),
     paceState: pace_state, reason: reason_code, remaining: remaining_percent, periodSeconds: period_seconds, periodBasis: period_basis,
     timeShare: time_share, evenRemaining: even_remaining_percent, ratio: pace_ratio, surplus: surplus_pp, burn: burn_percent_per_hour,
     projectedLeft: projected_left_pp, projection: projection_status, basis: decision_basis, score: base_score,
+    ...(rate_cycle ? { rateCycle: { percentPerHour: rate_cycle.percent_per_hour, spanSeconds: rate_cycle.span_seconds } } : {}),
+    ...(rate_recent ? { rateRecent: { percentPerHour: rate_recent.percent_per_hour, spanSeconds: rate_recent.span_seconds } } : {}),
+    ...(rate_basis ? { rateBasis: rate_basis } : {}),
   };
 }
 

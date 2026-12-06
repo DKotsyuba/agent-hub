@@ -24,6 +24,13 @@ export function paceAt(evaluatedAt: number, edit: (view: Record<string, any>) =>
   return view;
 }
 
+/** The wire form of a pace window's optional rate evidence, as Agent Quota 0.5.1 repeats it on the snapshot forecast and model row. */
+function rateWire(window: PaceWindow | undefined) {
+  const wire = (rate: { percentPerHour: number; spanSeconds: number }) => ({ percent_per_hour: rate.percentPerHour, span_seconds: rate.spanSeconds });
+  return { ...(window?.rateCycle ? { rate_cycle: wire(window.rateCycle) } : {}), ...(window?.rateRecent ? { rate_recent: wire(window.rateRecent) } : {}),
+    ...(window?.rateBasis ? { rate_basis: window.rateBasis } : {}) };
+}
+
 /** Builds the schema-2 snapshot the same service publishes for a pace view's accounts. Every legacy risk is `medium`
  * and every account carries the "pace new requests" advice, which is exactly what the owner's screenshot showed. */
 export function snapshotOf(view: QuotaPace) {
@@ -47,13 +54,13 @@ export function snapshotOf(view: QuotaPace) {
           state_validity: { kind: 'until', at: window?.validUntil ?? view.evaluatedAt }, quota_score: binding.effectiveScore,
           limiting_window: ref ? { pool, source: ref.source, window: ref.window } : null,
           remaining_percent: window?.remaining ?? null, burn_percent_per_hour: window?.burn ?? null, reset_at: window?.resetAt ?? null, risk: 'medium',
-          evidence: binding.evidence, newest_observed_at: window?.observedAt ?? null, exhausted_until: null, pools: [pool] };
+          evidence: binding.evidence, newest_observed_at: window?.observedAt ?? null, exhausted_until: null, pools: [pool], ...rateWire(window) };
       }),
       windows: account.windows.map(window => ({ ...key(account.account, window), pool: `${account.account}::${window.lane}`,
         models: window.models ?? account.bindings.map(binding => binding.model), observed_at: window.observedAt, valid_until: window.validUntil,
         last_remaining_percent: window.remaining, last_reset_at: window.resetAt,
         forecast: { key: key(account.account, window), known: window.remaining !== null, remaining_percent: window.remaining, reset_at: window.resetAt,
-          observed_at: window.observedAt, warmup: false, burn_percent_per_hour: window.burn, sustainable_percent_per_hour: null, risk: 'medium', burn_span_seconds: null },
+          observed_at: window.observedAt, warmup: false, burn_percent_per_hour: window.burn, sustainable_percent_per_hour: null, risk: 'medium', burn_span_seconds: null, ...rateWire(window) },
         evaluation: { key: key(account.account, window), remaining_percent: window.remaining, burn_percent_per_hour: window.burn, burn_span_seconds: null,
           reset_at: window.resetAt, projected_percent: null, slack: 0, marker: 'steady', risk: 'medium' } })),
     })),

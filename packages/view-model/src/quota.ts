@@ -8,8 +8,14 @@ import { array, bool, count, nullable, number, object, text as string } from '..
 /** Recognized model state classes; any other value rejects the snapshot. */
 export type QuotaState = 'known' | 'unknown' | 'exhausted';
 
+/** A measured spending rate in percentage points per hour over the actual `spanSeconds` between its two observations. */
+export interface QuotaRate { percentPerHour: number; spanSeconds: number }
+/** Optional rate evidence of Agent Quota 0.5.1. `rateBasis: "cycle"` names the cycle rate as the one `burn` carries; absent from an
+ * older service and from a measurement that lacks observations. */
+export interface RateEvidence { rateCycle?: QuotaRate; rateRecent?: QuotaRate; rateBasis?: string }
+
 /** One configured model's governing quota state. */
-export interface QuotaModel {
+export interface QuotaModel extends RateEvidence {
   provider: string; model: string; nativeModel: string | null; state: QuotaState;
   validity: { kind: 'until'; at: number } | { kind: 'latched_no_reset' } | { kind: 'unknown' };
   score: number | null; window: { pool: string; source: string; window: string } | null;
@@ -17,7 +23,7 @@ export interface QuotaModel {
   newestObservedAt: number | null; exhaustedUntil: number | null; pools: string[];
 }
 /** One physical provider window with its latest sample and forecast. */
-export interface QuotaWindow {
+export interface QuotaWindow extends RateEvidence {
   pool: string; source: string; window: string; lane: string; runtime: string; models: string[];
   observedAt: number | null; validUntil: number | null; lastRemaining: number | null; lastResetAt: number | null;
   forecastKnown: boolean; risk: string; marker: string | null; projected: number | null; sustainable: number | null; burn: number | null;
@@ -110,6 +116,25 @@ function num(value: unknown, field: string): number | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`quota_${field}`);
   return value;
+}
+/** Returns an optional rate measurement: absent or null stays absent, a malformed one throws. */
+function rate(value: unknown, field: string): QuotaRate | undefined {
+  if (value === undefined || value === null) return undefined;
+  const raw = record(value, field), percentPerHour = num(raw.percent_per_hour, field), spanSeconds = num(raw.span_seconds, field);
+  if (percentPerHour === null || spanSeconds === null || spanSeconds < 0) throw new Error(`quota_${field}`);
+  return { percentPerHour, spanSeconds };
+}
+/** Reads the optional rate evidence of a model, window forecast or evaluation; the first source that carries a field wins. */
+function rateEvidence(...sources: (Record<string, unknown> | null)[]): RateEvidence {
+  const out: RateEvidence = {};
+  for (const source of sources) {
+    if (!source) continue;
+    const cycle = rate(source.rate_cycle, 'rate_cycle'), recent = rate(source.rate_recent, 'rate_recent'), basis = optText(source.rate_basis);
+    if (cycle && !out.rateCycle) out.rateCycle = cycle;
+    if (recent && !out.rateRecent) out.rateRecent = recent;
+    if (basis && !out.rateBasis) out.rateBasis = basis;
+  }
+  return out;
 }
 /** Returns a required non-empty string. */
 function text(value: unknown, field: string): string {
@@ -214,7 +239,7 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
             score: num(model.quota_score, 'quota_score'), window: limiting ? { pool: optText(limiting.pool) ?? 'Unknown', source: optText(limiting.source) ?? 'Unknown', window: optText(limiting.window) ?? 'Unknown' } : null,
             remaining: num(model.remaining_percent, 'remaining'), burn: num(model.burn_percent_per_hour, 'burn'), resetAt: num(model.reset_at, 'reset_at'),
             risk: optText(model.risk) ?? 'unknown', evidence: optText(model.evidence) ?? 'unknown', newestObservedAt: num(model.newest_observed_at, 'newest_observed_at'),
-            exhaustedUntil: num(model.exhausted_until, 'exhausted_until'), pools: strings(model.pools),
+            exhaustedUntil: num(model.exhausted_until, 'exhausted_until'), pools: strings(model.pools), ...rateEvidence(model),
           };
         }),
         windows: rows(account.windows, 'windows').map(window => {
@@ -226,6 +251,7 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
             forecastKnown: forecast?.known === true, risk: optText(evaluation?.risk) ?? optText(forecast?.risk) ?? 'unknown', marker: optText(evaluation?.marker),
             projected: evaluation ? num(evaluation.projected_percent, 'projected') : null, sustainable: forecast ? num(forecast.sustainable_percent_per_hour, 'sustainable') : null,
             burn: evaluation ? num(evaluation.burn_percent_per_hour, 'window_burn') : forecast ? num(forecast.burn_percent_per_hour, 'window_burn') : null,
+            ...rateEvidence(forecast, evaluation),
           };
         }),
         latches: rows(account.latches, 'latches').map(latch => ({ pool: optText(latch.pool) ?? 'Unknown', window: optText(latch.window) ?? 'Unknown', source: optText(latch.source) ?? 'Unknown', active: latch.active === true, observedAt: num(latch.observed_at, 'latch_observed_at'), resetAt: num(latch.reset_at, 'latch_reset_at'), models: strings(latch.models) })),

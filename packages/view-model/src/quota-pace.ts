@@ -1,5 +1,5 @@
 /** Shared quota pace and exhaustion rules. Timestamps and durations use seconds. */
-import { quotaWindowSample, span, windowSeconds, type QuotaWindow, type Tone } from './quota.ts';
+import { quotaWindowSample, span, windowSeconds, type QuotaRate, type QuotaWindow, type RateEvidence, type Tone } from './quota.ts';
 
 /** A window is considered inconsistent when its reset is further away than the window length by this factor. */
 const PACE_TOLERANCE = 1.02;
@@ -88,4 +88,33 @@ export function quotaAccountFocus(account: { windows: readonly QuotaWindow[] }, 
     }
   }
   return best;
+}
+
+/** Windows at least this long keep a separate recent rate; shorter ones measure both rates the same way. */
+const LONG_WINDOW_SECONDS = 86400;
+/** A cycle measurement shorter than this on a long window is still building coverage. */
+const COVERAGE_SECONDS = 86400;
+/** The recent rate is worth a second note when it is more than 1.5x the cycle rate or under two thirds of it. */
+/** Relative difference under which the cycle rate and `burn` are the same published number. */
+const BURN_TOLERANCE = 0.02;
+const RECENT_FASTER = 1.5, RECENT_SLOWER = 0.67;
+
+/** What a run-out forecast rests on, for display. `cycle` is a rate measured since the window began; `building` is the same
+ * with too little history to trust yet; `legacy` is a bare rate from a producer that publishes no rate evidence. */
+export type RateBasis = { kind: 'cycle' | 'building'; rate: QuotaRate } | { kind: 'legacy'; percentPerHour: number };
+/** The forecast rate and, when it differs noticeably, the recent rate worth a second note. */
+export interface RateView { basis: RateBasis; recent: QuotaRate | null }
+
+/** Reads the producer's rate evidence for one window. Null when the window reports no spending; an evidence-free payload
+ * stays `legacy`, so older services render as before. `periodSeconds` is the window length, null when unknown. */
+export function rateView(burn: number | null | undefined, evidence: RateEvidence, periodSeconds: number | null): RateView | null {
+  if (burn == null || !(burn > 0)) return null;
+  // The cycle rate is shown only while it is the rate the projection uses; a payload where the two disagree keeps the bare burn.
+  const cycle = evidence.rateBasis === 'cycle' ? evidence.rateCycle : undefined;
+  if (!cycle || !(cycle.percentPerHour > 0) || Math.abs(cycle.percentPerHour - burn) > Math.max(1e-6, burn * BURN_TOLERANCE)) return { basis: { kind: 'legacy', percentPerHour: burn }, recent: null };
+  const long = periodSeconds !== null && periodSeconds >= LONG_WINDOW_SECONDS;
+  const building = long && cycle.spanSeconds < COVERAGE_SECONDS;
+  const recent = evidence.rateRecent, ratio = recent ? recent.percentPerHour / cycle.percentPerHour : 1;
+  return { basis: { kind: building ? 'building' : 'cycle', rate: cycle },
+    recent: long && !building && recent && (ratio > RECENT_FASTER || ratio < RECENT_SLOWER) ? recent : null };
 }

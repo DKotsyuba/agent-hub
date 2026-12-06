@@ -1,7 +1,7 @@
 /** Pace presentation shared by the Quota cards, the Overview rows and the quota-only order.
  * The producer owns every state, threshold and score; this module only names and colours what it decided. */
-import { accountTitle, windowSeconds, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
-  type PaceWindowView, type Tone } from '../../packages/view-model/src/index';
+import { accountTitle, rateView, windowSeconds, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
+  type PaceWindowView, type RateEvidence, type RateView, type Tone } from '../../packages/view-model/src/index';
 import type { ReactNode } from 'react';
 import { Panel } from '../components/hub-primitives';
 import { modelTitle } from './model';
@@ -10,9 +10,33 @@ import { formatRate } from './format';
 
 type Text = Pick<ReturnType<typeof useWebText>, 'label' | 'percent' | 'n'> & { tag?: string };
 
-/** Names the rate a run-out forecast rests on, in percent per hour; nothing when the window reports no spending. */
-export function paceBasis(burnPerHour: number | null | undefined, label: (key: string) => string, tag = 'ru-RU') {
-  return burnPerHour == null || !(burnPerHour > 0) ? null : label('Pace basis').replace('{rate}', formatRate(burnPerHour, tag));
+/** Reads the rate evidence of a window against its length; null when it reports no spending. */
+export function windowRate(window: { burn: number | null; window: string; periodSeconds?: number | null } & RateEvidence) {
+  return rateView(window.burn, window, window.periodSeconds ?? windowSeconds(window.window));
+}
+
+/** The time a rate was measured over: whole hours up to two days ("24 ч" reads better than "1 д"), days and hours beyond. */
+function rateSpan(seconds: number, label: (key: string) => string, n: (amount: number) => string) {
+  const hours = Math.round(seconds / 3600);
+  return seconds >= 3600 && hours <= 48 ? n(hours) + ' ' + label('hour short') : forecastDuration(seconds, label, n);
+}
+
+/** Names the rate a run-out forecast rests on, in percent per hour: since the window began with the time it covers, an estimate
+ * flagged as thin while history is still building, or the bare rate of a producer that publishes no evidence. */
+export function paceBasis(rate: RateView | null, text: Pick<Text, 'label' | 'n'> & { tag?: string }) {
+  if (!rate) return null;
+  const { label, n } = text, tag = text.tag ?? 'ru-RU', { basis } = rate;
+  if (basis.kind === 'legacy') return label('Pace basis').replace('{rate}', formatRate(basis.percentPerHour, tag));
+  return label(basis.kind === 'cycle' ? 'Pace basis cycle' : 'Pace basis building')
+    .replace('{rate}', formatRate(basis.rate.percentPerHour, tag)).replace('{span}', rateSpan(basis.rate.spanSeconds, label, n));
+}
+
+/** The recent rate as a second, muted note; only when it differs noticeably from the rate the forecast rests on. */
+export function paceRecentNote(rate: RateView | null, text: Pick<Text, 'label' | 'n'> & { tag?: string }) {
+  if (!rate?.recent) return null;
+  const { label, n } = text;
+  return label('Pace basis recent').replace('{rate}', formatRate(rate.recent.percentPerHour, text.tag ?? 'ru-RU'))
+    .replace('{span}', rateSpan(rate.recent.spanSeconds, label, n));
 }
 
 /** Rounds forecast durations to minutes, hours, or days and hours without changing their underlying estimates. */
@@ -77,7 +101,7 @@ export function paceForecast(view: PaceWindowView, text: Text, now: number) {
   // Only a still-valid reliable projection may claim a leftover, a run-out or lasting until the reset.
   const projection = !view.reliable ? [] : view.runsOut
     ? [label(view.runsOutAt !== null && view.runsOutAt > now ? 'Runs out in' : 'Pace runs out before reset')
-      .replace('{time}', duration(Math.max(0, (view.runsOutAt ?? now) - now))), paceBasis(view.window.burn, label, text.tag)].filter((part): part is string => !!part)
+      .replace('{time}', duration(Math.max(0, (view.runsOutAt ?? now) - now))), paceBasis(windowRate(view.window), text)].filter((part): part is string => !!part)
     : [...(view.state === 'burn' && view.leftover !== null ? [label('Pace leftover').replace('{amount}', percent(view.leftover))] : []),
       label('Lasts until reset')];
   const thin = view.known && !view.reliable ? [label('Pace insufficient history')] : [];

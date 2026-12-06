@@ -16,7 +16,7 @@ import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
 import { formatRate } from './format';
-import { forecastDuration, PaceBadge, paceBasis, paceColour, paceForecast, PaceReserveLine, paceTitle, paceTone, quotaWindowName } from './pace';
+import { forecastDuration, PaceBadge, paceBasis, paceColour, paceForecast, paceRecentNote, PaceReserveLine, paceTitle, paceTone, quotaWindowName, windowRate } from './pace';
 import { QuotaPriorityOrder } from './priority';
 import { PlanLine, usePlanList, type PlanSource } from './plan';
 import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, PageInfo, SourceInfo, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, StatusBadge, Text, useWebText } from './ui';
@@ -184,7 +184,7 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
   const toReset = view ? view.toReset : legacy!.resetAt !== null && legacy!.resetAt > seconds ? legacy!.resetAt - seconds : null;
   const untilReset = toReset === null ? null : label('Time until reset').replace('{time}', duration(toReset));
   const runsOut = view ? view.runsOut ? [label(view.runsOutAt !== null && view.runsOutAt > seconds ? 'Runs out in' : 'Pace runs out before reset')
-    .replace('{time}', duration((view.runsOutAt ?? seconds) - seconds)), paceBasis(view.window.burn, label, tag)].filter(Boolean).join(' · ') : null
+    .replace('{time}', duration((view.runsOutAt ?? seconds) - seconds)), paceBasis(windowRate(view.window), { label, n, tag })].filter(Boolean).join(' · ') : null
     : focus.rank === 1 ? label('Runs out in').replace('{time}', duration(focus.urgency)) : null;
   const state = view?.state;
   const hint = runsOut ?? (state ? state === 'exhausted' ? label('Exhausted') + (untilReset ? ' · ' + untilReset : '')
@@ -333,7 +333,7 @@ function OverviewExhaustion({ forecast, now }: { forecast: NonNullable<NonNullab
 }
 
 /** A window forecast is shared with the TUI. The web renders it only while its evidence is usable. */
-type WindowForecast = ReturnType<typeof quotaWindowForecast> & { burn: number | null };
+type WindowForecast = ReturnType<typeof quotaWindowForecast> & { burn: number | null; rate: ReturnType<typeof windowRate> };
 
 /** The producer's pace decision for one row: `view` is null when pace has no window to judge it by. */
 type RowPace = { view: PaceWindowView | null; marker?: boolean; exclusion?: string };
@@ -359,7 +359,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
     reserve: 'Quota pace reserve', deficit: 'Quota pace deficit', even: 'Quota on pace', unknown: 'Quota pace unknown',
   }[forecast.note.kind]).replace('{amount}', percent(forecast.note.points));
   const exhaustion = judged || !usable ? null : forecast.exhaust.kind === 'runs_out' && forecast.exhaust.seconds !== null
-    ? [label('Runs out in').replace('{time}', forecastDuration(forecast.exhaust.seconds, label, n)), paceBasis(burn, label, tag)].filter(Boolean).join(' · ')
+    ? [label('Runs out in').replace('{time}', forecastDuration(forecast.exhaust.seconds, label, n)), paceBasis(forecast.rate, text)].filter(Boolean).join(' · ')
     : forecast.exhaust.kind === 'lasts' ? label('Lasts until reset')
       : forecast.exhaust.kind === 'exhausted' ? label('Exhausted') : null;
   // The legacy line carries the reset time only next to a run-out; the pace line never repeats it.
@@ -368,6 +368,9 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const forecastText = judged
     ? [pace!.exclusion, view ? paceForecast(view, text, seconds) : label('Quota pace unknown')].filter(Boolean).join(' · ')
     : forecast && (usable ? [note, exhaustion, untilReset].filter(Boolean).join(' · ') : label('Forecast unknown'));
+  // A run-out names the rate it rests on; the recent rate is a second muted note only when it differs noticeably.
+  const runsOut = judged ? !!view?.runsOut && view.reliable : usable && forecast.exhaust.kind === 'runs_out';
+  const recentNote = !runsOut ? null : paceRecentNote(judged ? view ? windowRate(view.window) : null : forecast?.rate ?? null, text);
   // The producer reports %/hour; the owner reads burn in %/minute.
   const perMinute = burn === null ? null : burn / 60;
   const burnText = perMinute === null ? null : label('Forecast burn').replace('{rate}', formatRate(perMinute, tag));
@@ -390,6 +393,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
       </div>}
     {forecastText && <p className="web-quota-forecast" data-pace={judged ? paceColour(view) : undefined} data-tone={judged ? tone : usable ? forecast?.tone : undefined}
       title={untilReset ? clock(resetMs) : undefined}>{forecastText}</p>}
+    {recentNote && <p className="web-quota-forecast web-quota-rate-recent">{recentNote}</p>}
     <div className="web-quota-row-meta">
       {!untilReset && (resetMs === null ? <span>{label('Reset unknown')}</span> :
         <time dateTime={new Date(resetMs).toISOString()} title={clock(resetMs)}>{label('Reset')} · {relativeTime(resetMs, now, tag)}</time>)}
@@ -425,7 +429,7 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
   const windows = [...account.windows].sort((a, b) => Number(a.lane.startsWith('model:')) - Number(b.lane.startsWith('model:'))
     || (windowSeconds(a.window) ?? Infinity) - (windowSeconds(b.window) ?? Infinity));
   const seconds = now / 1000;
-  const samples = windows.map(window => ({ ...quotaWindowForecast(window, seconds), burn: window.burn }));
+  const samples = windows.map(window => ({ ...quotaWindowForecast(window, seconds), burn: window.burn, rate: windowRate(window) }));
   // A snapshot window and its pace twin share the exact `(lane, source, window)` identity. Judged with its account's bindings, a burn
   // they all hold is no priority.
   const judged = windows.map(window => { const twin = paceWindow(pace, window); return twin ? paceWindowView(twin, seconds, pace) : undefined; });
