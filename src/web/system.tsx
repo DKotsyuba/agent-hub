@@ -11,6 +11,8 @@ import { DiskTreePanel, DockerPanel } from './SystemStorage';
 import { Input } from '../components/ui/input';
 import { Choice } from '../components/hub-primitives';
 import { client, errorCode, LiveContext } from './data';
+import { readSort, writeSort } from './sort';
+import { formatCpu } from './format';
 import { sessionModel } from './model';
 import { InfoDialog, Link, sessionHref, useWebText } from './ui';
 
@@ -140,8 +142,8 @@ export function SystemTotals({ data, history }: { data: SystemSnapshot; history:
   const busy = Math.max(0, 100 - data.cpu.idle);
   const { memory } = data;
   return <div className="web-metrics system-totals">
-    <Tile title={label('System CPU usage')} value={pct.format(busy) + ' %'}
-      detail={label('System user short') + ' ' + pct.format(data.cpu.user) + ' % · ' + label('System system short') + ' ' + pct.format(data.cpu.system) + ' % · ' + label('System idle short') + ' ' + pct.format(data.cpu.idle) + ' %'}>
+    <Tile title={label('System CPU usage')} value={formatCpu(busy, tag)}
+      detail={label('System user short') + ' ' + formatCpu(data.cpu.user, tag) + ' · ' + label('System system short') + ' ' + formatCpu(data.cpu.system, tag) + ' · ' + label('System idle short') + ' ' + formatCpu(data.cpu.idle, tag)}>
       <Sparkline points={history} pick={point => point.cpu} title={label('System CPU history')} />
     </Tile>
     <Tile title={label('System memory usage')} value={bytes(memory.usedBytes) + ' ' + label('System of') + ' ' + bytes(memory.totalBytes)}
@@ -241,7 +243,15 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
   const { label, tag } = useWebText();
   const { visible, refresh, reportRead } = useContext(LiveContext);
   const [tab, setTab] = useState('disk');
-  const [sort, setSort] = useState<{ sort: SystemSort; dir: SystemDirection }>({ sort: 'cpu', dir: 'desc' });
+  // The chosen column and direction outlive the page; the first visit opens by CPU, busiest first.
+  const [saved, setSaved] = useState(() => readSort<SystemSort>('system-processes', { key: 'cpu', dir: 'desc' }, COLUMNS.map(column => column.sort)));
+  const sort = { sort: saved.key, dir: saved.dir };
+  const setSort = (next: { sort: SystemSort; dir: SystemDirection } | ((current: { sort: SystemSort; dir: SystemDirection }) => { sort: SystemSort; dir: SystemDirection })) => {
+    const value = typeof next === 'function' ? next(sort) : next;
+    const state = { key: value.sort, dir: value.dir };
+    writeSort('system-processes', state);
+    setSaved(state);
+  };
   const [filter, setFilter] = useState<SystemFilter>('all');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
@@ -287,7 +297,7 @@ export function SystemMonitor({ fixture = false }: { fixture?: boolean }) {
   }, [key, visible, refresh]);
   const data = read.value?.data ?? null;
   // Re-sorts and re-filters the rows already shown so a header click or typing answers before the next read.
-  const rows = useMemo(() => data ? sortProcesses(filterProcesses(data.items, filter, search, data.ownUid), sort.sort, sort.dir) : [], [data, filter, search, sort]);
+  const rows = useMemo(() => data ? sortProcesses(filterProcesses(data.items, filter, search, data.ownUid), sort.sort, sort.dir) : [], [data, filter, search, sort.sort, sort.dir]);
   const n = new Intl.NumberFormat(tag);
   const outcome = read.value?.observations[0]?.outcome;
   const agentsNote = data && data.agents !== 'ok' ? label('System agents ' + data.agents) : null;

@@ -5,34 +5,27 @@ import { ChevronRight, File, Folder, HardDrive, Info, LockKeyhole } from 'lucide
 import { Button } from '../components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { TableCell, TableRow } from '../components/ui/table';
 import { decodeDiskTree, decodeDocker, decodeScan, systemRequest, type DiskTree } from './system-data';
 import { dockerFixture, fixtureDiskTree } from './system-fixture';
 import { useRead } from './data';
 import { EmptyState } from './empty';
 import { useWebText } from './ui';
-
-/** Formats decimal byte counts, keeping an unknown observation distinct from zero. */
-function bytes(value: number | null, locale: string, compact = false) {
-  if (value === null) return '—';
-  return new Intl.NumberFormat(locale, {
-    style: 'unit', unit: value >= 1e9 ? 'gigabyte' : value >= 1e6 ? 'megabyte' : value >= 1e3 ? 'kilobyte' : 'byte',
-    ...(compact ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }),
-  }).format(value / (value >= 1e9 ? 1e9 : value >= 1e6 ? 1e6 : value >= 1e3 ? 1e3 : 1));
-}
+import { bytes } from './format';
+import { ImagesTable, ProjectsTable, VolumesTable } from './DockerTables';
+import { sortRows, usePersistedSort, type SortState } from './sort';
+import { CollectorTable, type TableColumn } from './tables';
 
 /** Matches the source's denied capability without exposing upstream error strings. */
 function denied(error: string | null) {
   return error !== null && /denied|forbidden|permission|unauthorized|EACCES|EPERM/i.test(error);
 }
 
-/** Scrolls wide inventory tables inside the card on narrow screens. */
-function CollectorTable({ columns, children, className }: { columns: string[]; children: ReactNode; className?: string }) {
-  const { label } = useWebText();
-  return <div className="collector-table"><table className={className}>
-    <thead><tr>{columns.map(column => <th key={column} scope="col">{label(column)}</th>)}</tr></thead>
-    <tbody>{children}</tbody>
-  </table></div>;
-}
+/** Headers of the folder table, all sortable. */
+const DISK_COLUMNS: TableColumn<(typeof DISK_SORT.keys)[number]>[] = [
+  { key: 'name', label: 'Disk folder', sortable: true }, { key: 'size', label: 'Size', sortable: true }, { key: 'share', label: 'Disk share', sortable: true },
+  { key: 'modified', label: 'Disk modified', sortable: true }, { key: 'files', label: 'Disk files', sortable: true },
+];
 
 /** Exposes the directory access state beside its measured size. */
 function DiskAccess({ access }: { access: 'partial' | 'denied' }) {
@@ -71,10 +64,24 @@ export function drillable(folder: DiskTree['children'][number]) {
   return folder.has_children && folder.access !== 'denied';
 }
 
-/** Openable folders first, then plain ones; each group by size descending. Equal sizes keep the response order. */
-export function orderDiskChildren(children: DiskTree['children']): DiskTree['children'] {
-  const rank = (folder: DiskTree['children'][number]) => drillable(folder) ? 0 : 1;
-  return [...children].sort((a, b) => rank(a) - rank(b) || b.size_bytes - a.size_bytes);
+/** Sortable columns of the folder table; the share column orders by size, since the share is the size over the folder total. */
+export const DISK_SORT = {
+  keys: ['name', 'size', 'share', 'modified', 'files'] as const,
+  first: { size: 'desc', share: 'desc', modified: 'desc', files: 'desc' } as const,
+  fallback: { key: 'size', dir: 'desc' } as SortState<'name' | 'size' | 'share' | 'modified' | 'files'>,
+};
+const diskAccessors = {
+  name: (folder: DiskTree['children'][number]) => folder.name, size: (folder: DiskTree['children'][number]) => folder.size_bytes,
+  share: (folder: DiskTree['children'][number]) => folder.size_bytes, modified: (folder: DiskTree['children'][number]) => folder.modified_at_ms,
+  files: (folder: DiskTree['children'][number]) => folder.files,
+};
+
+/**
+ * Openable folders first, then plain ones; the chosen sort (size, largest first, by default) orders each group.
+ * The grouping holds for every column. Equal values keep the response order.
+ */
+export function orderDiskChildren(children: DiskTree['children'], sort: SortState<(typeof DISK_SORT.keys)[number]> = DISK_SORT.fallback, tag = 'en'): DiskTree['children'] {
+  return [children.filter(drillable), children.filter(folder => !drillable(folder))].flatMap(group => sortRows(group, sort, diskAccessors, tag));
 }
 
 /**
@@ -180,6 +187,7 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
   const [pending, setPending] = useState(false);
   const scanInFlight = useRef(false);
   const [scanError, setScanError] = useState(false);
+  const [sort, onSort] = usePersistedSort('disk-tree', DISK_SORT.fallback, DISK_SORT.keys, DISK_SORT.first);
   const [fixtureScan, setFixtureScan] = useState<number | null>(null);
   const query = new URLSearchParams({ path, hidden: hidden ? '1' : '0' });
   const read = useRead(query.toString() + ':' + generation + ':' + fixture, signal => {
@@ -243,31 +251,31 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
         </p>
         <DiskMap folders={data.children} total={data.size_bytes} uncounted={uncounted} files={filesTile} open={setPath} />
         {data.children.length === 0 && !filesTile ? <EmptyState title="Disk empty" /> : <>
-          <CollectorTable className="disk-table" columns={['Disk folder', 'Size', 'Disk share', 'Disk modified', 'Disk files']}>
-            {orderDiskChildren(data.children).map(folder => <tr key={folder.path}>
-              <td>{drillable(folder)
+          <CollectorTable className="disk-table" columns={DISK_COLUMNS} sort={sort} onSort={onSort}>
+            {orderDiskChildren(data.children, sort, tag).map(folder => <TableRow key={folder.path}>
+              <TableCell>{drillable(folder)
                 ? <button type="button" className="disk-folder web-link" title={folder.name} onClick={() => setPath(folder.path)}>
                   <Folder size={15} aria-hidden="true" /><span className="disk-folder-name">{folder.name}</span>
                   <ChevronRight className="disk-folder-chevron" size={13} aria-hidden="true" />
                 </button>
                 : <span className="disk-folder" title={folder.name}>
                   <Folder size={15} aria-hidden="true" /><span className="disk-folder-name">{folder.name}</span>
-                </span>}</td>
-              <td><span className="disk-size">{bytes(folder.size_bytes, tag)}
-                {folder.access !== 'ok' && <DiskAccess access={folder.access} />}</span></td>
-              <td>{share(folder.size_bytes)}</td>
-              <td>{folder.modified_at_ms === null ? '—' : clock(folder.modified_at_ms)}</td>
-              <td>{n(folder.files)}</td>
-            </tr>)}
-            {filesTile && <tr key={FILES_TILE_PATH} data-kind="files">
-              <td><span className="disk-folder" title={filesTile.name}>
+                </span>}</TableCell>
+              <TableCell><span className="disk-size">{bytes(folder.size_bytes, tag)}
+                {folder.access !== 'ok' && <DiskAccess access={folder.access} />}</span></TableCell>
+              <TableCell>{share(folder.size_bytes)}</TableCell>
+              <TableCell>{folder.modified_at_ms === null ? '—' : clock(folder.modified_at_ms)}</TableCell>
+              <TableCell>{n(folder.files)}</TableCell>
+            </TableRow>)}
+            {filesTile && <TableRow key={FILES_TILE_PATH} data-kind="files">
+              <TableCell><span className="disk-folder" title={filesTile.name}>
                 <File size={15} aria-hidden="true" /><span className="disk-folder-name">{filesTile.name}</span>
-              </span></td>
-              <td><span className="disk-size">{bytes(filesTile.size_bytes, tag)}</span></td>
-              <td>{share(filesTile.size_bytes)}</td>
-              <td>—</td>
-              <td>{remainder.files > 0 ? n(remainder.files) : '—'}</td>
-            </tr>}
+              </span></TableCell>
+              <TableCell><span className="disk-size">{bytes(filesTile.size_bytes, tag)}</span></TableCell>
+              <TableCell>{share(filesTile.size_bytes)}</TableCell>
+              <TableCell>—</TableCell>
+              <TableCell>{remainder.files > 0 ? n(remainder.files) : '—'}</TableCell>
+            </TableRow>}
           </CollectorTable>
         </>}
       </>)}
@@ -276,9 +284,8 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
 
 /** Displays Docker summaries, project containers and storage inventory from the collector. */
 export function DockerPanel({ fixture }: { fixture: boolean }) {
-  const { label, tag, clock } = useWebText();
+  const { label, tag } = useWebText();
   const [retry, setRetry] = useState(0);
-  const [unused, setUnused] = useState(false);
   const read = useRead('docker:' + retry + ':' + fixture, signal => fixture
     ? Promise.resolve(decodeDocker(dockerFixture)) : systemRequest('docker', decodeDocker, signal));
   const data = read.value;
@@ -286,7 +293,6 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
   if (!data?.available) return <EmptyState title={denied(data?.error ?? read.error) ? 'System access denied' : 'Docker unavailable'}
     description={data?.error === 'socket_missing' ? 'Docker socket missing' : data?.error === 'timeout' ? 'Docker timeout' : 'Docker unavailable description'} action={<Button variant="outline" onClick={() => setRetry(value => value + 1)}>{label('Retry')}</Button>} />;
   const { totals, projects, images, volumes } = data;
-  const shownImages = unused ? images.filter(image => image.containers === 0) : images;
   const tiles = [
     ['Docker containers', totals.containers_running + ' / ' + totals.containers_stopped],
     ['System memory', bytes(totals.memory_bytes, tag)], ['Docker images', bytes(totals.images_bytes, tag)],
@@ -304,37 +310,9 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
         <TabsTrigger value="images">{label('Docker images')} · {images.length}</TabsTrigger>
         <TabsTrigger value="volumes">{label('Docker volumes')} · {volumes.length}</TabsTrigger>
       </TabsList>
-      <TabsContent tabIndex={undefined} value="projects">{projects.length === 0 ? <EmptyState title="Docker no containers" /> : projects.map(project =>
-        <details key={JSON.stringify([project.compose, project.name])} className="docker-project">
-          <summary><strong>{project.name ?? label('Docker no compose')}</strong>
-            <span data-running={project.state === 'running'}>{label(project.state)}</span>
-            <span>CPU {project.cpu_percent === null ? '—' : project.cpu_percent + '%'}</span>
-            <span>RAM {bytes(project.memory_bytes, tag)}</span><span>{label('Docker volumes')} {bytes(project.volumes_bytes, tag)}</span>
-          </summary>
-          {project.containers.length === 0 ? <EmptyState title="Docker no containers" /> :
-            <CollectorTable columns={['Docker container', 'Docker image', 'Status', 'CPU', 'System memory']}>
-              {project.containers.map(item => <tr key={item.name}><td>{item.name}</td><td>{item.image}</td>
-                <td>{item.status}{item.health && ' · ' + item.health}</td><td>{item.cpu_percent === null ? '—' : item.cpu_percent + '%'}</td>
-                <td>{bytes(item.memory_bytes, tag)}{item.memory_limit_bytes !== null && ' / ' + bytes(item.memory_limit_bytes, tag)}</td></tr>)}
-            </CollectorTable>}
-        </details>)}</TabsContent>
-      <TabsContent tabIndex={undefined} value="images">
-        <Button type="button" size="sm" variant={unused ? 'default' : 'outline'} aria-pressed={unused} onClick={() => setUnused(value => !value)}>{label('Docker unused only')}</Button>
-        {shownImages.length === 0 ? <EmptyState title="Docker no images" action={unused &&
-          <Button variant="outline" onClick={() => setUnused(false)}>{label('Reset filters')}</Button>} /> :
-          <CollectorTable columns={['Docker image', 'Size', 'Docker created', 'Docker containers']}>
-            {shownImages.map(item => <tr key={item.id + ':' + item.reference} data-unused={item.containers === 0}>
-              <td>{item.reference}</td><td>{bytes(item.size_bytes, tag)}</td>
-              <td>{item.created_at_ms === null ? '—' : clock(item.created_at_ms)}</td><td>{item.containers || label('Docker unused')}</td>
-            </tr>)}
-          </CollectorTable>}
-      </TabsContent>
-      <TabsContent tabIndex={undefined} value="volumes">{volumes.length === 0 ? <EmptyState title="Docker no volumes" /> :
-        <CollectorTable columns={['Docker volume', 'Project', 'Size', 'Docker containers']}>
-          {volumes.map(item => <tr key={item.name}><td>{item.name}</td><td>{item.project ?? '—'}</td>
-            <td>{bytes(item.size_bytes, tag)}</td><td>{item.containers.join(', ') || '—'}</td></tr>)}
-        </CollectorTable>}
-      </TabsContent>
+      <TabsContent tabIndex={undefined} value="projects"><ProjectsTable projects={projects} /></TabsContent>
+      <TabsContent tabIndex={undefined} value="images"><ImagesTable images={images} /></TabsContent>
+      <TabsContent tabIndex={undefined} value="volumes"><VolumesTable volumes={volumes} /></TabsContent>
     </Tabs>
   </div>;
 }

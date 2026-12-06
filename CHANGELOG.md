@@ -4,6 +4,13 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-06
+
+### Changed
+
+- Docker: compose projects and containers as tables; image filters all/used/unused. Sortable columns on every size/date/numeric table; CPU with one decimal.
+- History loads with one stable skeleton; empty assistant turns are hidden; quota pace rates keep two significant digits and name the forecast basis.
+
 ## [0.4.5] - 2026-12-06
 
 ### Changed
@@ -501,6 +508,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.6]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.6
 [0.4.5]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.5
 [0.4.4]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.4
 [0.4.3]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.3

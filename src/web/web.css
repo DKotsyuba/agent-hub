@@ -548,8 +548,11 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
   gap: .5rem;
   padding-inline: .625rem;
 }
-.process-columns { padding-block: .375rem; color: var(--muted); font-size: .75rem; }
-.process-columns > :not(:first-child) { text-align: end; }
+.process-columns { padding-block: .125rem; color: var(--muted); font-size: .75rem; }
+.process-columns > [role=columnheader] { display: flex; min-width: 0; }
+.process-columns > [role=columnheader]:not(:first-child) { justify-content: flex-end; }
+.process-columns .sort-button { margin-inline: 0; padding-inline: .25rem; font-weight: 400; }
+.process-columns > [role=columnheader]:not(:first-child) .sort-button { margin-inline-end: -.25rem; }
 .process-list { list-style: none; padding: 0; margin: 0; }
 .process-row { min-width: 0; border-top: 1px solid var(--border); }
 .process-row .process-trigger {
@@ -595,7 +598,8 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 
 
 @media (max-width: 480px) {
-  .process-columns, .process-command, .process-metric { display: none; }
+  .process-command, .process-metric { display: none; }
+  .process-columns { display: flex; flex-wrap: wrap; gap: 0 .25rem; }
   .process-row:first-child { border-top: 0; }
   .process-row .process-trigger {
     grid-template-columns: minmax(0, 1fr) 1rem;
@@ -800,11 +804,6 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 .collector-table :is(td, th) { padding: 8px; text-align: start; border-bottom: 1px solid var(--border); }
 .collector-table th { font-weight: 500; color: var(--muted); }
 .collector-table tr[data-unused=true] { background: var(--secondary); }
-.docker-project { border-bottom: 1px solid var(--border); }
-.docker-project summary { padding: 10px 0; cursor: pointer; }
-.docker-project summary > * { display: inline-block; margin-inline-end: 10px; white-space: nowrap; }
-.docker-project summary [data-running=true] { color: var(--success); }
-.docker-project .collector-table { margin-inline-start: 16px; }
 .web-empty-state { padding: 16px; gap: 12px; border: 1px dashed var(--border); margin-block: 4px; }
 
 .web-priority-trigger { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; min-width: max-content; padding-inline: 8px; color: var(--foreground); }
@@ -986,3 +985,49 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 
 /* Short labels never wrap: chips, badges, the edit action and numbers with units stay on one line; their rows wrap instead. */
 .web-quota-value, .web-status, .web-fixture, .web-priority-chip, .web-priority-edit, .web-quota-order-window { white-space: nowrap; }
+
+/* Docker tab: aligned tables, sortable headers and thin proportion bars. */
+.collector-table th.num-head, .collector-table td.docker-num, .docker-num { text-align: end; }
+.sort-button { height: 1.75rem; margin-inline-start: -.5rem; padding-inline: .5rem; gap: 4px; color: inherit; font: inherit; font-weight: 500; }
+.sort-button svg { opacity: .45; }
+.sort-button[data-sorted] { color: var(--foreground); }
+.sort-button[data-sorted] svg { opacity: 1; }
+.num-head .sort-button { margin-inline: 0 -.5rem; }
+.docker-num { font-family: "Geist Mono Variable", monospace; font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.docker-mono { font-family: "Geist Mono Variable", monospace; font-size: .78rem; }
+.docker-projects { min-width: 760px; }
+.docker-chevron-cell { width: 44px; padding-inline: 4px 0 !important; }
+.docker-chevron { transition: transform .15s; }
+.docker-project-row { cursor: pointer; }
+.docker-project-row[data-expanded] .docker-chevron { transform: rotate(90deg); }
+.docker-project-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.docker-project-name small { color: var(--muted); font-size: .75rem; }
+.docker-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.docker-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--status-muted); }
+.docker-state[data-running] i { background: var(--success); }
+.docker-memory-head { width: 30%; }
+.docker-memory { display: flex; align-items: center; gap: 10px; }
+.docker-memory .docker-num { flex: none; width: 72px; }
+.size-bar { flex: 1; min-width: 48px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--secondary); }
+.size-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.docker-sub-row, .docker-sub-row:hover { background: transparent; }
+.collector-table .docker-sub { padding: 0 8px 12px 44px; }
+.docker-containers { min-width: 640px; font-size: .8125rem; border-inline-start: 2px solid var(--border); }
+.docker-containers :is(th, td) { padding: 6px 8px; }
+.docker-containers thead th { border-bottom: 1px solid var(--border); }
+.docker-image { max-width: 260px; }
+.docker-image > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docker-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.docker-filter-count { margin-inline-start: 6px; font-family: "Geist Mono Variable", monospace; font-size: .75rem; font-variant-numeric: tabular-nums; opacity: .7; }
+
+/* History placeholder with the real rows' sizes: message cards (24 px padding, 16 px meta, 24 px text lines) and 34 px tool rows. */
+.web-transcript:has(> .web-history-skeleton) { display: flex; flex-direction: column; }
+.web-history-skeleton { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: auto; padding: 14px 0 48px; }
+.web-skeleton-message { padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); }
+.web-skeleton-meta { width: 28%; height: 10px; margin-block: 3px 8px; }
+.web-skeleton-line { height: 12px; margin-block: 6px; }
+.web-skeleton-tool { display: flex; align-items: center; gap: 7px; height: 34px; padding-inline: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
+.web-skeleton-icon { width: 14px; height: 14px; flex: none; }
+.web-skeleton-name { width: 72px; height: 10px; }
+.web-skeleton-code { width: min(40%, 260px); height: 10px; }
+.web-tool-group { display: grid; gap: 8px; }

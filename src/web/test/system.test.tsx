@@ -36,7 +36,7 @@ test('totals show CPU, memory, load and counts with sparklines', () => {
   assert.equal(appendPoint(history, { ...data, sampledAtMs: now + 6 * 60_000 }).length, 1);
   const html = renderToStaticMarkup(<LocaleProvider><SystemTotals data={data} history={history} /></LocaleProvider>);
   assert.match(html, /Загрузка ЦП/);
-  assert.match(html, />28 %</);
+  assert.match(html, />28,1\u00a0%</);
   assert.match(html, /13,5 ГБ из 64 ГБ/);
   assert.match(html, /2,31 · 1,74 · 1,12/);
   assert.match(html, /ядер: 12/);

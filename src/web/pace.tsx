@@ -6,8 +6,14 @@ import type { ReactNode } from 'react';
 import { Panel } from '../components/hub-primitives';
 import { modelTitle } from './model';
 import { StatusBadge, useWebText } from './ui';
+import { formatRate } from './format';
 
-type Text = Pick<ReturnType<typeof useWebText>, 'label' | 'percent' | 'n'>;
+type Text = Pick<ReturnType<typeof useWebText>, 'label' | 'percent' | 'n'> & { tag?: string };
+
+/** Names the rate a run-out forecast rests on, in percent per hour; nothing when the window reports no spending. */
+export function paceBasis(burnPerHour: number | null | undefined, label: (key: string) => string, tag = 'ru-RU') {
+  return burnPerHour == null || !(burnPerHour > 0) ? null : label('Pace basis').replace('{rate}', formatRate(burnPerHour, tag));
+}
 
 /** Rounds forecast durations to minutes, hours, or days and hours without changing their underlying estimates. */
 export function forecastDuration(seconds: number, label: (key: string) => string, n: (amount: number) => string) {
@@ -71,7 +77,7 @@ export function paceForecast(view: PaceWindowView, text: Text, now: number) {
   // Only a still-valid reliable projection may claim a leftover, a run-out or lasting until the reset.
   const projection = !view.reliable ? [] : view.runsOut
     ? [label(view.runsOutAt !== null && view.runsOutAt > now ? 'Runs out in' : 'Pace runs out before reset')
-      .replace('{time}', duration(Math.max(0, (view.runsOutAt ?? now) - now)))]
+      .replace('{time}', duration(Math.max(0, (view.runsOutAt ?? now) - now))), paceBasis(view.window.burn, label, text.tag)].filter((part): part is string => !!part)
     : [...(view.state === 'burn' && view.leftover !== null ? [label('Pace leftover').replace('{amount}', percent(view.leftover))] : []),
       label('Lasts until reset')];
   const thin = view.known && !view.reliable ? [label('Pace insufficient history')] : [];

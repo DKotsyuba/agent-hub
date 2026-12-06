@@ -7,6 +7,9 @@ import { ChevronDown } from 'lucide-react';
 import { Choice } from '../components/hub-primitives';
 import { Button } from '../components/ui/button';
 import { useWebText } from './ui';
+import { formatCpu } from './format';
+import { ariaSort, sortRows, usePersistedSort, type SortValue } from './sort';
+import { SortButton } from './tables';
 import type { ProcessRow, ProcessSnapshot, ProcessTail } from '../../packages/domain/src/processes';
 import type { ProcessRead, Subscribe } from './process-poll';
 
@@ -66,8 +69,8 @@ const reasonLabels: Record<string, string> = {
 
 /** Binds fixed process labels to the current interface locale. */
 function useProcessText() {
-  const { label, datetime, duration, n, size } = useWebText();
-  return { l: label, datetime, duration, n, size };
+  const { label, datetime, duration, n, size, tag } = useWebText();
+  return { l: label, datetime, duration, n, size, tag };
 }
 
 /** Renders source text through React's text escaping without interpreting ANSI or markup. */
@@ -142,12 +145,21 @@ export function ProcessViewer({ list, tail }: {
     select={process => setSelection({ boundary, process })} />;
 }
 
+/** Sortable columns of the process list: name, elapsed time, CPU and memory; the largest memory comes first by default. */
+const PROCESS_SORT = { keys: ['process', 'time', 'cpu', 'memory'], first: { time: 'desc', cpu: 'desc', memory: 'desc' }, fallback: { key: 'memory', dir: 'desc' } } as const;
+/** Value of each sortable column; an unobserved metric sorts last. */
+const processAccessors: Record<(typeof PROCESS_SORT.keys)[number], (row: ProcessRow) => SortValue> = {
+  process: row => row.program || row.label || '', time: row => row.elapsed_ms, cpu: row => row.cpu_percent, memory: row => row.rss_bytes,
+};
+
 /** Renders list coverage and keeps focusable trigger identity stable across refreshes. */
-function ProcessRows({ snapshot, tail, selected, select }: {
+export function ProcessRows({ snapshot, tail, selected, select }: {
   snapshot: ProcessSnapshot; tail: TailSubscribe; selected: string | null; select: (process: string | null) => void;
 }) {
-  const { l, datetime, duration, n, size } = useProcessText();
-  const { coverage, items } = snapshot;
+  const { l, datetime, duration, size, tag } = useProcessText();
+  const [sort, onSort] = usePersistedSort('session-processes', PROCESS_SORT.fallback, PROCESS_SORT.keys, PROCESS_SORT.first);
+  const { coverage } = snapshot;
+  const items = sortRows(snapshot.items, sort, processAccessors, tag);
   const missing = '—';
   const reasons = coverage.reasons.map(reason => l(reasonLabels[reason] ?? 'Metrics unavailable')).join(' · ');
   return <div className="process-panel">
@@ -155,26 +167,29 @@ function ProcessRows({ snapshot, tail, selected, select }: {
       {l(coverage.complete ? 'Process coverage complete' : 'Partial process coverage')}
       {coverage.truncated && <> · {l('Process list truncated')}</>}
     </p>
-    {items.length === 0 ? <EmptyState title="No processes were observed." /> : <div className="process-table">
-      <div className="process-columns" aria-hidden="true">
-        <span>{l('Process column')}</span><span>{l('Process time column')}</span><span>CPU</span><span>{l('Process memory column')}</span>
+    {items.length === 0 ? <EmptyState title="No processes were observed." /> : <div className="process-table" role="table" aria-label={l('System processes')}>
+      <div className="process-columns" role="row">
+        {([['process', 'Process column'], ['time', 'Process time column'], ['cpu', 'CPU column'], ['memory', 'Process memory column']] as const).map(([key, name]) =>
+          <span key={key} role="columnheader" aria-sort={ariaSort(sort, key)}>
+            <SortButton direction={ariaSort(sort, key)} onClick={() => onSort(key)}>{l(name)}</SortButton>
+          </span>)}
       </div>
-      <ul className="process-list">{items.map(row => {
+      <ul className="process-list" role="rowgroup">{items.map(row => {
         const open = selected === row.process_id;
         const title = row.program || row.label || l('Unnamed process');
         const command = row.command_line !== title ? row.command_line : null;
         const start = row.started_at_ms === null ? null : new Date(row.started_at_ms);
         const state = l(stateLabels[row.state]);
         const elapsed = row.elapsed_ms === null ? missing : duration(row.elapsed_ms);
-        const cpu = row.cpu_percent === null ? missing : n(row.cpu_percent) + '%';
+        const cpu = formatCpu(row.cpu_percent, tag);
         const memory = row.rss_bytes === null ? missing : row.rss_bytes >= 1_073_741_824
-          ? n(row.rss_bytes / 1_073_741_824) + ' ' + l('GiB') : size(row.rss_bytes);
+          ? new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }).format(row.rss_bytes / 1_073_741_824) + ' ' + l('GiB') : size(row.rss_bytes);
         const exit = row.exit?.code != null ? l('Process exit code short') + ' ' + row.exit.code
           : row.exit?.kind === 'host_reboot' ? l('Host reboot') : null;
         const summary = row.state === 'exited' ? [state, exit].filter(Boolean).join(', ')
           : [elapsed, 'CPU ' + cpu, memory].join(' · ');
-        return <li key={row.process_id} className="process-row">
-          <div className="process-heading">
+        return <li key={row.process_id} className="process-row" role="row">
+          <div className="process-heading" role="cell">
           <Button type="button" variant="ghost" className="process-trigger" aria-expanded={open} onClick={() => select(open ? null : row.process_id)}>
             <span className="process-identity">
               <span className="process-state-dot" data-state={row.state} title={state} aria-hidden="true" />
@@ -199,7 +214,7 @@ function ProcessRows({ snapshot, tail, selected, select }: {
             {row.command_line && <code className="process-command-full">{row.command_line}</code>}
             </InfoSection></InfoDialog>
           </div>
-          {open && <div className="process-expanded">
+          {open && <div className="process-expanded" role="cell">
             <Tail row={row} boundary={snapshot.boundary} subscribe={tail} />
           </div>}
         </li>;

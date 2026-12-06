@@ -1,5 +1,6 @@
 /** Session and Pool details, proof-gated content, and cancellable clipboard actions. */
 import { EmptyState } from './empty';
+import { HistorySkeleton, Loading } from './loading';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Capabilities, Pool, PoolMember, PoolSection, SessionDetail, Topic } from '@agent-hub/domain';
@@ -105,6 +106,9 @@ type DetailTabs = (tabs: string[], content: ReactNode) => ReactNode;
 /** The shell supplies actions and focus while details supply source-reported metadata. */
 export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean; info?: ReactNode }) => ReactNode;
 
+/** Detail tabs of a session, in bar order. */
+const SESSION_TABS = ['history', 'result', 'details', 'processes'];
+
 /** Sessions display one selected execution, independent lineage evidence, and its retained transcript. */
 export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
   id: string; execution: string | null; tab: string; tabs: DetailTabs; heading: DetailHeading; now: number;
@@ -122,32 +126,35 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
         <InitialTaskProof id={id} execution={execution} capabilities={detail.capabilities} />
       </>}
     </SourceInfo> : undefined;
+  // The tab bar and the history feed do not wait for the detail read: they stay mounted while another agent loads, so the
+  // layout does not jump. Only the tabs that show detail fields wait for it.
+  const body = (loaded: NonNullable<typeof read.value> | null) => {
+    const row = loaded?.data.session;
+    return <>
+      {tab === 'processes' && (!loaded || !row ? <Loading /> : row.sequence === null ? <p>{label('unsupported_capability')}</p> : <SessionProcesses id={id} execution={execution ?? row.execution} sequence={row.sequence} />)}
+      {tab === 'history' && <Transcript id={id} execution={execution} />}
+      {tab === 'result' && (!loaded ? <Loading /> : loaded.capabilities?.verifiedResult === 'supported' ? <SessionText id={id} execution={execution} initial={false} evidence={[{ title: 'Details', topic: `session:${id}:detail`, items: loaded.observations }]} />
+        : <p className="web-warning">{label('unsupported_capability')}</p>)}
+      {tab === 'details' && (!loaded || !row ? <Loading /> : <>
+        <Text>{row.summary}</Text>
+        <Facts rows={[[ 'Execution', row.sequence], ['Project', row.projectId && row.projectId + (row.projectInferred ? ' · ' + label('Inferred') : '')],
+          ['Working directory', row.workdir], ['Profile', row.profile], ['Phase', row.phase], ['Phase started', clock(row.phaseStartedAtMs)],
+          ['Created', clock(row.createdAtMs)], ['Finished', clock(row.finishedAtMs)], ['Observed', clock(row.observedAtMs)],
+          ['Last progress', clock(row.progressAtMs)], ['Elapsed', duration(row.elapsedMs)], ['Silence', duration(row.silenceMs)], ['Last action', row.lastAction],
+          ['Failure kind', row.failureKind], ['Failure', row.failureText], ['Delivery', loaded.data.delivery], ['Cleanup', loaded.data.cleanup],
+          ['History attribution', label(loaded.data.historyAttribution)], ['Answer attribution', label(loaded.data.answerAttribution)]]} />
+        <CopyAction title="Copy retained history" load={async signal => {
+          const value = await readSessionText('sessionExport', id, { execution, mode: 'retained' }, signal);
+          return label('Retained history') + ' · ' + label(value.coverage?.state ?? 'Unknown') + '\n\n' + value.text;
+        }} />
+        {loaded.capabilities?.exactExport === 'supported' && execution && loaded.data.lineage?.storeFenced && loaded.data.lineage.pinState === 'active' && <CopyAction title="Copy exact execution" load={async signal =>
+          (await readSessionText('sessionExport', id, { execution, mode: 'exact' }, signal)).text!} />}
+      </>)}
+    </>;
+  };
   return <>{heading(session && sessionTitle(session), session && <SessionStatus row={session} now={now} />,
     session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true, info })}
-    <ReadState read={read}>{({ data, observations, capabilities }) => {
-      const row = data.session;
-      return tabs(['history', 'result', 'details', 'processes'], <>
-        {tab === 'processes' && (row.sequence === null ? <p>{label('unsupported_capability')}</p> : <SessionProcesses id={id} execution={execution ?? row.execution} sequence={row.sequence} />)}
-        {tab === 'history' && <Transcript id={id} execution={execution} />}
-        {tab === 'result' && (capabilities?.verifiedResult === 'supported' ? <SessionText id={id} execution={execution} initial={false} evidence={[{ title: 'Details', topic: `session:${id}:detail`, items: observations }]} />
-          : <p className="web-warning">{label('unsupported_capability')}</p>)}
-        {tab === 'details' && <>
-          <Text>{row.summary}</Text>
-          <Facts rows={[[ 'Execution', row.sequence], ['Project', row.projectId && row.projectId + (row.projectInferred ? ' · ' + label('Inferred') : '')],
-            ['Working directory', row.workdir], ['Profile', row.profile], ['Phase', row.phase], ['Phase started', clock(row.phaseStartedAtMs)],
-            ['Created', clock(row.createdAtMs)], ['Finished', clock(row.finishedAtMs)], ['Observed', clock(row.observedAtMs)],
-            ['Last progress', clock(row.progressAtMs)], ['Elapsed', duration(row.elapsedMs)], ['Silence', duration(row.silenceMs)], ['Last action', row.lastAction],
-            ['Failure kind', row.failureKind], ['Failure', row.failureText], ['Delivery', data.delivery], ['Cleanup', data.cleanup],
-            ['History attribution', label(data.historyAttribution)], ['Answer attribution', label(data.answerAttribution)]]} />
-          <CopyAction title="Copy retained history" load={async signal => {
-            const value = await readSessionText('sessionExport', id, { execution, mode: 'retained' }, signal);
-            return label('Retained history') + ' · ' + label(value.coverage?.state ?? 'Unknown') + '\n\n' + value.text;
-          }} />
-          {capabilities?.exactExport === 'supported' && execution && data.lineage?.storeFenced && data.lineage.pinState === 'active' && <CopyAction title="Copy exact execution" load={async signal =>
-            (await readSessionText('sessionExport', id, { execution, mode: 'exact' }, signal)).text!} />}
-        </>}
-      </>);
-    }}</ReadState></>;
+    <ReadState read={read} pending={tabs(SESSION_TABS, body(null))}>{loaded => tabs(SESSION_TABS, body(loaded))}</ReadState></>;
 }
 
 /** A member row leads with what the linked Run agent is doing, then its role, task and times. */
@@ -251,6 +258,10 @@ function RecordView({ id, record, evidence, now }: { id: string; record: NonNull
   </section>}</ReadState>;
 }
 
+/** Pool sections that read their own pages, and every detail tab in bar order. */
+const sections = ['members', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries'];
+const POOL_TABS = ['discussion', 'members', 'details', ...sections.slice(1), 'record'];
+
 /** Pool metadata stays above section tabs and retains proposal and record provenance. */
 export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
   id: string; tab: string; tabs: DetailTabs; heading: DetailHeading; proposal: string | null; select: (id: string | null) => void; now: number;
@@ -268,13 +279,11 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
     </SourceInfo> : undefined;
   return <>{heading(selected && poolTitle(selected), selected && <StatusBadge state={selected.state} />,
     selected?.kind ? label(selected.kind) : undefined, { info })}
-    <ReadState read={read}>{({ data, observations, capabilities }) => {
+    <ReadState read={read} pending={tabs(POOL_TABS, tab === 'discussion' ? <HistorySkeleton /> : <Loading />)}>{({ data, observations, capabilities }) => {
       const { pool, proposalId } = data;
       const capable = capabilities?.bidirectionalHistory === 'supported';
-      const sections = ['members', 'proposals', 'decisions', 'criteria', 'votes', 'deliveries'];
-      const tabsInOrder = ['discussion', 'members', 'details', ...sections.slice(1), 'record'];
       const evidence: EvidenceScope[] = [{ title: 'Details', topic: `pool:${id}:detail`, items: observations }];
-      return tabs(tabsInOrder, <>
+      return tabs(POOL_TABS, <>
         {tab === 'discussion' && <Discussion id={id} bidirectional={capable} />}
         {tab === 'details' && <>
           {capable && <CopyAction title="Copy discussion" load={async signal => {

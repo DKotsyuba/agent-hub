@@ -192,8 +192,8 @@ test('aged evidence becomes unknown, a latched exhaustion holds until its reset,
   const window = paceAccount(pace, 'acct-opencode')!.windows[0]!;
   const runningOut = { ...window, paceState: 'conserve' as const, reason: 'projected_runout', projection: 'reliable' as const, projectedLeft: -5, surplus: -9 };
   // A run-out keeps the warning colour and names how far behind even pace the window is.
-  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · на ~9 % ниже равномерного');
-  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · на ~9 % ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt + 7200 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится через ~2 ч · при текущем темпе 0,05 %/ч · на ~9 % ниже равномерного');
+  assert.equal(paceForecast(paceWindowView({ ...runningOut, runoutAt: pace.evaluatedAt - 60 }, pace.evaluatedAt), text, pace.evaluatedAt), 'закончится раньше сброса · при текущем темпе 0,05 %/ч · на ~9 % ниже равномерного');
   // A reliable projection that lasts and a thin one differ only by the forecast they may claim.
   const steady = { ...window, paceState: 'steady' as const, projection: 'reliable' as const, projectedLeft: 4, surplus: 1 };
   assert.equal(paceForecast(paceWindowView(steady, pace.evaluatedAt), text, pace.evaluatedAt), 'хватит до сброса');
@@ -319,14 +319,27 @@ test('provider badges identify a five-hour or model-scoped binding in both local
   assert.match(en, /Burn first<.*?>Fable · weekly window</);
 });
 
-test('burn per minute preserves its localized hundredth threshold and shows zero exactly', () => {
-  assert.match(primary(card('acct-claude')), /расход &lt;0,01 %\/мин/);
-  assert.match(primary(card('acct-claude', now, pace, 'en')), /burn &lt;0\.01 %\/min/);
+test('burn per minute keeps two significant digits instead of flooring small rates, and zero stays exact', () => {
+  const small = structuredClone(pace);
+  paceAccount(small, 'acct-claude')!.windows.find(window => window.window === 'seven_day')!.burn = 0.9;
+  assert.match(primary(card('acct-claude', now, small)), /расход ~0,015 %\/мин/);
+  assert.match(primary(card('acct-claude', now, small, 'en')), /burn ~0\.015 %\/min/);
+  paceAccount(small, 'acct-claude')!.windows.find(window => window.window === 'seven_day')!.burn = 74;
+  assert.match(primary(card('acct-claude', now, small)), /расход ~1,2 %\/мин/);
   const zero = structuredClone(pace);
   paceAccount(zero, 'acct-claude')!.windows.find(window => window.window === 'seven_day')!.burn = 0;
   assert.match(primary(card('acct-claude', now, zero)), /расход ~0 %\/мин/);
-  assert.doesNotMatch(primary(card('acct-claude', now, zero)), /расход &lt;0/);
   assert.match(primary(card('acct-claude', now, zero, 'en')), /burn ~0 %\/min/);
+  assert.doesNotMatch(primary(card('acct-claude', now, zero)), /&lt;/);
+});
+
+test('a run-out forecast names the rate it rests on in percent per hour', () => {
+  const text = { ...createLocaleTools('ru'), label: (key: string) => translations[key] ?? key };
+  const window = paceAccount(pace, 'acct-opencode')!.windows[0]!;
+  const runningOut = { ...window, paceState: 'conserve' as const, reason: 'projected_runout', projection: 'reliable' as const, projectedLeft: -5, surplus: -9, burn: 0.9, runoutAt: pace.evaluatedAt + 7200 };
+  assert.match(paceForecast(paceWindowView(runningOut, pace.evaluatedAt), text, pace.evaluatedAt), /закончится через ~2 ч · при текущем темпе 0,9 %\/ч/);
+  const none = paceForecast(paceWindowView({ ...runningOut, burn: 0 }, pace.evaluatedAt), text, pace.evaluatedAt);
+  assert.doesNotMatch(none, /при текущем темпе/);
 });
 
 test('an observe-only subscription is shown for what it is and stays out of the order, the Overview and the summary', () => {
