@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-06
+
+### Fixed
+
+- Phone layout across all screens: no empty strip above the first card, sparklines scaled to their data, tab rows and tables scroll inside their containers, compact cards and lists, six-column bottom bar, no clipped labels.
+
 ## [0.4.8] - 2026-12-06
 
 ### Added
@@ -526,6 +532,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.9]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.9
 [0.4.8]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.8
 [0.4.7]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.7
 [0.4.6]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.6
