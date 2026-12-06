@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-06
+
+### Changed
+
+- Disk tree: folders with subfolders first, then leaf folders (all with folder icons), and a «Файлы в этой папке» row for files directly in the folder.
+
 ## [0.4.4] - 2026-12-06
 
 ### Changed
@@ -495,6 +501,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.5]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.5
 [0.4.4]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.4
 [0.4.3]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.3
 [0.4.2]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.2
