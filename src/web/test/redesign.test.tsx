@@ -100,3 +100,39 @@ test('one status colour table names every pace state and the legend sits under t
   assert.deepEqual([...legend.matchAll(/data-pace="(\w+)"/g)].map(match => match[1]), ['burn', 'conserve', 'exhausted', 'steady', 'held']);
   for (const word of ['Дожечь', 'Беречь', 'Исчерпано', 'Ровно', 'Сдержано']) assert.match(legend, new RegExp(word));
 });
+
+test('disk children list openable folders first, then plain ones, each by size', async () => {
+  const { orderDiskChildren, drillable } = await import('../SystemStorage');
+  const child = (name: string, size_bytes: number, has_children: boolean, access: 'ok' | 'denied' | 'partial' = 'ok') =>
+    ({ ...diskFixture.children[0], name, path: '/' + name, size_bytes, has_children, access });
+  const ordered = orderDiskChildren([child('bin', 900, false), child('lib', 50, true), child('opt', 300, true), child('sbin', 400, false),
+    child('root', 700, true, 'denied'), child('home', 800, true)]);
+  // 'root' is unreadable, so it is a plain folder even though it has entries.
+  assert.deepEqual(ordered.map(item => item.name), ['home', 'opt', 'lib', 'bin', 'root', 'sbin']);
+  assert.deepEqual(ordered.filter(drillable).map(item => item.name), ['home', 'opt', 'lib']);
+  assert.equal(orderDiskChildren([]).length, 0);
+});
+
+test('the files directly in a folder are its size minus its child directories and never negative', async () => {
+  const { diskRemainder } = await import('../SystemStorage');
+  const node = (size_bytes: number, files: number, sizes: number[]) =>
+    ({ size_bytes, files, children: sizes.map((size, index) => ({ ...diskFixture.children[0], access: 'ok' as const, size_bytes: size, files: 10, path: '/' + index })) });
+  assert.deepEqual(diskRemainder(node(1000, 50, [400, 300]), true), { bytes: 300, files: 30 });
+  assert.deepEqual(diskRemainder(node(1000, 50, [600, 400]), true), { bytes: 0, files: 30 });
+  assert.deepEqual(diskRemainder(node(500, 5, [400, 300]), true), { bytes: 0, files: 0 });
+  // A hidden filter drops children from the response, so their bytes would be mistaken for files.
+  assert.deepEqual(diskRemainder(node(1000, 50, [400]), false), { bytes: 0, files: 0 });
+});
+
+test('the files tile joins the treemap only when it is large enough', async () => {
+  const { planDiskMap, FILES_TILE_PATH } = await import('../SystemStorage');
+  const folder = (name: string, size_bytes: number) => ({ ...diskFixture.children[0], access: 'ok' as const, name, path: '/' + name, size_bytes });
+  const files = (size_bytes: number) => ({ ...folder('files', size_bytes), path: FILES_TILE_PATH, has_children: false });
+  const folders = [folder('a', 50e9), folder('b', 20e9), folder('c', 8e9)];
+  const tiles = (rows: ReturnType<typeof planDiskMap>) => rows.flatMap(row => row.tiles);
+  assert.ok(tiles(planDiskMap(folders, 0, 1100, files(10e9))).some(tile => tile.folder?.path === FILES_TILE_PATH));
+  const small = tiles(planDiskMap(folders, 0, 1100, files(1000)));
+  assert.ok(!small.some(tile => tile.folder?.path === FILES_TILE_PATH));
+  assert.ok(small.every(tile => tile.omitted === 0), 'a table-only remainder never feeds the grouped tile');
+  assert.equal(small.reduce((sum, tile) => sum + tile.size, 0), 78e9);
+});

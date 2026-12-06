@@ -891,6 +891,10 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 /* Keep disk controls readable while deep breadcrumb paths wrap separately. */
 .collector-controls nav { flex: 1 1 12rem; min-width: 0; }
 .disk-hidden { flex: none; white-space: nowrap; }
+.disk-folder svg:first-child { color: var(--muted); }
+.disk-folder-chevron { color: var(--muted); opacity: .55; transition: opacity .12s; }
+button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
+.disk-table tr[data-kind=files] .disk-folder-name { color: var(--muted); }
 .disk-toolbar-actions { display: flex; flex: 0 1 22rem; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
 .web-main .disk-toolbar-actions > button { flex: none; min-width: 10rem; white-space: nowrap; }
 .web-main .disk-toolbar-actions .disk-hidden { min-width: 11rem; }

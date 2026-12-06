@@ -1,7 +1,7 @@
 /** Disk tree and Docker inventory panels for the System monitor. */
 import { Loading } from './loading';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, Folder, HardDrive, Info, LockKeyhole } from 'lucide-react';
+import { ChevronRight, File, Folder, HardDrive, Info, LockKeyhole } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
@@ -66,8 +66,33 @@ function diskMapRows(weights: readonly number[], perRow: number) {
 /** One visible allocation represents a directory, the grouped remainder, or uncounted bytes. */
 type DiskTile = { folder: DiskTree['children'][number] | null; size: number; omitted: number; weight: number };
 
+/** A child that can be opened: it has entries and its contents were readable. */
+export function drillable(folder: DiskTree['children'][number]) {
+  return folder.has_children && folder.access !== 'denied';
+}
+
+/** Openable folders first, then plain ones; each group by size descending. Equal sizes keep the response order. */
+export function orderDiskChildren(children: DiskTree['children']): DiskTree['children'] {
+  const rank = (folder: DiskTree['children'][number]) => drillable(folder) ? 0 : 1;
+  return [...children].sort((a, b) => rank(a) - rank(b) || b.size_bytes - a.size_bytes);
+}
+
+/**
+ * Bytes and files stored directly in the current folder: its total minus every child directory.
+ * Only known when no child is filtered out, so it is empty while hidden entries are excluded; it is never negative.
+ */
+export function diskRemainder(node: Pick<DiskTree, 'size_bytes' | 'files' | 'children'>, hiddenShown: boolean) {
+  if (!hiddenShown) return { bytes: 0, files: 0 };
+  const bytes = node.size_bytes - node.children.reduce((sum, child) => sum + child.size_bytes, 0);
+  const files = node.files - node.children.reduce((sum, child) => sum + child.files, 0);
+  return { bytes: Math.max(0, bytes), files: Math.max(0, files) };
+}
+
+/** Identity of the pseudo folder that stands for the files directly in the current folder. */
+export const FILES_TILE_PATH = '\0files';
+
 /** Compresses allocation weights and groups tail folders that would not fit at readable sizes. */
-export function planDiskMap(folders: DiskTree['children'], uncounted: number, width: number) {
+function planFolders(folders: DiskTree['children'], uncounted: number, width: number) {
   const perRow = Math.floor((width + TILE_GAP) / (TILE_WIDTH + TILE_GAP));
   if (perRow < 1) return [];
   const sorted = [...folders].sort((a, b) => b.size_bytes - a.size_bytes);
@@ -91,9 +116,21 @@ export function planDiskMap(folders: DiskTree['children'], uncounted: number, wi
   }
 }
 
+/**
+ * Plans the treemap rows. `files` (the files directly in the folder, as a pseudo folder with path `FILES_TILE_PATH`) gets its
+ * own tile only when it is large enough to be one; otherwise it stays table-only and never feeds the grouped «ещё…» tile.
+ */
+export function planDiskMap(folders: DiskTree['children'], uncounted: number, width: number, files?: DiskTree['children'][number]) {
+  if (files && files.size_bytes > 0) {
+    const rows = planFolders([...folders, files], uncounted, width);
+    if (rows.some(row => row.tiles.some(tile => tile.folder?.path === FILES_TILE_PATH))) return rows;
+  }
+  return planFolders(folders, uncounted, width);
+}
+
 /** Measures the available columns and retains exact bytes and shares in labels and tooltips. */
-function DiskMap({ folders, total, uncounted, open }: {
-  folders: DiskTree['children']; total: number; uncounted: number; open: (path: string) => void;
+function DiskMap({ folders, total, uncounted, files, open }: {
+  folders: DiskTree['children']; total: number; uncounted: number; files?: DiskTree['children'][number]; open: (path: string) => void;
 }) {
   const { tag, label, n } = useWebText();
   const map = useRef<HTMLDivElement>(null);
@@ -107,7 +144,7 @@ function DiskMap({ folders, total, uncounted, open }: {
     measure();
     return () => observer.disconnect();
   }, []);
-  const rows = planDiskMap(folders, uncounted, width);
+  const rows = planDiskMap(folders, uncounted, width, files);
   const percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 2 });
   const plural = new Intl.PluralRules(tag);
   let rank = 0;
@@ -117,7 +154,7 @@ function DiskMap({ folders, total, uncounted, open }: {
       style={{ gridTemplateColumns: row.tiles.map(tile => `minmax(72px, ${tile.weight}fr)`).join(' ') }}>
       {row.tiles.map(({ folder, size, omitted }) => {
         const mix = Math.max(10, 88 - rank++ * 11);
-        const title = folder?.name ?? (omitted ? label('Disk more ' + plural.select(omitted)).replace('{count}', n(omitted)) : label('Disk uncounted'));
+        const title = folder?.path === FILES_TILE_PATH ? label('Disk files here') : folder?.name ?? (omitted ? label('Disk more ' + plural.select(omitted)).replace('{count}', n(omitted)) : label('Disk uncounted'));
         const share = total > 0 && (folder || omitted) ? percent.format(size / total) : '';
         const amount = bytes(size, tag) + (share && ' · ' + share);
         const style = folder || omitted ? {
@@ -125,7 +162,7 @@ function DiskMap({ folders, total, uncounted, open }: {
           color: mix > 55 ? 'var(--primary-foreground)' : 'var(--foreground)',
         } : undefined;
         const content = <div className="disk-map-label"><strong>{title}</strong><span><b>{bytes(size, tag, true)}</b>{share && <b>{share}</b>}</span></div>;
-        return folder?.has_children && folder.access !== 'denied'
+        return folder && drillable(folder)
           ? <button type="button" key={folder.path} data-light={mix > 55 || undefined} style={style} title={title + ' · ' + amount} onClick={() => open(folder.path)}>{content}</button>
           : <div key={folder?.path ?? title} className={!folder && !omitted ? 'disk-map-uncounted' : undefined} style={style}
             title={title + ' · ' + amount}>{content}</div>;
@@ -153,8 +190,15 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
   const scanClock = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const fileForm = new Intl.PluralRules(tag);
   const scanning = pending || data?.scanning === true;
+  const sharePercent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 });
+  const share = (size: number) => data && data.size_bytes > 0 ? sharePercent.format(size / data.size_bytes) : '—';
   const crumbs = path.split('/').filter(Boolean);
   const uncounted = data?.path === data?.mount && data ? Math.max(0, data.used_bytes - data.size_bytes) : 0;
+  const remainder = data ? diskRemainder(data, hidden) : { bytes: 0, files: 0 };
+  const filesTile = remainder.bytes > 0 && data ? {
+    name: label('Disk files here'), path: FILES_TILE_PATH, size_bytes: remainder.bytes, files: remainder.files, modified_at_ms: null,
+    hidden: false, has_children: false, access: 'ok' as const,
+  } : undefined;
 
   /** Submits the explicit scan and refreshes the projection once it is accepted. */
   async function scan() {
@@ -197,21 +241,33 @@ export function DiskTreePanel({ fixture }: { fixture: boolean }) {
           {' · '}{label('Disk scanned')} {scanClock.format(data.scanned_at_ms)}
           {(data.unreadable_bytes > 0 || data.access === 'partial') && <> · {label('Disk partial')} · {bytes(data.unreadable_bytes, tag)}</>}
         </p>
-        <DiskMap folders={data.children} total={data.size_bytes} uncounted={uncounted} open={setPath} />
-        {data.children.length === 0 ? <EmptyState title="Disk empty" /> : <>
+        <DiskMap folders={data.children} total={data.size_bytes} uncounted={uncounted} files={filesTile} open={setPath} />
+        {data.children.length === 0 && !filesTile ? <EmptyState title="Disk empty" /> : <>
           <CollectorTable className="disk-table" columns={['Disk folder', 'Size', 'Disk share', 'Disk modified', 'Disk files']}>
-            {data.children.map(folder => <tr key={folder.path}>
-              <td>{folder.has_children && folder.access !== 'denied'
+            {orderDiskChildren(data.children).map(folder => <tr key={folder.path}>
+              <td>{drillable(folder)
                 ? <button type="button" className="disk-folder web-link" title={folder.name} onClick={() => setPath(folder.path)}>
                   <Folder size={15} aria-hidden="true" /><span className="disk-folder-name">{folder.name}</span>
+                  <ChevronRight className="disk-folder-chevron" size={13} aria-hidden="true" />
                 </button>
-                : <span className="disk-folder-name" title={folder.name}>{folder.name}</span>}</td>
+                : <span className="disk-folder" title={folder.name}>
+                  <Folder size={15} aria-hidden="true" /><span className="disk-folder-name">{folder.name}</span>
+                </span>}</td>
               <td><span className="disk-size">{bytes(folder.size_bytes, tag)}
                 {folder.access !== 'ok' && <DiskAccess access={folder.access} />}</span></td>
-              <td>{data.size_bytes > 0 ? new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }).format(folder.size_bytes / data.size_bytes) : '—'}</td>
+              <td>{share(folder.size_bytes)}</td>
               <td>{folder.modified_at_ms === null ? '—' : clock(folder.modified_at_ms)}</td>
               <td>{n(folder.files)}</td>
             </tr>)}
+            {filesTile && <tr key={FILES_TILE_PATH} data-kind="files">
+              <td><span className="disk-folder" title={filesTile.name}>
+                <File size={15} aria-hidden="true" /><span className="disk-folder-name">{filesTile.name}</span>
+              </span></td>
+              <td><span className="disk-size">{bytes(filesTile.size_bytes, tag)}</span></td>
+              <td>{share(filesTile.size_bytes)}</td>
+              <td>—</td>
+              <td>{remainder.files > 0 ? n(remainder.files) : '—'}</td>
+            </tr>}
           </CollectorTable>
         </>}
       </>)}
