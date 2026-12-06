@@ -5,7 +5,7 @@ import test from 'node:test';
 import { quotaPace as decodePaceDto } from '../../domain/src/index.ts';
 import {
   PACE_TONE, paceAccount, paceAccountFocus, paceBinding, paceDto, paceForSnapshot, paceForView, paceHeldBy, paceOrderView, paceReserveView, paceRunOut,
-  paceWindow, paceWindowView,
+  paceWindow, paceWindowView, rateView,
   projectQuotaPace, quotaPace, quotaSnapshot, quotaSummary, observeOnlyProviders, type PaceAccount, type PaceBinding, type PaceWindow, type QuotaPace,
 } from '../src/index.ts';
 import { pace, paceAt, paceResult, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
@@ -464,4 +464,74 @@ test('a held burn ranks with even pace by the lowest balance, while a burn that 
   // A window the bindings let burn, here one that no binding governs, is still the spending priority.
   const priority = heldAccount((_, windows) => { windows.push({ ...windows[0]!, lane: 'model:opus', score: 3 }); });
   assert.deepEqual(focus(priority), ['five_hour', 2, -3, 'burn', null]);
+});
+
+test('rate evidence is optional per window and validated strictly when present', () => {
+  const weekly = window('acct-claude', 'secondary', 'seven_day');
+  assert.deepEqual(weekly.rateCycle, { percentPerHour: 0.3, spanSeconds: 302400 });
+  assert.deepEqual(weekly.rateRecent, { percentPerHour: 0.9, spanSeconds: 86400 });
+  assert.equal(weekly.rateBasis, 'cycle');
+  // Producer numbers stay exactly as published through the Hub DTO and back.
+  const dto = decodePaceDto(paceDto(pace)).accounts[0]!.windows.find(item => item.window === 'seven_day')!;
+  assert.deepEqual([dto.rateCycle, dto.rateRecent, dto.rateBasis], [weekly.rateCycle, weekly.rateRecent, 'cycle']);
+
+  const claudeWeek = (view: Record<string, any>) => view.accounts[0].windows.find((item: Record<string, any>) => item.window === 'seven_day');
+  const parsed = (edit: (week: Record<string, any>) => void) => quotaPace(paceAt(NOW, view => edit(claudeWeek(view)))).accounts[0]!.windows.find(item => item.window === 'seven_day')!;
+  // A window without the fields, or with explicit nulls, has none of the keys: an older payload keeps its exact shape.
+  const old = parsed(week => { delete week.rate_cycle; delete week.rate_recent; delete week.rate_basis; });
+  assert.deepEqual(['rateCycle', 'rateRecent', 'rateBasis'].filter(key => key in old), []);
+  const nulls = parsed(week => { week.rate_cycle = null; week.rate_recent = null; week.rate_basis = null; });
+  assert.deepEqual(['rateCycle', 'rateRecent', 'rateBasis'].filter(key => key in nulls), []);
+  // Each measurement is independent: a young cycle may have no recent rate.
+  const partial = parsed(week => { delete week.rate_recent; });
+  assert.equal(partial.rateRecent, undefined);
+  assert.deepEqual(partial.rateCycle, { percentPerHour: 0.3, spanSeconds: 302400 });
+
+  const rejects = (edit: (week: Record<string, any>) => void, pattern: RegExp) => assert.throws(() => parsed(edit), pattern);
+  rejects(week => { week.rate_cycle = 0.3; }, /rate_cycle/);
+  rejects(week => { week.rate_cycle = { percent_per_hour: '0.3', span_seconds: 100 }; }, /rate_cycle\.percent_per_hour/);
+  rejects(week => { week.rate_recent = { percent_per_hour: 0.3 }; }, /rate_recent\.span_seconds/);
+  rejects(week => { week.rate_recent = { percent_per_hour: 0.3, span_seconds: -1 }; }, /quota_pace_rate/);
+  rejects(week => { week.rate_cycle = { percent_per_hour: null, span_seconds: 5 }; }, /rate_cycle\.percent_per_hour/);
+  rejects(week => { week.rate_basis = 7; }, /rate_basis/);
+});
+
+test('a snapshot window and model carry the same optional rate evidence', () => {
+  const snapshot = quotaSnapshot(snapshotOf(pace)), claude = snapshot.accounts.find(item => item.account === 'acct-claude')!;
+  const week = claude.windows.find(item => item.window === 'seven_day')!;
+  assert.deepEqual([week.rateCycle, week.rateRecent, week.rateBasis], [{ percentPerHour: 0.3, spanSeconds: 302400 }, { percentPerHour: 0.9, spanSeconds: 86400 }, 'cycle']);
+  assert.ok(claude.models.some(model => model.rateBasis === 'cycle'));
+  // Old payloads have no keys at all.
+  const plain = quotaSnapshot(snapshotOf(quotaPace(paceAt(NOW, view => { for (const item of view.accounts) for (const w of item.windows) { delete w.rate_cycle; delete w.rate_recent; delete w.rate_basis; } }))));
+  assert.deepEqual(plain.accounts.flatMap(item => [...item.windows, ...item.models]).filter(item => 'rateCycle' in item || 'rateRecent' in item || 'rateBasis' in item), []);
+  const bad = structuredClone(snapshotOf(pace)) as any;
+  bad.accounts[0].windows[0].forecast.rate_cycle = { percent_per_hour: 1, span_seconds: -3 };
+  assert.throws(() => quotaSnapshot(bad), /rate_cycle/);
+});
+
+test('the rate view names the cycle rate, flags thin history and notes a noticeably different recent rate', () => {
+  const week = 604800, cycle = (percentPerHour: number, spanSeconds: number) => ({ percentPerHour, spanSeconds });
+  const view = (burn: number | null, evidence: Parameters<typeof rateView>[1], period: number | null = week) => rateView(burn, evidence, period);
+  assert.equal(view(0, {}), null);
+  assert.equal(view(null, {}), null);
+  // No evidence: the bare burn, as before.
+  assert.deepEqual(view(0.3, {}), { basis: { kind: 'legacy', percentPerHour: 0.3 }, recent: null });
+  // Evidence that is not the cycle basis, or contradicts the burn, never shows a second number.
+  assert.equal(view(0.3, { rateCycle: cycle(0.3, 302400) })!.basis.kind, 'legacy');
+  assert.equal(view(0.3, { rateBasis: 'cycle', rateCycle: cycle(0.9, 302400) })!.basis.kind, 'legacy');
+  const base = { rateBasis: 'cycle', rateCycle: cycle(0.38, 302400) };
+  assert.deepEqual(view(0.38, { ...base, rateRecent: cycle(0.4, 86400) }), { basis: { kind: 'cycle', rate: cycle(0.38, 302400) }, recent: null });
+  // More than 1.5x or less than 0.67x of the cycle rate is noticeable.
+  assert.deepEqual(view(0.38, { ...base, rateRecent: cycle(1, 86400) })!.recent, cycle(1, 86400));
+  assert.deepEqual(view(0.38, { ...base, rateRecent: cycle(0.25, 86400) })!.recent, cycle(0.25, 86400));
+  assert.equal(view(0.38, { ...base, rateRecent: cycle(0.57, 86400) })!.recent, null, 'exactly 1.5x is not noticeable');
+  assert.equal(view(0.38, { ...base, rateRecent: cycle(0.26, 86400) })!.recent, null);
+  assert.deepEqual(view(0.38, { ...base, rateRecent: cycle(0, 86400) })!.recent, cycle(0, 86400));
+  // A week with less than a day of history is still building coverage and has no separate recent rate.
+  const young = view(0.38, { rateBasis: 'cycle', rateCycle: cycle(0.38, 5 * 3600), rateRecent: cycle(2, 5 * 3600) });
+  assert.deepEqual(young, { basis: { kind: 'building', rate: cycle(0.38, 5 * 3600) }, recent: null });
+  // Windows shorter than a day measure both rates the same way: no thin flag and no second rate.
+  const session = view(12, { rateBasis: 'cycle', rateCycle: cycle(12, 1800), rateRecent: cycle(30, 1800) }, 18000);
+  assert.deepEqual(session, { basis: { kind: 'cycle', rate: cycle(12, 1800) }, recent: null });
+  assert.equal(view(0.38, { ...base, rateRecent: cycle(2, 86400) }, null)!.recent, null, 'an unknown window length claims no recent rate');
 });

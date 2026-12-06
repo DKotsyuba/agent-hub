@@ -161,6 +161,7 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 .web-quota-forecast[data-tone=warn] { color: var(--status-conserve); }
 .web-quota-forecast[data-tone=error], .web-quota-overview-forecast time { color: var(--status-exhausted); }
 .web-quota-forecast[data-tone=priority] { color: var(--status-burn); }
+.web-quota-rate-recent { overflow-wrap: anywhere; }
 .web-quota-overview-forecast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-block: 10px; font-size: .875rem; }
 .web-quota-overview-forecast .web-muted { flex-basis: 100%; }
 .web-quota-track { height: 8px; border-radius: 999px; background: var(--secondary); }

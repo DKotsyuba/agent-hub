@@ -108,7 +108,10 @@
             "decision_basis": "projection",
             "runout_at": 1796224200.0,
             "base_score": 1.0,
-            "state_until": 1796213700.0
+            "state_until": 1796213700.0,
+            "rate_cycle": { "percent_per_hour": 12.0, "span_seconds": 7200.0 },
+            "rate_recent": { "percent_per_hour": 12.0, "span_seconds": 7200.0 },
+            "rate_basis": "cycle"
           },
           {
             "lane": "secondary",
@@ -137,7 +140,10 @@
             "decision_basis": "projection",
             "runout_at": 1796368800.0,
             "base_score": 2.3502,
-            "state_until": 1796213700.0
+            "state_until": 1796213700.0,
+            "rate_cycle": { "percent_per_hour": 0.3, "span_seconds": 302400.0 },
+            "rate_recent": { "percent_per_hour": 0.9, "span_seconds": 86400.0 },
+            "rate_basis": "cycle"
           }
         ],
         "bindings": [
@@ -251,7 +257,10 @@
             "decision_basis": "projection",
             "runout_at": 1796244300.0,
             "base_score": 1.2,
-            "state_until": 1796213700.0
+            "state_until": 1796213700.0,
+            "rate_cycle": { "percent_per_hour": 8.0, "span_seconds": 7200.0 },
+            "rate_recent": { "percent_per_hour": 8.0, "span_seconds": 7200.0 },
+            "rate_basis": "cycle"
           },
           {
             "lane": "secondary",
@@ -280,7 +289,10 @@
             "decision_basis": "projection",
             "runout_at": 1796320800.0,
             "base_score": 3.714,
-            "state_until": 1796213700.0
+            "state_until": 1796213700.0,
+            "rate_cycle": { "percent_per_hour": 0.3, "span_seconds": 302400.0 },
+            "rate_recent": { "percent_per_hour": 0.3, "span_seconds": 86400.0 },
+            "rate_basis": "cycle"
           }
         ],
         "bindings": [
@@ -489,7 +501,10 @@
             "decision_basis": "projection",
             "runout_at": 1796302800.0,
             "base_score": 1.0,
-            "state_until": 1796213700.0
+            "state_until": 1796213700.0,
+            "rate_cycle": { "percent_per_hour": 4.0, "span_seconds": 7200.0 },
+            "rate_recent": { "percent_per_hour": 4.0, "span_seconds": 7200.0 },
+            "rate_basis": "cycle"
           }
         ],
         "bindings": [
@@ -553,7 +568,10 @@
             "decision_basis": "balance_only",
             "runout_at": 1796428800.0,
             "base_score": 0.5107,
-            "state_until": 1796213700.0
+            "state_until": 1796213700.0,
+            "rate_cycle": { "percent_per_hour": 0.05, "span_seconds": 1036800.0 },
+            "rate_recent": { "percent_per_hour": 0.05, "span_seconds": 86400.0 },
+            "rate_basis": "cycle"
           }
         ],
         "bindings": [

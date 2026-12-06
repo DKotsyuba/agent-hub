@@ -2,7 +2,7 @@
 import { evidenceCount, resourceId } from './common.ts';
 import { session } from './sessions.ts';
 import { PLAN_PERIODS } from './plan.ts';
-import { type Decoded, type Decoder, array, bool, count, nullable, number, object, oneOf, optional, tagged, text } from './schema.ts';
+import { type Decoded, type Decoder, array, bool, count, invalid, nullable, number, object, oneOf, optional, tagged, text } from './schema.ts';
 
 /** Overview uses client-selected epoch millisecond bounds and independent source metrics. */
 export const overview = object({
@@ -62,12 +62,22 @@ const validity = tagged('kind', {
   unknown: object({ kind: oneOf('unknown') }),
 });
 
+/** A measured spending rate: percentage points per hour over the actual time between its two observations. Agent Quota 0.5.1
+ * publishes `rateCycle`, `rateRecent` and `rateBasis` as optional evidence; an older service or a window without enough
+ * observations omits them. `rateBasis: "cycle"` names the rate that `burn` carries. */
+export const quotaRate = object({
+  percentPerHour: number,
+  spanSeconds: (value, path = '$') => { const span = number(value, path); return span >= 0 ? span : invalid(path, 'nonnegative finite number'); },
+});
+/** The optional rate evidence shared by snapshot models, snapshot windows and pace windows. */
+const rateEvidence = { rateCycle: optional(quotaRate), rateRecent: optional(quotaRate), rateBasis: optional(text) };
+
 /** Numbers remain nullable; burn is percentage points per hour. */
 const quotaModel = object({
   provider: text, model: text, nativeModel: nullable(text), state: oneOf('known', 'unknown', 'exhausted'),
   validity, score: nullable(number), window: nullable(object(quotaKey)), remaining: nullable(number),
   burn: nullable(number), resetAtMs: nullable(count), risk: text, evidence: text,
-  newestObservedAtMs: nullable(count), exhaustedUntilMs: nullable(count), pools: array(text),
+  newestObservedAtMs: nullable(count), exhaustedUntilMs: nullable(count), pools: array(text), ...rateEvidence,
 });
 
 /** Provider window with observed sample, forecast, and available reset evidence. */
@@ -75,7 +85,7 @@ const quotaWindow = object({
   ...quotaKey, lane: text, runtime: text, models: array(text),
   observedAtMs: nullable(count), validUntilMs: nullable(count), lastRemaining: nullable(number),
   lastResetAtMs: nullable(count), forecastKnown: bool, risk: text, marker: nullable(text),
-  projected: nullable(number), sustainable: nullable(number), burn: nullable(number),
+  projected: nullable(number), sustainable: nullable(number), burn: nullable(number), ...rateEvidence,
 });
 
 /** A latch remains distinct from the freshness of any quota sample. */
@@ -192,7 +202,7 @@ const paceWindow = object({
   timeShare: nullable(number), evenRemaining: nullable(number), ratio: nullable(number), surplus: nullable(number),
   burn: nullable(number), projectedLeft: nullable(number),
   projection: oneOf('reliable', 'insufficient_history', 'unavailable'), basis: nullable(text),
-  runoutAtMs: nullable(count), score: nullable(number), stateUntilMs: nullable(count),
+  runoutAtMs: nullable(count), score: nullable(number), stateUntilMs: nullable(count), ...rateEvidence,
 });
 
 /** Exact `(lane, source, window)` identity of a window. */

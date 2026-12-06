@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-06
+
+### Changed
+
+- Quota: window rows name the pace basis and its span (cycle-to-date, with the last 24 h when it differs) instead of «при текущем темпе», and say when evidence is still thin. Uses Agent Quota 0.5.1 rate evidence; older payloads render as before.
+
 ## [0.4.9] - 2026-12-06
 
 ### Fixed
@@ -532,6 +538,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.10]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.10
 [0.4.9]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.9
 [0.4.8]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.8
 [0.4.7]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.7
