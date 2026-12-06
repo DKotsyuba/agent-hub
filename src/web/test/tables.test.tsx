@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { runProcesses } from '../../../packages/domain/src/processes';
 import fixtures from '../../../packages/client/fixtures/run-processes-v1.json';
 import { LocaleProvider } from '../../i18n';
+import { TooltipProvider } from '../../components/ui/tooltip';
 import { decodeDocker, decodeDiskTree } from '../system-data';
 import { diskFixture, dockerFixture } from '../system-fixture';
 import { ariaSort, nextSort, readSort, sortRows, writeSort } from '../sort';
@@ -20,7 +21,7 @@ const { orderDiskChildren, DISK_SORT } = await import('../SystemStorage');
 /** Renders under the Russian locale with an empty saved-sort store. */
 function render(element: ReactElement, saved: Record<string, string> = {}) {
   Object.defineProperty(globalThis, 'localStorage', { value: { getItem: (key: string) => saved[key] ?? (key === 'agent-hub-locale' ? 'ru' : null), setItem() {} }, configurable: true });
-  return renderToStaticMarkup(<LocaleProvider>{element}</LocaleProvider>);
+  return renderToStaticMarkup(<LocaleProvider><TooltipProvider>{element}</TooltipProvider></LocaleProvider>);
 }
 
 test('a header click flips the active column and starts a new one in its natural direction', () => {

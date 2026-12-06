@@ -30,7 +30,7 @@ const HISTORY_SHAPE: readonly (3 | 2 | 'tool')[] = [3, 'tool', 'tool', 2, 'tool'
 
 /**
  * One stable placeholder for a history feed (transcript or discussion). It has the final list's row heights and widths, sits at
- * the bottom where the feed opens, and is replaced in place by the rows. Shown only if loading takes longer than 150 ms.
+ * the top of the feed where the first rows appear, and is replaced in place by them. Shown only if loading takes longer than 150 ms.
  */
 export function HistorySkeleton() {
   const { label } = useWebText();
@@ -48,4 +48,12 @@ export function HistorySkeleton() {
         {Array.from({ length: shape }, (_, line) => <Skeleton key={line} className="web-skeleton-line" style={{ width: line === shape - 1 ? '58%' : '100%' }} />)}
       </div>)}
   </div>;
+}
+
+/** The history feed's frame (coverage bar and scroll container) around its skeleton, for the wait before a feed component can mount. */
+export function HistoryPending() {
+  return <section className="web-history">
+    <div className="web-history-bar"><span className="web-history-coverage">{'\u00a0'}</span></div>
+    <div className="web-history-body"><div className="web-transcript"><HistorySkeleton /></div></div>
+  </section>;
 }

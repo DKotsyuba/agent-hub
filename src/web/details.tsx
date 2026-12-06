@@ -1,6 +1,6 @@
 /** Session and Pool details, proof-gated content, and cancellable clipboard actions. */
 import { EmptyState } from './empty';
-import { HistorySkeleton, Loading } from './loading';
+import { HistoryPending, Loading } from './loading';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Capabilities, Pool, PoolMember, PoolSection, SessionDetail, Topic } from '@agent-hub/domain';
@@ -279,7 +279,7 @@ export function PoolDetails({ id, tab, tabs, heading, proposal, select, now }: {
     </SourceInfo> : undefined;
   return <>{heading(selected && poolTitle(selected), selected && <StatusBadge state={selected.state} />,
     selected?.kind ? label(selected.kind) : undefined, { info })}
-    <ReadState read={read} pending={tabs(POOL_TABS, tab === 'discussion' ? <HistorySkeleton /> : <Loading />)}>{({ data, observations, capabilities }) => {
+    <ReadState read={read} pending={tabs(POOL_TABS, tab === 'discussion' ? <HistoryPending /> : <Loading />)}>{({ data, observations, capabilities }) => {
       const { pool, proposalId } = data;
       const capable = capabilities?.bidirectionalHistory === 'supported';
       const evidence: EvidenceScope[] = [{ title: 'Details', topic: `pool:${id}:detail`, items: observations }];

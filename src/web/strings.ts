@@ -1,5 +1,8 @@
 /** Russian translations for v1-specific chrome and normalized producer enum values. */
+import { dockerEn, dockerRu } from './docker-strings';
+
 export const translations: Record<string, string> = {
+  ...dockerRu,
   'Pace projected run-out': 'Не хватит до сброса',
   'Pace colour legend': 'Цвета статусов',
   'Task sorting': 'Сортировка', 'Sorting by {metric}': 'Сортировка: {metric}', 'Sort descending': 'По убыванию',
@@ -318,6 +321,7 @@ export const translations: Record<string, string> = {
 
 /** Human-readable v1 machine codes and English labels for normalized UI values. */
 export const english: Record<string, string> = {
+  ...dockerEn,
   'Pace projected run-out': 'Runs out before reset',
   'Pace colour legend': 'Status colours',
   'Task sorting': 'Sort', 'Sorting by {metric}': 'Sort: {metric}',

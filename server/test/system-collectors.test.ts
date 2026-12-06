@@ -139,7 +139,8 @@ test('Docker uses GET only, groups containers, maps legacy df and shares its cac
     ['/containers/json?all=1', [
       { Id: id, Names: ['/web'], Labels: label, State: 'running', Status: 'Up 2 hours', Image: 'web:main',
         ImageID: 'sha256:web', Mounts: [{ Type: 'volume', Name: 'demo_data' }] },
-      ...otherIds.map((Id, i) => ({ Id, Names: ['/standalone-' + i], State: 'exited' })),
+      ...otherIds.map((Id, i) => ({ Id, Names: ['/standalone-' + i], State: 'exited',
+        ImageID: 'sha256:web', Mounts: [{ Type: 'volume', Name: 'demo_data' }] })),
     ]],
     ['/images/json', [
       { Id: 'sha256:web', RepoTags: ['web:main'], Created: 100, Size: 80 },
@@ -151,7 +152,7 @@ test('Docker uses GET only, groups containers, maps legacy df and shares its cac
         { Id: 'sha256:web', Containers: 1, Size: 80, SharedSize: 30 },
         { Id: 'sha256:unused', Containers: 0, Size: 60, SharedSize: 30 },
       ],
-      Volumes: [{ Name: 'demo_data', UsageData: { Size: 12, RefCount: 1 } }], BuildCache: [{ Size: 3 }],
+      Volumes: [{ Name: 'demo_data', UsageData: { Size: 12, RefCount: 1 } }], BuildCache: [{ ID: 'cache-1', Size: 3, Type: 'regular', Description: 'layer', LastUsedAt: '2026-12-01T00:00:00Z' }],
     }],
     ['/containers/' + id + '/json', {
       State: { StartedAt: '2026-12-05T00:00:00.123456789Z', Health: { Status: 'healthy' } },
@@ -190,23 +191,34 @@ test('Docker uses GET only, groups containers, maps legacy df and shares its cac
     assert.deepEqual(result.projects[0], {
       name: 'demo', compose: true, state: 'running', cpu_percent: 20, memory_bytes: 60, volumes_bytes: 12,
       containers: [{
-        name: 'web', image: 'web:main', state: 'running', status: 'Up 2 hours', health: 'healthy',
+        id, name: 'web', image: 'web:main', state: 'running', status: 'Up 2 hours', health: 'healthy',
         started_at_ms: Date.parse('2026-12-05T00:00:00.123Z'), cpu_percent: 20, memory_bytes: 60, memory_limit_bytes: 128,
       }],
     });
-    assert.deepEqual(result.volumes, [{ name: 'demo_data', project: 'demo', size_bytes: 12, containers: ['web'] }]);
-    assert.deepEqual(result.images.map((image: { containers: number }) => image.containers), [1, 0]);
+    assert.deepEqual(result.volumes, [{ name: 'demo_data', project: 'demo', size_bytes: 12, containers: ['standalone-0', 'standalone-1', 'web'] }]);
+    assert.deepEqual(result.images.map((image: { containers: number }) => image.containers), [3, 0]);
+
+    assert.deepEqual(result.images[0].tags, ['web:main']);
+    assert.deepEqual(result.images[0].in_use_by, result.volumes[0].containers);
+    assert.deepEqual(result.build_cache, { total_bytes: 3, reclaimable_bytes: 3, entries: [{
+      id: 'cache-1', type: 'regular', description: 'layer', size_bytes: 3, in_use: false, shared: false,
+      last_used_at_ms: Date.parse('2026-12-01T00:00:00Z'),
+    }] });
 
     fixtures.set('/system/df?verbose=true', {
       ImageUsage: { TotalSize: 110, Reclaimable: 30 },
       VolumeUsage: { TotalSize: 12, Items: [{ Name: 'demo_data', UsageData: { Size: 12 } }] },
-      BuildCacheUsage: { TotalSize: 3 },
+      BuildCacheUsage: { TotalSize: 3, Reclaimable: 1, Items: Array.from({ length: 260 }, (_, index) =>
+        ({ ID: 'cache-' + index, Size: index, InUse: true, Shared: true })) },
     });
     const modern = hub({ dockerSocket: path });
     try {
       const current = await (await modern.request('/docker')).json();
       assert.deepEqual(current.totals, { ...result.totals, images_reclaimable_bytes: 30 });
       assert.deepEqual(current.volumes, result.volumes);
+      assert.equal(current.build_cache.entries.length, 256);
+      assert.equal(current.build_cache.entries[0].size_bytes, 259);
+      assert.equal(current.build_cache.reclaimable_bytes, 1);
     } finally { await modern.close(); }
   } finally {
     await http.close();

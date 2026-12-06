@@ -80,10 +80,10 @@ test('keyboard focus never draws an outline or ring and no container takes focus
   assert.match(css, /:focus-visible \{\s*background-color: var\(--focus-fill/);
   // Inputs and selects keep their resting border instead of the ring colour.
   assert.match(css, /\[data-slot=input\], \[data-slot=select-trigger\][^{]*\):focus-visible[^{]*\{\s*border-color: var\(--border\)/);
-  // Only the icon tooltip anchor of the disk table is a focusable non-button; headings, regions and tab panels are not.
+  // Only the tooltip anchors (the disk table's icon, the Docker tab's disabled buttons and info icon) are focusable non-buttons; headings, regions and tab panels are not.
   const sources = readdirSync(new URL('..', import.meta.url)).filter(name => /\.tsx$/.test(name));
   const focusable = sources.flatMap(name => [...readFileSync(new URL('../' + name, import.meta.url), 'utf8').matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name));
-  assert.deepEqual(focusable, ['SystemStorage.tsx']);
+  assert.deepEqual(focusable.sort(), ['DockerActions.tsx', 'SystemStorage.tsx']);
 });
 
 test('one status colour table names every pace state and the legend sits under the order', async () => {

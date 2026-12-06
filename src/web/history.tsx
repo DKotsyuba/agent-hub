@@ -80,6 +80,9 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
     if (!opened.current && items?.length) {
       opened.current = true;
       virtualizer.scrollToEnd();
+      // The virtualizer learns the new offset from the scroll event, which fires after the first paint. Report it now, so the first
+      // paint already has the rows at the end of the feed instead of an empty viewport between the skeleton and the rows.
+      viewport.current?.dispatchEvent(new Event('scroll'));
     }
   }, [items, virtualizer]);
 

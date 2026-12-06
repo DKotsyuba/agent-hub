@@ -4,6 +4,18 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-06
+
+### Added
+
+- Docker management: start, stop, restart and remove containers; start, stop and restart Compose projects; remove unused images and volumes; prune unused build cache. Nothing is forced; preconditions are re-checked against live state, destructive actions ask for confirmation (typed name for volume removal and project stop).
+- Docker build cache tab.
+
+### Changed
+
+- Docker totals: running and stopped containers, RAM wording, image filter sizes match Docker's own totals.
+- History skeleton is top-aligned and replaced in place by the first rows.
+
 ## [0.4.6] - 2026-12-06
 
 ### Changed
@@ -508,6 +520,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.7]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.7
 [0.4.6]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.6
 [0.4.5]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.5
 [0.4.4]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.4
