@@ -1,4 +1,4 @@
-/** v1 HTTP dispatch (read-only except the redeem, owner priority and plan price actions), request authority and release asset serving. */
+/** v1 HTTP dispatch (read-only except the redeem, owner priority, plan price and Docker actions), request authority and release asset serving. */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
@@ -17,7 +17,7 @@ import { shareReads } from './reads.ts';
 import { readModelSpeed } from './model-speed.ts';
 import { readTasks } from './tasks.ts';
 import { createDiskTree, diskQuery } from './disk-tree.ts';
-import { createDocker } from './docker.ts';
+import { createDocker, dockerAction } from './docker.ts';
 import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
@@ -26,6 +26,7 @@ import { PlanError, planErrorResponse, type PlanService } from './plan.ts';
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
 const RESPONSE_LIMIT = 4 * 1024 * 1024;
+const DOCKER_ACTION_PATH = '/api/v1/system/docker/action';
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
 const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system'
@@ -115,7 +116,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   const publicHost = options.publicOrigin ? new URL(options.publicOrigin).host : null;
   const loopbackOrigin = options.localHost.startsWith('127.0.0.1:') ? 'http://' + options.localHost : null;
 
-  /** Same-origin proof and a bounded JSON body for a mutating route. Every refusal happens before Quota is contacted. */
+  /** Same-origin proof and a bounded JSON body for a mutating route. Every refusal happens before contacting the producer. */
   async function mutationBody(request: Request, url: URL, header: string, value: string, enabled: boolean): Promise<unknown> {
     // The general Host/Origin check already ran; a mutation additionally requires an explicit Origin.
     if (request.headers.get('origin') === null) throw new HubError('forbidden');
@@ -207,7 +208,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   }
 
   /** Checks authority and input before any use of the observer. */
-  async function fetch(request: Request, admitStream?: () => void): Promise<Response> {
+  async function fetch(request: Request, disableIdleTimeout?: () => void): Promise<Response> {
     const requestId = crypto.randomUUID();
     let admitted = false;
     try {
@@ -215,11 +216,11 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       const origin = request.headers.get('origin');
       const allowedOrigin = origin === null || origin === options.publicOrigin
         || host === options.localHost && origin === loopbackOrigin;
-      if (!host || host !== options.localHost && host !== publicHost || !allowedOrigin) {
+      if (!host || host !== options.localHost && host !== publicHost || request.url.length > 8192) {
         throw new HubError('invalid_request');
       }
-      if (request.url.length > 8192) throw new HubError('invalid_request');
       const url = new URL(request.url);
+      if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH ? 'forbidden' : 'invalid_request');
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
       if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
@@ -228,6 +229,21 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (request.method === 'POST' && (url.pathname === PLAN_PATH + '/set' || url.pathname === PLAN_PATH + '/clear')) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
         return await redeemAdmitted(() => planWrite(request, url, action));
+      }
+      if (url.pathname === DOCKER_ACTION_PATH) {
+        if (request.method !== 'POST') {
+          const response = errorResponse(new HubError('method_not_allowed'), requestId);
+          response.headers.set('Allow', 'POST');
+          return response;
+        }
+        if (origin && new URL(origin).host !== host) throw new HubError('forbidden');
+        const input = dockerAction(await mutationBody(request, url, 'x-agent-hub-docker', '1', true));
+        if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+        return await redeemAdmitted(async () => {
+          disableIdleTimeout?.();
+          const result = await docker.act(input);
+          return json(result, result.ok ? 200 : 409);
+        });
       }
       if (url.pathname === '/api/v1/system/disk-tree/scan') {
         if (request.method !== 'POST') {
@@ -264,7 +280,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (shutdown.signal.aborted) throw new HubError('source_unavailable');
       if (query.route === 'events') {
         const stream = events.open(query.topics, query.interval, request.signal);
-        admitStream?.();
+        disableIdleTimeout?.();
         return stream;
       }
       if (query.route !== 'health') {

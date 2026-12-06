@@ -8,7 +8,7 @@ import { ariaSort, type SortState } from './sort';
 import { useWebText } from './ui';
 
 /** One column of a collector table; `key` is also the sort key when the column is sortable. */
-export interface TableColumn<K extends string = string> { key: K; label: string; numeric?: boolean; sortable?: boolean; className?: string }
+export interface TableColumn<K extends string = string> { key: K; label: string; numeric?: boolean; sortable?: boolean; className?: string; srOnly?: boolean }
 
 /** The button inside a sortable header: its arrow shows the active direction; the header itself carries `aria-sort`. */
 export function SortButton({ children, direction, onClick }: { children: ReactNode; direction: 'ascending' | 'descending' | undefined; onClick: () => void }) {
@@ -35,7 +35,7 @@ export function CollectorTable<K extends string>({ columns, sort, onSort, childr
   return <div className="collector-table"><Table className={className}>
     <TableHeader><TableRow>{columns.map(column => sort && onSort && column.sortable
       ? <SortHead key={column.key} column={column as TableColumn<K>} state={sort} onSort={onSort} />
-      : <TableHead key={column.key} scope="col" className={cn(column.numeric && 'num-head', column.className)}>{label(column.label)}</TableHead>)}</TableRow></TableHeader>
+      : <TableHead key={column.key} scope="col" className={cn(column.numeric && 'num-head', column.className)}>{column.srOnly ? <span className="sr-only">{label(column.label)}</span> : label(column.label)}</TableHead>)}</TableRow></TableHeader>
     <TableBody>{children}</TableBody>
   </Table></div>;
 }

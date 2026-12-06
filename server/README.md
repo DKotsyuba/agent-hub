@@ -3,10 +3,9 @@
 The Bun entry point is `server/src/main.ts`. The read-only native observer
 and its Cargo lockfile live in `server/observer/`.
 
-The server has two mutating actions: redeeming a banked Quota reset credit
-(`server/src/redeem.ts`) and the owner priority rules below. Neither goes through the observer, which stays
-strictly read-only: a separate narrow client sends only `redeem_reset_credit`
-and `redeem_status` on the Quota socket resolved from the same connection
+The native observer stays read-only. The reset-credit client
+(`server/src/redeem.ts`) sends `redeem_reset_credit` and `redeem_status`
+on the Quota socket resolved from the same connection
 configuration (`AGENT_HUB_CONFIG`, per-user, `/etc/agent-hub/connections.json`,
 Linux default `/run/agent-quota/quota.sock`, UID 999).
 
@@ -86,6 +85,13 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
   to aggregates. Missing per-volume allocation contributes zero bytes.
   Unavailable inventory replies include `socket_missing`,
   `permission_denied`, `timeout` or `engine_error`.
+- `POST /api/v1/system/docker/action` accepts `{kind, op, id, tag?}` under the
+  same-origin mutation guard with `X-Agent-Hub-Docker: 1`. Image action IDs
+  use the bare hexadecimal part of the inventory ID. Hub verifies live state
+  before it sends an allowlisted action. Compose project actions attempt each
+  current member in sequence and return a result for each container ID.
+  The action deadline is 60 seconds per Docker mutation. A completed attempt
+  invalidates the inventory cache and writes one `docker_action` journal line.
 
 Compile the server for a release with Bun 1.4.4.
 

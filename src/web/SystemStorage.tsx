@@ -1,18 +1,20 @@
 /** Disk tree and Docker inventory panels for the System monitor. */
 import { Loading } from './loading';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, File, Folder, HardDrive, Info, LockKeyhole } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { TableCell, TableRow } from '../components/ui/table';
-import { decodeDiskTree, decodeDocker, decodeScan, systemRequest, type DiskTree } from './system-data';
+import { decodeDiskTree, decodeDocker, decodeScan, dockerAction, systemRequest, type DiskTree, type DockerActionResult } from './system-data';
 import { dockerFixture, fixtureDiskTree } from './system-fixture';
 import { useRead } from './data';
 import { EmptyState } from './empty';
 import { useWebText } from './ui';
 import { bytes } from './format';
-import { ImagesTable, ProjectsTable, VolumesTable } from './DockerTables';
+import { BuildCacheTable, ImagesTable, ProjectsTable, VolumesTable } from './DockerTables';
+import { DockerActionsProvider, fill } from './DockerActions';
+import type { DockerAction } from './docker-view';
 import { sortRows, usePersistedSort, type SortState } from './sort';
 import { CollectorTable, type TableColumn } from './tables';
 
@@ -289,30 +291,42 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
   const read = useRead('docker:' + retry + ':' + fixture, signal => fixture
     ? Promise.resolve(decodeDocker(dockerFixture)) : systemRequest('docker', decodeDocker, signal));
   const data = read.value;
+  const names = useMemo(() => new Map(data?.available ? data.projects.flatMap(project => project.containers.map(container => [container.id, container.name] as const)) : []), [data]);
+  const memberName = useCallback((id: string) => names.get(id) ?? id.slice(0, 12), [names]);
+  const run = useCallback((action: DockerAction): Promise<DockerActionResult> => fixture
+    ? new Promise(resolve => window.setTimeout(() => resolve({ ok: true, results: [{ target: action.id, outcome: 'done' }], reclaimed_bytes: null }), 400))
+    : dockerAction(action), [fixture]);
   if (!data && !read.error) return <div className="web-panel-body"><Loading shape="tiles" /><Loading /></div>;
   if (!data?.available) return <EmptyState title={denied(data?.error ?? read.error) ? 'System access denied' : 'Docker unavailable'}
     description={data?.error === 'socket_missing' ? 'Docker socket missing' : data?.error === 'timeout' ? 'Docker timeout' : 'Docker unavailable description'} action={<Button variant="outline" onClick={() => setRetry(value => value + 1)}>{label('Retry')}</Button>} />;
-  const { totals, projects, images, volumes } = data;
+  const { totals, projects, images, volumes, build_cache: cache } = data;
   const tiles = [
-    ['Docker containers', totals.containers_running + ' / ' + totals.containers_stopped],
-    ['System memory', bytes(totals.memory_bytes, tag)], ['Docker images', bytes(totals.images_bytes, tag)],
-    ['Docker volumes', bytes(totals.volumes_bytes, tag)], ['Docker build cache', bytes(totals.build_cache_bytes, tag)],
+    { name: 'Docker containers', value: fill(label('Docker containers running'), { count: totals.containers_running }),
+      hint: fill(label('Docker containers stopped'), { count: totals.containers_stopped }) },
+    { name: 'Docker ram', value: bytes(totals.memory_bytes, tag), hint: label('Docker ram hint') },
+    { name: 'Docker images', value: bytes(totals.images_bytes, tag), hint: label('Docker reclaimable') + ' · ' + bytes(totals.images_reclaimable_bytes, tag) },
+    { name: 'Docker volumes', value: bytes(totals.volumes_bytes, tag), hint: null },
+    { name: 'Docker build cache', value: bytes(totals.build_cache_bytes, tag), hint: null },
   ];
   return <div className="system-collector">
     {read.error && <p className="web-warning" role="status">{label(read.error)}</p>}
-    <div className="web-metrics">{tiles.map(([name, value]) => <div className="web-metric" key={name}>
-      <span>{label(name)}</span><strong>{value}</strong>
-      {name === 'Docker images' && <span>{label('Docker reclaimable')} · <span className="nowrap">{bytes(totals.images_reclaimable_bytes, tag)}</span></span>}
+    <div className="web-metrics">{tiles.map(tile => <div className="web-metric" key={tile.name}>
+      <span>{label(tile.name)}</span><strong>{tile.value}</strong>
+      {tile.hint && <span className="nowrap">{tile.hint}</span>}
     </div>)}</div>
-    <Tabs defaultValue="projects" className="docker-tabs">
-      <TabsList aria-label="Docker" className="collector-tabs">
-        <TabsTrigger value="projects">{label('Docker projects')} · {projects.length}</TabsTrigger>
-        <TabsTrigger value="images">{label('Docker images')} · {images.length}</TabsTrigger>
-        <TabsTrigger value="volumes">{label('Docker volumes')} · {volumes.length}</TabsTrigger>
-      </TabsList>
-      <TabsContent tabIndex={undefined} value="projects"><ProjectsTable projects={projects} /></TabsContent>
-      <TabsContent tabIndex={undefined} value="images"><ImagesTable images={images} /></TabsContent>
-      <TabsContent tabIndex={undefined} value="volumes"><VolumesTable volumes={volumes} /></TabsContent>
-    </Tabs>
+    <DockerActionsProvider run={run} memberName={memberName}>
+      <Tabs defaultValue="projects" className="docker-tabs">
+        <TabsList aria-label="Docker" className="collector-tabs">
+          <TabsTrigger value="projects">{label('Docker projects')} · {projects.length}</TabsTrigger>
+          <TabsTrigger value="images">{label('Docker images')} · {images.length}</TabsTrigger>
+          <TabsTrigger value="volumes">{label('Docker volumes')} · {volumes.length}</TabsTrigger>
+          <TabsTrigger value="cache">{label('Docker build cache')} · {cache.entries.length}</TabsTrigger>
+        </TabsList>
+        <TabsContent tabIndex={undefined} value="projects"><ProjectsTable projects={projects} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="images"><ImagesTable images={images} totals={totals} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="volumes"><VolumesTable volumes={volumes} /></TabsContent>
+        <TabsContent tabIndex={undefined} value="cache"><BuildCacheTable cache={cache} /></TabsContent>
+      </Tabs>
+    </DockerActionsProvider>
   </div>;
 }
