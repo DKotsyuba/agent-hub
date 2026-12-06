@@ -12,11 +12,11 @@ import { EmptyState } from './empty';
 import { useWebText } from './ui';
 
 /** Formats decimal byte counts, keeping an unknown observation distinct from zero. */
-function bytes(value: number | null, locale: string) {
+function bytes(value: number | null, locale: string, compact = false) {
   if (value === null) return '—';
   return new Intl.NumberFormat(locale, {
     style: 'unit', unit: value >= 1e9 ? 'gigabyte' : value >= 1e6 ? 'megabyte' : value >= 1e3 ? 'kilobyte' : 'byte',
-    maximumFractionDigits: 2,
+    ...(compact ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }),
   }).format(value / (value >= 1e9 ? 1e9 : value >= 1e6 ? 1e6 : value >= 1e3 ? 1e3 : 1));
 }
 
@@ -118,13 +118,13 @@ function DiskMap({ folders, total, uncounted, open }: {
       {row.tiles.map(({ folder, size, omitted }) => {
         const mix = Math.max(10, 88 - rank++ * 11);
         const title = folder?.name ?? (omitted ? label('Disk more ' + plural.select(omitted)).replace('{count}', n(omitted)) : label('Disk uncounted'));
-        const share = total > 0 && (folder || omitted) ? ' · ' + percent.format(size / total) : '';
-        const amount = bytes(size, tag) + share;
+        const share = total > 0 && (folder || omitted) ? percent.format(size / total) : '';
+        const amount = bytes(size, tag) + (share && ' · ' + share);
         const style = folder || omitted ? {
           background: `color-mix(in oklch, var(--primary) ${mix}%, var(--background))`,
           color: mix > 55 ? 'var(--primary-foreground)' : 'var(--foreground)',
         } : undefined;
-        const content = <div className="disk-map-label"><strong>{title}</strong><span>{amount}</span></div>;
+        const content = <div className="disk-map-label"><strong>{title}</strong><span><b>{bytes(size, tag, true)}</b>{share && <b>{share}</b>}</span></div>;
         return folder?.has_children && folder.access !== 'denied'
           ? <button type="button" key={folder.path} data-light={mix > 55 || undefined} style={style} title={title + ' · ' + amount} onClick={() => open(folder.path)}>{content}</button>
           : <div key={folder?.path ?? title} className={!folder && !omitted ? 'disk-map-uncounted' : undefined} style={style}
@@ -240,7 +240,7 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
     {read.error && <p className="web-warning" role="status">{label(read.error)}</p>}
     <div className="web-metrics">{tiles.map(([name, value]) => <div className="web-metric" key={name}>
       <span>{label(name)}</span><strong>{value}</strong>
-      {name === 'Docker images' && <span>{label('Docker reclaimable')} · {bytes(totals.images_reclaimable_bytes, tag)}</span>}
+      {name === 'Docker images' && <span>{label('Docker reclaimable')} · <span className="nowrap">{bytes(totals.images_reclaimable_bytes, tag)}</span></span>}
     </div>)}</div>
     <Tabs defaultValue="projects" className="docker-tabs">
       <TabsList aria-label="Docker" className="collector-tabs">

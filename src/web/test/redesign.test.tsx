@@ -1,6 +1,7 @@
 /** Redesign contracts for persisted palettes, collector decoding and the System tab names. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleProvider } from '../../i18n';
 import { decodeDiskTree, decodeDocker, decodeScan } from '../system-data';
@@ -70,4 +71,32 @@ test('disk tiles compress large allocations and group tiny folders at both viewp
       assert.ok(row.tiles.every(tile => !tile.folder || (width - (row.tiles.length - 1) * 3) * tile.weight / row.sum >= 72));
     }
   }
+});
+
+test('keyboard focus never draws an outline or ring and no container takes focus', () => {
+  const css = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+  assert.match(css, /\* \{\s*outline: none !important;\s*--tw-ring-shadow: 0 0 #0000 !important;/);
+  assert.doesNotMatch(css, /:focus-visible \{ outline/);
+  assert.match(css, /:focus-visible \{\s*background-color: var\(--focus-fill/);
+  // Inputs and selects keep their resting border instead of the ring colour.
+  assert.match(css, /\[data-slot=input\], \[data-slot=select-trigger\][^{]*\):focus-visible[^{]*\{\s*border-color: var\(--border\)/);
+  // Only the icon tooltip anchor of the disk table is a focusable non-button; headings, regions and tab panels are not.
+  const sources = readdirSync(new URL('..', import.meta.url)).filter(name => /\.tsx$/.test(name));
+  const focusable = sources.flatMap(name => [...readFileSync(new URL('../' + name, import.meta.url), 'utf8').matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name));
+  assert.deepEqual(focusable, ['SystemStorage.tsx']);
+});
+
+test('one status colour table names every pace state and the legend sits under the order', async () => {
+  const css = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+  assert.match(css, /--status-burn: oklch\(0\.70 0\.15 250\);/);
+  assert.match(css, /--status-conserve: oklch\(0\.80 0\.16 80\);/);
+  assert.match(css, /--status-exhausted: oklch\(0\.70 0\.19 22\);/);
+  assert.match(css, /--status-steady: oklch\(0\.92 0 0\);/);
+  assert.match(css, /--status-muted: oklch\(0\.67 0 0\);/);
+  const { QuotaOrder } = await import('../pace');
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => 'ru', setItem() {} }, configurable: true });
+  const html = renderToStaticMarkup(<LocaleProvider><QuotaOrder order={[]} /></LocaleProvider>);
+  const legend = /<ul class="web-quota-legend"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
+  assert.deepEqual([...legend.matchAll(/data-pace="(\w+)"/g)].map(match => match[1]), ['burn', 'conserve', 'exhausted', 'steady', 'held']);
+  for (const word of ['Дожечь', 'Беречь', 'Исчерпано', 'Ровно', 'Сдержано']) assert.match(legend, new RegExp(word));
 });

@@ -66,11 +66,11 @@ test('a burn window that the steady longer window holds reads «Сдержано
   const view = heldView(), body = primary(card('acct-claude', now, view)), session = rowOf(body, 'Окно 5 ч');
   assert.equal(tone(session, 'Сдержано'), 'neutral');
   assert.match(session, /title="Расход сдержан: запас есть, но более длинное окно идёт ровно">Сдержано</);
-  assert.match(session, /<p class="web-quota-forecast">запас есть, но окно 7 дн\. идёт ровно — дожигать не нужно<\/p>/);
+  assert.match(session, /<p class="web-quota-forecast"[^>]*>запас есть, но окно 7 дн\. идёт ровно — дожигать не нужно<\/p>/);
   // No priority colour, priority word or leftover claim survives on the window; its balance, reset and burn rate stay.
   assert.doesNotMatch(session, /data-tone="priority"|Дожечь|приоритет расхода|сгорит при сбросе|выше равномерного/);
   assert.match(session, /web-quota-value">38\s%</);
-  assert.match(session, /<div class="web-quota-bar">/);
+  assert.match(session, /<div class="web-quota-bar" data-pace="held">/);
   assert.match(session, /aria-valuetext="38\s% · Расход сдержан: запас есть, но более длинное окно идёт ровно[^"]*"/);
   assert.match(session, /<div class="web-quota-row-meta"><time [^>]*>[^<]*2[^<]*<\/time><span>расход [^<]*%\/мин<\/span>/, 'the reset clock and the burn rate stay');
   // The week is simply even, and so are the models the held window governs: nothing in the card claims a priority.
@@ -80,7 +80,7 @@ test('a burn window that the steady longer window holds reads «Сдержано
   const english = primary(card('acct-claude', now, view, 'en'));
   assert.equal(tone(english, 'Held'), 'neutral');
   assert.match(english, /title="Spending priority held: a longer window is on pace, so there is no need to burn">Held</);
-  assert.match(english, /<p class="web-quota-forecast">surplus, but the weekly window is on pace — no need to burn<\/p>/);
+  assert.match(english, /<p class="web-quota-forecast"[^>]*>surplus, but the weekly window is on pace — no need to burn<\/p>/);
   assert.match(english, /aria-valuetext="38\s?% · Spending priority held[^"]*"/);
   assert.doesNotMatch(english, /Burn first|burn priority|data-tone="priority"|expires at reset/);
   // The Overview no longer ranks the account as a burn priority: it follows the accounts that burn, led by its even week.
@@ -97,7 +97,7 @@ test('a burn window that the steady longer window holds reads «Сдержано
   const led = new RegExp('<a [^>]*href="/quota\\?account=acct-claude"[\\s\\S]*?</a>').exec(page(heldView(windows => Object.assign(windows[1]!, { remaining: 60, lastRemaining: 60 }))))![0];
   assert.match(led, /Окно 5 ч/);
   assert.equal(tone(led, 'Сдержано'), 'neutral');
-  assert.match(led, /<span class="web-quota-bar">/);
+  assert.match(led, /<span class="web-quota-bar" data-pace="held">/);
   assert.match(led, /до сброса 2 ч/);
   assert.doesNotMatch(led, /Дожечь|data-tone="priority"/);
 });
@@ -182,7 +182,7 @@ test('aged evidence becomes unknown, a latched exhaustion holds until its reset,
   // A latch outlives its evidence validity (900 s) until the reset an hour after evaluation, in the row and the card header.
   const latched = card('acct-codex-done', later(1000));
   assert.equal(tone(primary(latched), 'Исчерпано'), 'error');
-  assert.match(latched, /web-panel-actions"><span[^>]*data-tone="error">Исчерпано</);
+  assert.match(latched, /web-panel-actions"><span[^>]*data-tone="error"[^>]*>Исчерпано</);
   const reset = primary(card('acct-codex-done', (pace.evaluatedAt + 3660) * 1000));
   assert.doesNotMatch(reset, /Исчерпано/);
   assert.match(reset, />Нет данных</);
@@ -215,7 +215,7 @@ test('the Overview orders accounts by what needs attention and shows the Claude 
   assert.doesNotMatch(claude, /data-tone="warning"/);
   // Conserve warns; without a reliable run-out it stays short of the run-out colour.
   assert.equal(tone(row('acct-opencode'), 'Беречь'), 'warning');
-  assert.match(row('acct-opencode'), /web-quota-bar" data-tone="warn"/);
+  assert.match(row('acct-opencode'), /web-quota-bar" data-pace="conserve" data-tone="warn"/);
   assert.doesNotMatch(row('acct-opencode'), /data-tone="error"/);
   assert.match(row('acct-codex-done'), /Исчерпано · до сброса 1 ч/);
   // Unknown evidence is neutral, says so with its age, and keeps the producer's reset clock.
@@ -231,7 +231,7 @@ test('the Overview orders accounts by what needs attention and shows the Claude 
   const aged = late(960);
   assert.deepEqual([...aged.matchAll(/href="\/quota\?account=([^"]+)"/g)].map(match => match[1]), ['acct-codex-done', 'acct-claude', 'acct-claude-low', 'acct-claude-stale', 'acct-glm', 'acct-codex', 'acct-opencode']);
   assert.match(aged, /data-tone="error"[^>]*>Исчерпано · до сброса 44 мин/);
-  assert.equal(aged.split('data-tone="neutral" title="Темп расхода неизвестен">Нет данных').length - 1, 6);
+  assert.equal(aged.split('data-tone="neutral" data-pace="unknown" title="Темп расхода неизвестен">Нет данных').length - 1, 6);
   assert.doesNotMatch(aged, /data-tone="(priority|warning)"/);
   assert.match(new RegExp('<a [^>]*href="/quota\\?account=acct-claude"[\\s\\S]*?</a>').exec(aged)![0], /темп неизвестен · до сброса 2 ч/);
   // A reset that passed is no countdown: the row waits for a sample.
@@ -289,7 +289,7 @@ test('the quota-only order leads with usable models and names every exclusion', 
   assert.equal(html.split('data-tone="priority"').length - 1, 2, 'one badge per provider row: Claude and GLM');
   // The order ages with the window evidence: badges go, rank, scores and exclusions stay.
   const aged = render(<QuotaOrder order={paceOrderView(pace, pace.evaluatedAt + 900)} />);
-  assert.doesNotMatch(aged, /data-tone|Дожечь|Беречь|Исчерпано<\/div>/);
+  assert.doesNotMatch(aged.replace(/<ul class="web-quota-legend"[\s\S]*?<\/ul>/, ''), /data-tone|Дожечь|Беречь|Исчерпано<\/div>/);
   assert.match(aged, /исключён: исчерпано/);
   assert.deepEqual([...aged.matchAll(/web-quota-order-head"><strong>([^<]+)<\/strong>/g)].map(match => match[1]),
     ['Подписка Claude', 'Z.AI GLM', 'Codex (ChatGPT)', 'OpenCode Go']);

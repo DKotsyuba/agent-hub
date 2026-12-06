@@ -13,11 +13,19 @@ import { EmptyState } from './empty';
 import { client, useRead } from './data';
 import { InfoDialog, InfoSection, Facts, ReadState, SegmentedFilter, useWebText } from './ui';
 
-/** Status-tone dot of each outcome; the text carries identity and the color only repeats it. */
+/** Tone of each outcome segment; the text carries identity and the colour only repeats it. */
 const OUTCOME_TONE: Record<TaskOutcomePart['name'], string> = {
   accepted_first_pass: 'good', accepted_after_rework: 'good', reworked: 'warning', rejected: 'error', replaced: 'error', failed: 'error',
   implicit_ok: 'active', unrated: 'neutral',
 };
+/** Verdict groups of the one-line outcome summary, in reading order: glyph, tone, label key and the outcomes it adds up. */
+const OUTCOME_SUMMARY: readonly { glyph: string; tone: string; key: string; names: readonly TaskOutcomePart['name'][] }[] = [
+  { glyph: '✓', tone: 'good', key: 'Outcome summary accepted', names: ['accepted_first_pass', 'accepted_after_rework'] },
+  { glyph: '↻', tone: 'warning', key: 'Outcome summary reworked', names: ['reworked'] },
+  { glyph: '✗', tone: 'error', key: 'Outcome summary rejected', names: ['rejected', 'replaced', 'failed'] },
+  { glyph: '·', tone: 'active', key: 'Outcome summary implicit', names: ['implicit_ok'] },
+  { glyph: '·', tone: 'neutral', key: 'Outcome summary unrated', names: ['unrated'] },
+];
 /** Counters under the tasks count, in display order; a zero counter is not shown. */
 const STATUSES = ['succeeded', 'failed', 'timed_out', 'cancelled', 'lost'] as const;
 
@@ -39,8 +47,26 @@ export function TasksNotice({ observation }: { observation: Observation | undefi
 }
 
 /** Displays one labelled metric and its optional provenance. */
-function TaskMetric({ label, value, note }: { label: string; value: string; note?: string }) {
+function TaskMetric({ label, value, note }: { label: string; value: string; note?: ReactNode }) {
   return <div className="task-metric"><span>{label}</span><strong>{value}</strong>{note && <small>{note}</small>}</div>;
+}
+
+/** Outcome of one group: a thin stacked bar whose segments carry tooltips, over a one-line verdict summary. */
+function TaskOutcome({ parts }: { parts: TaskOutcomePart[] }) {
+  const { label, n } = useWebText();
+  const total = parts.reduce((sum, part) => sum + part.count, 0);
+  const summary = OUTCOME_SUMMARY.map(item => ({ ...item, count: parts.filter(part => item.names.includes(part.name)).reduce((sum, part) => sum + part.count, 0) }))
+    .filter(item => item.count > 0);
+  const text = (item: (typeof summary)[number]) => fill(label(item.key), { count: n(item.count) });
+  return <div className="task-outcome">
+    <div className="task-outcome-bar" role="img" aria-label={label('Tasks outcome') + ': ' + summary.map(text).join(', ')}>
+      {parts.map(part => <i key={part.name} data-tone={OUTCOME_TONE[part.name]} style={{ flexGrow: part.count, flexBasis: 0 }}
+        title={label('Outcome ' + part.name) + ' · ' + n(part.count) + ' / ' + n(total)} />)}
+    </div>
+    <ul className="task-outcome-legend" aria-hidden="true">
+      {summary.map(item => <li key={item.key} data-tone={item.tone}><b>{item.glyph}</b>{text(item)}</li>)}
+    </ul>
+  </div>;
 }
 
 /** Renders task groups as sortable cards while the producing filters stay in the same toolbar. */
@@ -143,7 +169,7 @@ export function TaskCards({ data, filters }: { data: TaskStats; filters?: ReactN
           <TaskMetric label={label('Success rate')} value={group.success_rate === null ? '—' : percent(group.success_rate * 100)} />
           <TaskMetric label={label('Tasks score')} value={shown(group.outcome.mean_score, score)} />
           <TaskMetric label={label('Task duration')} value={taskDuration(wall.p50, units)} note={wall.p10 !== null && wall.p90 !== null
-            ? 'P10–P90 · ' + taskDuration(wall.p10, units) + ' – ' + taskDuration(wall.p90, units) : undefined} />
+            ? <>P10–P90 · <span className="nowrap">{taskDuration(wall.p10, units)}</span> – <span className="nowrap">{taskDuration(wall.p90, units)}</span></> : undefined} />
         </div>
         <div className="task-card-metrics task-card-secondary">
           <TaskMetric label={label('Cost per task')} value={shown(group.dist.cost_usd.p50, money)}
@@ -152,11 +178,7 @@ export function TaskCards({ data, filters }: { data: TaskStats; filters?: ReactN
           <TaskMetric label={label('Output + reasoning tokens')} value={shown(group.dist.output_tokens.p50, compact)}
             note={reasoning > 0 ? label('reasoning') + ' ' + compact.format(reasoning) : undefined} />
         </div>
-        {outcomes.length > 0 && <ul className="task-outcome-legend" aria-label={label('Tasks outcome')}>
-          {outcomes.map(part => <li key={part.name} data-tone={OUTCOME_TONE[part.name]}>
-            <i aria-hidden="true" />{label('Outcome ' + part.name)} {n(part.count)}
-          </li>)}
-        </ul>}
+        {outcomes.length > 0 && <TaskOutcome parts={outcomes} />}
       </article>;
     })}</div>
     <ul className="tasks-legend">

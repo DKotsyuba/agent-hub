@@ -22,10 +22,15 @@ test('renders sorted metric cards and a compact accessible sorting control', () 
   assert.doesNotMatch(html, /<thead|<summary/);
   const position = (model: string) => html.indexOf('>' + model + '</h3>');
   assert.ok(position('glm-5.4') < position('claude-sonnet-5-5'));
-  for (const pattern of [/Доля успешных/, /87,5\s*%/, /оценено 21 из 33/, /0,69/, /Время задачи/, /6 мин 50 с/,
-    /P10–P90 · 2 мин 3 с – 16 мин 24 с/, /0,31\s*\$/, /погрешность ~22\s*% · верхняя граница/,
-    /50\s*тыс\./, /Принято сразу [0-9]+/, /Отклонено [0-9]+/]) assert.match(html, pattern);
+  const text = html.replace(/<[^>]+>/g, '');
+  assert.match(text, /P10–P90 · 2 мин 3 с – 16 мин 24 с/);
+  for (const pattern of [/Успешность/, /87,5\s*%/, /оценено 21 из 33/, /0,69/, /Время задачи/, /6 мин 50 с/,
+    /0,31\s*\$/, /погрешность ~22\s*% · верхняя граница/,
+    /50\s*тыс\./, /[0-9]+ принято/, /[0-9]+ отклонено/]) assert.match(html, pattern);
   assert.equal(html.match(/aria-haspopup="dialog"/g)?.length, fixtureTaskGroups('model').length);
+  // One stacked bar per card whose segments carry the exact outcome in a tooltip.
+  assert.equal(html.match(/class="task-outcome-bar"/g)?.length, fixtureTaskGroups('model').filter(group => group.count > 0 && group.outcome.rated + group.outcome.pending + group.outcome.no_signal > 0).length);
+  assert.match(html, /title="Принято сразу · 12 \/ 33"|title="Принято сразу · [0-9]+ \/ [0-9]+"/);
 });
 
 test('labels missing data and keeps the selected grouping dimension and method', () => {

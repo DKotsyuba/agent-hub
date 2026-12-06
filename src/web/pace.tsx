@@ -132,6 +132,17 @@ function modelGroups(models: PaceOrderModelView[]) {
   return groups;
 }
 
+/** The colour of each pace status, named: one status, one colour, wherever a badge, bar or forecast shows it. */
+function PaceLegend() {
+  const { label } = useWebText();
+  const items: [string, string][] = [['burn', label('Pace burn')], ['conserve', label('Pace conserve')],
+    ['exhausted', label('Pace exhausted') + ' · ' + label('Pace projected run-out').toLocaleLowerCase()],
+    ['steady', label('Pace steady')], ['held', label('Pace held') + ' · ' + label('Pace unknown').toLocaleLowerCase()]];
+  return <ul className="web-quota-legend" aria-label={label('Pace colour legend')}>
+    {items.map(([pace, text]) => <li key={pace} data-pace={pace}><i aria-hidden="true" />{text}</li>)}
+  </ul>;
+}
+
 /** Optional per-provider additions to an order row: a chip next to the name, an action after it and content below the models. */
 export interface QuotaOrderRow { chip?: ReactNode; action?: ReactNode; below?: ReactNode }
 
@@ -164,6 +175,6 @@ export function QuotaOrder({ order, row, notice, extra }: {
         <span className="web-quota-order-state">{usable && badged(state) && <><PaceBadge state={state} />
           {window && <span className="web-quota-order-window">{label('Pace order window').replace('{window}', () => window)}</span>}</>}</span>
       </li>;
-    })}</ol><p className="web-muted web-quota-legend">{label('Pace colour legend')}</p></div>
+    })}</ol><PaceLegend /></div>
   </Panel>;
 }

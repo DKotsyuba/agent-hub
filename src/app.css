@@ -145,7 +145,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .eyebrow { color: var(--muted); font-size: 0.875rem; font-weight: 500; }
 .error-text { color: var(--danger); }
 .app-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100dvh; background: var(--canvas); }
-.skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px 20px; background: var(--background); border: 2px solid var(--primary); border-radius: 5px; }
+.skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px 20px; background: var(--background); border: 1px solid var(--border); border-radius: 5px; }
 .skip-link:focus { top: 12px; }
 .sidebar { display: flex; flex-direction: column; position: sticky; top: 0; height: 100dvh; padding: 29px 16px 20px; border-right: 1px solid var(--border); background: var(--rail); min-width: 0; overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 12px; padding-inline: 8px; font-size: 1.3125rem; font-weight: 650; letter-spacing: -0.6px; }
