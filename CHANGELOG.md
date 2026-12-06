@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-06
+
+### Added
+
+- Quota: each account card shows the owner title and the subscription e-mail, organization and plan published by Agent Quota 0.5.1.
+
 ## [0.4.7] - 2026-12-06
 
 ### Added
@@ -520,6 +526,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.8]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.8
 [0.4.7]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.7
 [0.4.6]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.6
 [0.4.5]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.5
