@@ -979,6 +979,7 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 /* Pace decisions share one palette-independent colour across all quota views. */
 [data-pace=burn] { --pace-colour: var(--status-burn); }
 [data-pace=conserve] { --pace-colour: var(--status-conserve); }
+[data-pace=fast] { --pace-colour: var(--status-fast); }
 [data-pace=exhausted] { --pace-colour: var(--status-exhausted); }
 [data-pace=steady] { --pace-colour: var(--status-steady); }
 [data-pace=held], [data-pace=unknown] { --pace-colour: var(--status-muted); }

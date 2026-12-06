@@ -1,6 +1,6 @@
 /** Pace presentation shared by the Quota cards, the Overview rows and the quota-only order.
  * The producer owns every state, threshold and score; this module only names and colours what it decided. */
-import { accountTitle, rateView, windowSeconds, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
+import { accountTitle, paceTooFast, rateView, windowSeconds, type PaceOrderModelView, type PaceOrderProvider, type PaceOrderProviderView, type PaceReserveView, type PaceState,
   type PaceWindowView, type RateEvidence, type RateView, type Tone } from '../../packages/view-model/src/index';
 import type { ReactNode } from 'react';
 import { Panel } from '../components/hub-primitives';
@@ -62,10 +62,11 @@ export function paceTone(tone: Tone): 'priority' | 'warn' | 'error' | undefined 
   return tone === 'priority' || tone === 'warn' || tone === 'error' ? tone : undefined;
 }
 
-/** Gives a forecasted run-out its own exhausted colour, without overriding an evidence hold. */
-export function paceColour(view: PaceWindowView | null): PaceState | 'held' {
+/** Gives a forecasted run-out its own colour, without overriding an evidence hold: red once usage crossed the even-spend marker,
+ * the orange "fast pace" while the balance the bar draws (`remaining`) is still at or above it. */
+export function paceColour(view: PaceWindowView | null, remaining?: number | null): PaceState | 'held' | 'fast' {
   if (!view) return 'unknown';
-  return view.held ? 'held' : view.runsOut ? 'exhausted' : view.state;
+  return view.held ? 'held' : paceTooFast(view, remaining) ? 'fast' : view.runsOut ? 'exhausted' : view.state;
 }
 
 const BADGE: Record<PaceState, { label: string; title: string; tone: 'priority' | 'neutral' | 'warning' | 'error' }> = {
@@ -83,24 +84,27 @@ const HELD = { label: 'Pace held', title: 'Pace held title', tone: 'neutral' } a
 export function paceTitle(state: PaceState, label: (key: string) => string, held = false) { return label(held ? HELD.title : BADGE[state].title); }
 
 /** The state badge: its text names the state, so the colour is never the only signal. A held burn reads "Held". */
-export function PaceBadge({ state, held = false, runsOut = false }: { state: PaceState; held?: boolean; runsOut?: boolean }) {
+export function PaceBadge({ state, held = false, runsOut = false, fast = false }: { state: PaceState; held?: boolean; runsOut?: boolean; fast?: boolean }) {
   const { label } = useWebText();
   const projected = runsOut && !held && state !== 'exhausted';
-  const badge = held ? HELD : projected ? { label: 'Pace projected run-out', title: 'Pace runs out before reset', tone: 'error' } : BADGE[state];
-  return <StatusBadge state={badge.label} tone={badge.tone} pace={held ? 'held' : runsOut ? 'exhausted' : state} title={label(badge.title)} />;
+  // `fast`: the run-out is projected but usage has not crossed the even-spend marker yet; red is kept for a crossed marker.
+  const badge = held ? HELD : projected && fast ? { label: 'Pace fast', title: 'Pace fast title', tone: 'fast' }
+    : projected ? { label: 'Pace projected run-out', title: 'Pace runs out before reset', tone: 'error' } : BADGE[state];
+  return <StatusBadge state={badge.label} tone={badge.tone} pace={held ? 'held' : projected && fast ? 'fast' : runsOut ? 'exhausted' : state} title={label(badge.title)} />;
 }
 
 /** Why a window's state holds, then what its valid reliable projection says; a thin or aged window states only that.
  * A burn every binding holds claims no priority and no leftover: it names the window that holds it. */
-export function paceForecast(view: PaceWindowView, text: Text, now: number) {
+export function paceForecast(view: PaceWindowView, text: Text, now: number, remaining?: number | null) {
   const { label, percent, n } = text;
   const points = (amount: number) => n(amount) + ' ' + label('pp');
   const duration = (seconds: number) => forecastDuration(seconds, label, n);
   const ahead = view.ahead === null ? [] : [label('Pace above even').replace('{amount}', points(view.ahead))];
   const behind = view.behind === null ? [] : [label('Pace below even').replace('{amount}', points(view.behind))];
   // Only a still-valid reliable projection may claim a leftover, a run-out or lasting until the reset.
+  const fast = paceTooFast(view, remaining);
   const projection = !view.reliable ? [] : view.runsOut
-    ? [label(view.runsOutAt !== null && view.runsOutAt > now ? 'Runs out in' : 'Pace runs out before reset')
+    ? [label(view.runsOutAt !== null && view.runsOutAt > now ? fast ? 'Pace fast runs out in' : 'Runs out in' : fast ? 'Pace fast runs out before reset' : 'Pace runs out before reset')
       .replace('{time}', duration(Math.max(0, (view.runsOutAt ?? now) - now))), paceBasis(windowRate(view.window), text)].filter((part): part is string => !!part)
     : [...(view.state === 'burn' && view.leftover !== null ? [label('Pace leftover').replace('{amount}', percent(view.leftover))] : []),
       label('Lasts until reset')];
@@ -165,7 +169,7 @@ function modelGroups(models: PaceOrderModelView[]) {
 /** The colour of each pace status, named: one status, one colour, wherever a badge, bar or forecast shows it. */
 function PaceLegend() {
   const { label } = useWebText();
-  const items: [string, string][] = [['burn', label('Pace burn')], ['conserve', label('Pace conserve')],
+  const items: [string, string][] = [['burn', label('Pace burn')], ['conserve', label('Pace conserve')], ['fast', label('Pace fast')],
     ['exhausted', label('Pace exhausted') + ' · ' + label('Pace projected run-out').toLocaleLowerCase()],
     ['steady', label('Pace steady')], ['held', label('Pace held') + ' · ' + label('Pace unknown').toLocaleLowerCase()]];
   return <ul className="web-quota-legend" aria-label={label('Pace colour legend')}>

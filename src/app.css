@@ -34,6 +34,7 @@
   --status-burn: oklch(0.70 0.15 250);
   --status-conserve: oklch(0.80 0.16 80);
   --status-exhausted: oklch(0.70 0.19 22);
+  --status-fast: oklch(0.74 0.17 52);
   --status-steady: oklch(0.92 0 0);
   --status-muted: oklch(0.67 0 0);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

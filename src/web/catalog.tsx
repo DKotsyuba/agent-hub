@@ -11,7 +11,7 @@ import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
-import { accountIdentityView, accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountIdentityView, accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceTooFast, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
 import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
@@ -183,7 +183,10 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
   const duration = (left: number) => forecastDuration(Math.max(0, left), label, n);
   const toReset = view ? view.toReset : legacy!.resetAt !== null && legacy!.resetAt > seconds ? legacy!.resetAt - seconds : null;
   const untilReset = toReset === null ? null : label('Time until reset').replace('{time}', duration(toReset));
-  const runsOut = view ? view.runsOut ? [label(view.runsOutAt !== null && view.runsOutAt > seconds ? 'Runs out in' : 'Pace runs out before reset')
+  // Ahead of the marker the bar draws, a projected run-out is a fast pace, not yet a shortfall.
+  const fast = view ? paceTooFast(view, value) : false;
+  const runsOut = view ? view.runsOut ? [label(view.runsOutAt !== null && view.runsOutAt > seconds ? fast ? 'Pace fast runs out in' : 'Runs out in'
+      : fast ? 'Pace fast runs out before reset' : 'Pace runs out before reset')
     .replace('{time}', duration((view.runsOutAt ?? seconds) - seconds)), paceBasis(windowRate(view.window), { label, n, tag })].filter(Boolean).join(' · ') : null
     : focus.rank === 1 ? label('Runs out in').replace('{time}', duration(focus.urgency)) : null;
   const state = view?.state;
@@ -199,9 +202,9 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
           <span className="sr-only">{label('Banked resets')} </span><RotateCcw aria-hidden="true" className="mr-1 size-3" />{n(credits.count)}
         </span>}
         {!view && account.latches.some(latch => latch.active) && focus.rank !== 0 && <StatusBadge state="exhausted" pace="exhausted" />}
-        {view && (state === 'burn' || state === 'conserve' || state === 'unknown' || view.runsOut) && <PaceBadge state={view.state} held={view.held !== null} runsOut={view.runsOut} />}
+        {view && (state === 'burn' || state === 'conserve' || state === 'unknown' || view.runsOut) && <PaceBadge state={view.state} held={view.held !== null} runsOut={view.runsOut} fast={fast} />}
         {value === null ? <span className="web-muted">{label('quota unknown')}</span> : <span className="web-quota-value">{percent(value)}</span>}</span></span>
-    {value !== null && <span className="web-quota-bar" data-pace={view ? paceColour(view) : undefined} data-tone={view ? paceTone(view.tone) : stale ? undefined : legacy!.tone}>
+    {value !== null && <span className="web-quota-bar" data-pace={view ? paceColour(view, value) : undefined} data-tone={view ? paceTone(view.tone) : stale ? undefined : legacy!.tone}>
       <Progress value={Math.max(0, Math.min(value, 100))} aria-label={title + ' · ' + window + ' · ' + label('Remaining')}
         aria-valuetext={percent(value) + (view ? ' · ' + paceTitle(view.state, label, view.held !== null) : '')
           + (even === null ? '' : ' · ' + label('Expected remaining') + ' ' + percent(even))} />
@@ -209,7 +212,7 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
         style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }} />}
     </span>}
     {(value !== null || view) && <span className="web-quota-brief-line web-quota-brief-meta"><span>{window}</span>
-      {view ? <span data-pace={paceColour(view)} data-tone={view.runsOut || state === 'exhausted' ? 'error' : undefined}
+      {view ? <span data-pace={paceColour(view, value)} data-tone={(view.runsOut && !fast) || state === 'exhausted' ? 'error' : undefined}
           title={toReset === null ? undefined : label('Reset') + ' · ' + clock((seconds + toReset) * 1000)}>{hint}</span>
         : stale ? <StatusBadge state="Stale" />
           : <span data-tone={focus.rank <= 1 ? 'error' : undefined} title={legacy!.resetAt === null || untilReset === null ? undefined : label('Reset') + ' · ' + clock(legacy!.resetAt * 1000)}>
@@ -366,7 +369,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const untilReset = judged || !usable || forecast.exhaust.kind !== 'runs_out' || reset === null || reset <= seconds ? null
     : label('Time until reset').replace('{time}', forecastDuration(reset - seconds, label, n));
   const forecastText = judged
-    ? [pace!.exclusion, view ? paceForecast(view, text, seconds) : label('Quota pace unknown')].filter(Boolean).join(' · ')
+    ? [pace!.exclusion, view ? paceForecast(view, text, seconds, shown) : label('Quota pace unknown')].filter(Boolean).join(' · ')
     : forecast && (usable ? [note, exhaustion, untilReset].filter(Boolean).join(' · ') : label('Forecast unknown'));
   // A run-out names the rate it rests on; the recent rate is a second muted note only when it differs noticeably.
   const runsOut = judged ? !!view?.runsOut && view.reliable : usable && forecast.exhaust.kind === 'runs_out';
@@ -380,10 +383,10 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const resetMs = resetAt !== null && Math.abs(resetAt * 1000) <= 8.64e15 ? resetAt * 1000 : null;
   return <div className="web-quota-row" data-stale={stale || undefined}>
     <div className="web-quota-row-heading"><strong>{title}</strong>
-      <span className="web-quota-reading">{judged ? <PaceBadge state={view?.state ?? 'unknown'} held={!!view?.held} runsOut={view?.runsOut} /> : riskVisible && <StatusBadge state={risk} />}
+      <span className="web-quota-reading">{judged ? <PaceBadge state={view?.state ?? 'unknown'} held={!!view?.held} runsOut={view?.runsOut} fast={!!view && paceTooFast(view, shown)} /> : riskVisible && <StatusBadge state={risk} />}
         <span className="web-quota-value">{shown !== null ? percent(shown) : label('Unknown')}</span></span></div>
     {shown === null ? <div className="web-quota-track" aria-hidden="true" /> :
-      <div className="web-quota-bar" data-pace={judged ? paceColour(view) : undefined} data-tone={tone}>
+      <div className="web-quota-bar" data-pace={judged ? paceColour(view, shown) : undefined} data-tone={tone}>
         <Progress value={Math.max(0, Math.min(shown, 100))} aria-label={title + ' · ' + label('Remaining')}
           aria-valuetext={percent(shown) + (judged ? ' · ' + paceTitle(view?.state ?? 'unknown', label, !!view?.held) : '')
             + (even === null ? '' : ' · ' + label('Expected remaining') + ' ' + percent(even))} />
@@ -391,7 +394,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
           style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }}
           title={label('Expected remaining') + ' ' + percent(even)} />}
       </div>}
-    {forecastText && <p className="web-quota-forecast" data-pace={judged ? paceColour(view) : undefined} data-tone={judged ? tone : usable ? forecast?.tone : undefined}
+    {forecastText && <p className="web-quota-forecast" data-pace={judged ? paceColour(view, shown) : undefined} data-tone={judged ? tone : usable ? forecast?.tone : undefined}
       title={untilReset ? clock(resetMs) : undefined}>{forecastText}</p>}
     {recentNote && <p className="web-quota-forecast web-quota-rate-recent">{recentNote}</p>}
     <div className="web-quota-row-meta">

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { quotaPace as decodePaceDto } from '../../domain/src/index.ts';
 import {
   PACE_TONE, paceAccount, paceAccountFocus, paceBinding, paceDto, paceForSnapshot, paceForView, paceHeldBy, paceOrderView, paceReserveView, paceRunOut,
-  paceWindow, paceWindowView, rateView,
+  paceTooFast, paceWindow, paceWindowView, rateView,
   projectQuotaPace, quotaPace, quotaSnapshot, quotaSummary, observeOnlyProviders, type PaceAccount, type PaceBinding, type PaceWindow, type QuotaPace,
 } from '../src/index.ts';
 import { pace, paceAt, paceResult, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
@@ -232,6 +232,31 @@ function judged(extra: Partial<PaceWindow> = {}): PaceWindow {
     ratio: 1, surplus: 0, burn: 1, projectedLeft: 50, projection: 'reliable', basis: 'projection', score: 1, ...extra,
   };
 }
+test('a projected run-out is a fast pace while the balance is at or above the even-spend marker, a shortfall only below it', () => {
+  const view = (extra: Partial<PaceWindow>) => paceWindowView(judged({ paceState: 'conserve', reason: 'runs_out_before_reset', projection: 'reliable', projectedLeft: -4.5,
+    runoutAt: NOW + 5400, ...extra }), NOW);
+  // 66 % left with the marker at 48 %: ahead of the marker.
+  const ahead = view({ remaining: 66, lastRemaining: 66, evenRemaining: 48, surplus: 18 });
+  assert.equal(ahead.runsOut, true);
+  assert.equal(paceTooFast(ahead), true);
+  // Exactly on the marker is not yet crossed.
+  assert.equal(paceTooFast(view({ remaining: 48, evenRemaining: 48, surplus: 0 })), true);
+  // Below the marker the usage crossed it: the shortfall stays.
+  const behind = view({ remaining: 30, lastRemaining: 30, evenRemaining: 48, surplus: -18 });
+  assert.equal(behind.runsOut, true);
+  assert.equal(paceTooFast(behind), false);
+  // The balance the bar draws decides, not a second copy of it.
+  assert.equal(paceTooFast(ahead, 40), false);
+  assert.equal(paceTooFast(behind, 60), true);
+  // No projected run-out, no marker, a held burn and an exhausted window never take the status.
+  assert.equal(paceTooFast(view({ remaining: 66, evenRemaining: 48, projectedLeft: 5, runoutAt: null })), false);
+  assert.equal(paceTooFast(view({ remaining: 66, evenRemaining: null })), false);
+  assert.equal(paceTooFast(view({ paceState: 'exhausted', remaining: 66, evenRemaining: 48 })), false);
+  assert.equal(paceTooFast(view({ projection: 'insufficient_history', remaining: 66, evenRemaining: 48 })), false);
+  assert.equal(paceTooFast(paceWindowView(judged({ remaining: 66, evenRemaining: 48 }), NOW + 901)), false, 'aged evidence');
+  assert.equal(paceTooFast({ ...ahead, held: { lane: 'primary', source: 'fixture-source', window: 'five_hour' } }), false);
+});
+
 const UNKNOWN: Partial<PaceWindow> = { paceState: 'unknown', reason: 'stale_observation', remaining: null, surplus: null, projectedLeft: null, projection: 'unavailable', score: null };
 /** Window name, rank and urgency of the window that represents the account. */
 function focusOf(...windows: PaceWindow[]) {
