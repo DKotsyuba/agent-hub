@@ -77,14 +77,23 @@ function useBytes() {
 /** Width and baseline of the sparkline drawing. */
 const SPARK = { width: 120, base: 31, height: 29 } as const;
 
+/** Vertical ranges a sparkline may use; the smallest one that holds the peak keeps low, steady usage readable. */
+export const SPARK_TOPS = [10, 25, 50, 100] as const;
+
+/** Picks the smallest range that keeps the peak of the series below 75% of the chart height, clear of the caption. */
+export function sparkTop(points: readonly SystemPoint[], pick: (point: SystemPoint) => number): number {
+  const peak = Math.max(0, ...points.map(pick));
+  return SPARK_TOPS.find(top => peak <= top * .75) ?? 100;
+}
+
 /**
- * Builds the sparkline line and area paths. Available history is stretched across the full width;
- * a single point is a flat line and no history is no path.
+ * Builds the sparkline line and area paths for a 0..`top` range (default 0..100). Available history is stretched
+ * across the full width; a single point is a flat line and no history is no path.
  */
-export function sparkPaths(points: readonly SystemPoint[], pick: (point: SystemPoint) => number): { line: string; area: string } | null {
+export function sparkPaths(points: readonly SystemPoint[], pick: (point: SystemPoint) => number, top = 100): { line: string; area: string } | null {
   if (!points.length) return null;
   const first = points[0].at, span = points.at(-1)!.at - first;
-  const y = (value: number) => (SPARK.base - Math.max(0, Math.min(100, value)) / 100 * SPARK.height).toFixed(1);
+  const y = (value: number) => (SPARK.base - Math.max(0, Math.min(100, value / top * 100)) / 100 * SPARK.height).toFixed(1);
   const coordinates = points.length === 1 || span <= 0
     ? [[0, y(pick(points.at(-1)!))], [SPARK.width, y(pick(points.at(-1)!))]]
     : points.map(point => [(point.at - first) / span * SPARK.width, y(pick(point))]);
@@ -92,14 +101,18 @@ export function sparkPaths(points: readonly SystemPoint[], pick: (point: SystemP
   return { line, area: line + ` L ${SPARK.width} ${SPARK.base} L 0 ${SPARK.base} Z` };
 }
 
-/** Draws a 0..100 series over the available history. */
+/** Draws a series over the available history; a caption names the range when it is narrower than 0–100%. */
 function Sparkline({ points, pick, title }: { points: readonly SystemPoint[]; pick: (point: SystemPoint) => number; title: string }) {
-  const paths = sparkPaths(points, pick);
-  return <svg className="system-spark" viewBox={`0 0 ${SPARK.width} 32`} preserveAspectRatio="none" role="img" aria-label={title}>
-    <path className="system-spark-base" d={`M 0 ${SPARK.base} H ${SPARK.width}`} vectorEffect="non-scaling-stroke" />
-    {paths && <path className="system-spark-area" d={paths.area} />}
-    {paths && <path className="system-spark-line" d={paths.line} vectorEffect="non-scaling-stroke" />}
-  </svg>;
+  const top = sparkTop(points, pick);
+  const paths = sparkPaths(points, pick, top);
+  return <div className="system-spark-box">
+    <svg className="system-spark" data-collecting={points.length < 2 || undefined} viewBox={`0 0 ${SPARK.width} 32`} preserveAspectRatio="none" role="img" aria-label={title}>
+      <path className="system-spark-base" d={`M 0 ${SPARK.base} H ${SPARK.width}`} vectorEffect="non-scaling-stroke" />
+      {paths && <path className="system-spark-area" d={paths.area} />}
+      {paths && <path className="system-spark-line" d={paths.line} vectorEffect="non-scaling-stroke" />}
+    </svg>
+    {top < 100 && points.length > 1 && <span className="system-spark-scale" aria-hidden="true">{'0–' + top + '\u00a0%'}</span>}
+  </div>;
 }
 
 /** One totals tile. */

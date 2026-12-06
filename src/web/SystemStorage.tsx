@@ -311,8 +311,8 @@ export function DockerPanel({ fixture }: { fixture: boolean }) {
   return <div className="system-collector">
     {read.error && <p className="web-warning" role="status">{label(read.error)}</p>}
     <div className="web-metrics">{tiles.map(tile => <div className="web-metric" key={tile.name}>
-      <span>{label(tile.name)}</span><strong>{tile.value}</strong>
-      {tile.hint && <span className="nowrap">{tile.hint}</span>}
+      <span title={label(tile.name)}>{label(tile.name)}</span><strong title={tile.value}>{tile.value}</strong>
+      {tile.hint && <span className="nowrap" title={tile.hint}>{tile.hint}</span>}
     </div>)}</div>
     <DockerActionsProvider run={run} memberName={memberName}>
       <Tabs defaultValue="projects" className="docker-tabs">
