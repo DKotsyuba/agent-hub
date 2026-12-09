@@ -11,13 +11,14 @@ import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
-import { accountIdentityView, accountTitle, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceTooFast, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountIdentityView, accountTitle, failingAccounts, leadFailure, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceTooFast, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
 import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
 import { formatRate } from './format';
 import { forecastDuration, PaceBadge, paceBasis, paceColour, paceForecast, paceRecentNote, PaceReserveLine, paceTitle, paceTone, quotaWindowName, windowRate } from './pace';
 import { QuotaPriorityOrder } from './priority';
+import { ProbeFailureAttention, ProbeFailureBadge, useProbeText } from './probe-failure';
 import { PlanLine, usePlanList, type PlanSource } from './plan';
 import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, PageInfo, SourceInfo, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, StatusBadge, Text, useWebText } from './ui';
 
@@ -60,7 +61,9 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
       const openPools = pools.value;
       const snapshot = quota.value?.data.snapshot;
       const pace = paceForSnapshot(quota.value?.data.pace, snapshot);
+      const failing = failingQuotaAccounts(snapshot && projectQuotaSnapshot(snapshot), quota.value?.data.status && projectQuotaStatus(quota.value.data.status), label);
       return <>
+        <ProbeFailureAttention accounts={failing} now={now} />
         <SystemOverviewWidget info={totals => <PageInfo><SourceInfo heading={label('Overview')} items={observations} topic="overview">
           {totals && <InfoSection title="System overview">{totals}</InfoSection>}
           {bridgeLink}
@@ -122,6 +125,16 @@ function quotaAccountTitles(snapshot: QuotaSnapshot, label: (text: string) => st
   });
 }
 
+/** The accounts whose probe is failing, each with the title the Quota page shows; an account the snapshot lacks is named by its provider. */
+function failingQuotaAccounts(snapshot: QuotaSnapshot | null | undefined, status: ReturnType<typeof projectQuotaStatus> | null | undefined, label: (text: string) => string) {
+  const titles = snapshot ? quotaAccountTitles(snapshot, label) : [];
+  return failingAccounts(snapshot?.accounts ?? [], status).map(item => {
+    const index = snapshot?.accounts.findIndex(account => account.account === item.account) ?? -1;
+    const named = index >= 0 ? titles[index]! : null;
+    return { ...item, title: named ? named.title + (named.discriminator ? ' · ' + named.discriminator : '') : label(accountTitle(item.account, item.provider ? [item.provider] : [])) };
+  });
+}
+
 /** The window that represents an account in the Overview, with the legacy forecast or the producer's pace view of it. */
 interface BriefFocus { window: QuotaAccount['windows'][number]; rank: number; urgency: number; legacy: QuotaFocus | null; pace: PaceFocus | null }
 
@@ -172,6 +185,9 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
   account: QuotaAccount; title: string; discriminator?: string; focus: BriefFocus; now: number;
 }) {
   const { label, percent, n, clock, tag } = useWebText();
+  const { clause } = useProbeText();
+  // While a probe fails the numbers are old: they are dimmed and the failure replaces the "stale" reading.
+  const failure = leadFailure(account.probeFailures ?? []);
   const legacy = focus.pace ? null : focus.legacy!.forecast;
   const view = focus.pace?.view ?? null;
   // Pace is authoritative for a window the producer judged: its state and colour replace the legacy risk forecast.
@@ -194,7 +210,7 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
     : state === 'unknown' ? label('Quota pace unknown') + (untilReset ? ' · ' + untilReset : '') : untilReset ?? label('Reset unknown')
     : focus.rank === 0 && untilReset ? label('Exhausted') + ' · ' + untilReset : untilReset ?? label(focus.rank === 0 ? 'Exhausted' : 'Reset unknown'));
   const credits = quotaResetCredits(account.resetCredits);
-  return <Link className="web-quota-brief" href={href('/quota', { account: account.account })} data-stale={stale || undefined}>
+  return <Link className="web-quota-brief" href={href('/quota', { account: account.account })} data-stale={stale && !failure || undefined} data-failing={failure ? '' : undefined}>
     <span className="web-quota-brief-line"><strong>{title}{discriminator && <span className="web-muted"> · {discriminator}</span>}</strong>
       <span className="web-quota-reading">
         {credits.count !== null && credits.count > 0 && <span className={badgeVariants({ variant: 'outline', className: 'shrink-0 whitespace-nowrap' })}
@@ -211,8 +227,8 @@ function OverviewQuotaRow({ account, title, discriminator, focus, now }: {
       {even !== null && <span className="web-quota-pace-marker" aria-hidden="true"
         style={{ insetInlineStart: `clamp(1px, ${even}%, calc(100% - 1px))` }} />}
     </span>}
-    {(value !== null || view) && <span className="web-quota-brief-line web-quota-brief-meta"><span>{window}</span>
-      {view ? <span data-pace={paceColour(view, value)} data-tone={(view.runsOut && !fast) || state === 'exhausted' ? 'error' : undefined}
+    {(value !== null || view || failure) && <span className="web-quota-brief-line web-quota-brief-meta"><span>{window}</span>
+      {failure ? <span data-tone="error" className="web-probe-clause">{clause(failure, now)}</span> : view ? <span data-pace={paceColour(view, value)} data-tone={(view.runsOut && !fast) || state === 'exhausted' ? 'error' : undefined}
           title={toReset === null ? undefined : label('Reset') + ' · ' + clock((seconds + toReset) * 1000)}>{hint}</span>
         : stale ? <StatusBadge state="Stale" />
           : <span data-tone={focus.rank <= 1 ? 'error' : undefined} title={legacy!.resetAt === null || untilReset === null ? undefined : label('Reset') + ' · ' + clock(legacy!.resetAt * 1000)}>
@@ -342,8 +358,10 @@ type WindowForecast = ReturnType<typeof quotaWindowForecast> & { burn: number | 
 type RowPace = { view: PaceWindowView | null; marker?: boolean; exclusion?: string };
 
 /** Compact quota line keeps the measured value, reset time, and freshness together. */
-function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
+function QuotaRow({ title, value, reset, now, state, risk, forecast, pace, failing = false }: {
   title: string; value: number | null; reset: number | null; now: number; state?: string; risk: string; forecast?: WindowForecast; pace?: RowPace;
+  /** A probe of this window's source is failing: its numbers are dimmed and the card's failure badge explains them. */
+  failing?: boolean;
 }) {
   const text = useWebText();
   const { label, clock, percent, tag, n } = text;
@@ -381,7 +399,7 @@ function QuotaRow({ title, value, reset, now, state, risk, forecast, pace }: {
   const riskVisible = !judged && (forecast ? usable && ['low', 'medium', 'high'].includes(risk)
     : value !== null && ['medium', 'high', 'critical'].includes(risk));
   const resetMs = resetAt !== null && Math.abs(resetAt * 1000) <= 8.64e15 ? resetAt * 1000 : null;
-  return <div className="web-quota-row" data-stale={stale || undefined}>
+  return <div className="web-quota-row" data-stale={stale && !failing || undefined} data-failing={failing || undefined}>
     <div className="web-quota-row-heading"><strong>{title}</strong>
       <span className="web-quota-reading">{judged ? <PaceBadge state={view?.state ?? 'unknown'} held={!!view?.held} runsOut={view?.runsOut} fast={!!view && paceTooFast(view, shown)} /> : riskVisible && <StatusBadge state={risk} />}
         <span className="web-quota-value">{shown !== null ? percent(shown) : label('Unknown')}</span></span></div>
@@ -442,6 +460,11 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
     return binding ? { binding, view: governing ? paceWindowView(governing, seconds, pace) : null } : undefined;
   });
   const reserve = paceReserveView(pace);
+  // A failing probe dims the windows of its source (all of them when none carries that source) and replaces their "stale" reading.
+  const failures = account.probeFailures ?? [];
+  const failingSource = (window: QuotaAccount['windows'][number]) => failures.some(item => item.source === window.source)
+    || failures.length > 0 && !windows.some(other => failures.some(item => item.source === other.source));
+  const failing = windows.map(failingSource);
   // Pace ages an exhaustion with its evidence, so a reset that passed clears it; the legacy snapshot only knows
   // the state it was published with. A window the producer did not judge keeps the legacy reading.
   const emptyWindow = (i: number) => samples[i].remaining === 0 && !samples[i].stale && windows[i].validUntil !== null;
@@ -452,10 +475,13 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
     {(observeOnly(account) || observeOnly(pace)) && <StatusBadge state="Observe only" tone="neutral" title={label('Observe only title')} />}
     {discriminator && <span className="web-muted web-account-discriminator" title={account.account}>{discriminator}</span>}
     {exhausted && <StatusBadge state="exhausted" pace="exhausted" />}
-    <InfoDialog title={title} health={samples.some(sample => sample.stale) ? 'warning' : undefined}>
+    <InfoDialog title={title} health={failures.length ? 'error' : samples.some(sample => sample.stale) ? 'warning' : undefined}>
       <InfoSection title="Technical evidence">
         <Facts rows={[['Account', account.account], ...([['Email', raw?.email], ['Organization', raw?.organization], ['Subscription plan', raw?.plan],
           ['Identity source', raw?.source]] as const).filter(([, value]) => value).map(([name, value]): [string, string] => [name, value!])]} />
+        {failures.map((item, i) => <section className="web-subcard" key={'failure' + i}><h3>{label('Probe failure title')}</h3>
+          <Facts rows={[['Probe source', item.source], ['Probe code', item.code], ['Probe since', quotaClock(item.since)],
+            ['Probe updated', quotaClock(item.updatedAt)], ['Probe login hint', item.loginHint]]} /></section>)}
         {!!account.advice.length && <><h3>{label('Producer advice')}</h3>{account.advice.map((advice, i) => <Text key={i}>{advice}</Text>)}</>}
         {windows.map((window, i) => <section className="web-subcard" key={i}><h3>{[window.pool, window.source, window.window].join(' · ')}</h3>
           <Facts rows={[[ 'Last sample', quotaClock(window.observedAt)], ['Valid until', quotaClock(window.validUntil)],
@@ -473,6 +499,7 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
     </InfoDialog>
   </div>}>
     <div className="web-panel-body" ref={body}>
+      {failures.length > 0 && <ProbeFailureBadge failures={failures} now={now} />}
       {identity && <AccountIdentity details={identity.details} />}
       <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
         reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
@@ -481,7 +508,8 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
       {windows.length === 0 && <EmptyState title="No account windows reported" />}
       {windows.map((window, i) => <QuotaRow key={i} title={quotaWindowName(window, label, windows.some(other => other !== window && other.window === window.window && !other.lane.startsWith('model:')))}
         value={samples[i].remaining} reset={samples[i].resetAt} now={now} risk={window.risk} forecast={samples[i]}
-        state={judged[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined} />)}
+        state={judged[i] || failing[i] ? undefined : samples[i].stale ? 'Stale' : undefined} pace={judged[i] ? { view: judged[i]! } : undefined}
+        failing={failing[i]} />)}
       {/* The producer's risk advice restates the legacy forecast; pace already says whether to burn or conserve. */}
       {!pace && [...new Set(account.advice.map(quotaAdviceKind))].map(kind => kind && <p key={kind} className="web-muted web-quota-advice">{label(kind)}</p>)}
 

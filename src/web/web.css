@@ -1142,3 +1142,22 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 
 /* A tool call's argument preview takes the rest of its row and truncates there. */
 .web-tool-row summary code { display: block; flex: 1 1 0; }
+
+/* Failed credential probe (Agent Quota 0.5.2): a prominent badge on the account card, an attention row on Overview, and dimmed numbers. */
+.web-probe-failure, .web-probe-attention { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 7px; min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--background));
+  overflow-wrap: anywhere; font-size: .875rem; line-height: 1.35; }
+.web-probe-failure > svg, .web-probe-attention > svg { flex: none; margin-top: 2px; }
+.web-probe-failure-body { display: grid; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.web-probe-failure-line { display: grid; gap: 1px; }
+.web-probe-failure-line > strong { font-weight: 650; }
+.web-probe-failure-hint { font-size: .8125rem; opacity: .9; }
+.web-probe-attention { margin-block: var(--web-gap); }
+.web-probe-attention:hover { background: color-mix(in srgb, var(--danger) 14%, var(--background)); }
+.web-probe-attention-item { white-space: normal; }
+.web-quota-row[data-failing] > * { opacity: .75; }
+.web-quota-row[data-failing] .web-quota-bar, .web-quota-row[data-failing] .web-quota-track { filter: grayscale(1); opacity: .6; }
+.web-quota-row[data-failing] .web-quota-value { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent); }
+.web-quota-brief[data-failing] .web-quota-bar, .web-quota-brief[data-failing] .web-quota-value { opacity: .5; filter: grayscale(1); }
+.web-quota-brief .web-probe-clause { color: var(--danger); font-weight: 600; }
+.web-panel-body > .web-probe-failure { margin-bottom: 4px; }

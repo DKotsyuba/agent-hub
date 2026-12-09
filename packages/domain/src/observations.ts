@@ -141,6 +141,48 @@ export function accountIdentity(value: unknown): AccountIdentity | undefined {
   return Object.keys(identity).length ? identity : undefined;
 }
 
+/** Longest probe-failure code or source kept; the allowlisted codes are far shorter, so a longer value is not a producer code. */
+const FAILURE_TEXT_MAX = 120;
+/** One failed credential probe of an account (Agent Quota 0.5.2), with epoch-millisecond clocks. `code` is open: an unknown one is a generic failure.
+ * `loginHint` is the owner's own text from the Quota configuration; `source` and `updatedAtMs` are absent when the producer omits them. */
+export type ProbeFailure = { code: string; sinceMs: number; source?: string; updatedAtMs?: number; loginHint?: string };
+/** A failed probe named by account in the service status. */
+export type StatusProbeFailure = ProbeFailure & { account: string; provider?: string };
+
+/** Reads one optional bounded, trimmed string; anything else is absent. */
+function failureText(value: unknown, max: number): string | undefined {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  return trimmed && trimmed.length <= max ? trimmed : undefined;
+}
+/** Reads one optional epoch-millisecond clock; anything else is absent. */
+function failureClock(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+/** Reads one failure of the Hub DTO, or null when its code or `since` clock is unusable. */
+function failureOf(value: unknown): ProbeFailure | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>, code = failureText(raw.code, FAILURE_TEXT_MAX), sinceMs = failureClock(raw.sinceMs);
+  if (!code || sinceMs === undefined) return null;
+  const source = failureText(raw.source, FAILURE_TEXT_MAX), updatedAtMs = failureClock(raw.updatedAtMs), loginHint = failureText(raw.loginHint, IDENTITY_TEXT_MAX);
+  return { code, sinceMs, ...source ? { source } : {}, ...updatedAtMs === undefined ? {} : { updatedAtMs }, ...loginHint ? { loginHint } : {} };
+}
+/** Reads an account's optional `probeFailures` tolerantly: unusable entries are dropped and an empty list is absent, so a
+ * malformed failure never hides the account's windows. */
+export function accountProbeFailures(value: unknown): ProbeFailure[] | undefined {
+  const list = Array.isArray(value) ? value.flatMap(item => failureOf(item) ?? []) : [];
+  return list.length ? list : undefined;
+}
+/** Reads the service status's optional `probeFailures`, each naming its account; same tolerance as {@link accountProbeFailures}. */
+export function statusProbeFailures(value: unknown): StatusProbeFailure[] | undefined {
+  const list = Array.isArray(value) ? value.flatMap((item): StatusProbeFailure[] => {
+    const failure = failureOf(item), account = failureText((item as Record<string, unknown> | null)?.account, IDENTITY_TEXT_MAX);
+    if (!failure || !account) return [];
+    const provider = failureText((item as Record<string, unknown>).provider, FAILURE_TEXT_MAX);
+    return [{ ...failure, account, ...provider ? { provider } : {} }];
+  }) : [];
+  return list.length ? list : undefined;
+}
+
 /** Account projection with advice and technical detail. */
 const quotaAccount = object({
   account: text, models: array(quotaModel), windows: array(quotaWindow), latches: array(quotaLatch), advice: array(text),
@@ -151,6 +193,8 @@ const quotaAccount = object({
   plan: optionalAccountPlan,
   /** Which subscription the account is (Agent Quota 0.5.x); absent when unknown. */
   identity: accountIdentity,
+  /** Failed credential probes of the account (Agent Quota 0.5.2); absent when nothing failed or the service is older. */
+  probeFailures: accountProbeFailures,
 });
 
 /** The plan of a snapshot account, in Hub field names. */
@@ -181,6 +225,8 @@ const quotaStatus = object({
   external: array(object({
     account: text, provider: text, source: text, acceptedAtMs: nullable(count), revision: nullable(count),
   })),
+  /** The last failed probe per account and source (Agent Quota 0.5.2); absent when nothing failed or the service is older. */
+  probeFailures: statusProbeFailures,
 });
 
 /** Pace state of a window, binding or ranked model. The producer owns every threshold behind it. */

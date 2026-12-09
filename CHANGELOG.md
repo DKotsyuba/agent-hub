@@ -4,6 +4,13 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-09
+
+### Added
+
+- Quota: an account whose credential probe fails (Agent Quota 0.5.2 `probe_failures`) shows a prominent badge on its card — «Разлогинен с HH:MM — нужен вход» with the owner's login hint when the provider ended the login, «Ошибка сбора данных: <причина>» with the start time for any other code — and its stale numbers are dimmed instead of reading «Устарело».
+- Overview and the terminal UI: one attention row lists the accounts with a failing probe; the terminal Quota page shows `[LOGGED OUT]` / `[FAILING]` and the failure line on the account card. A Quota without the field renders as before.
+
 ## [0.4.12] - 2026-12-06
 
 ### Fixed
@@ -550,6 +557,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.13]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.13
 [0.4.12]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.12
 [0.4.11]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.11
 [0.4.10]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.10
