@@ -9,3 +9,4 @@ export * from './priority.ts';
 export * from './plan.ts';
 export * from './system.ts';
 export * from './tasks.ts';
+export * from './memory.ts';

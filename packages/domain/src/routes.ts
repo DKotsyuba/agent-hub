@@ -3,6 +3,7 @@ import { API_PREFIX, API_VERSION, PAGE_LIMITS, opaque, pagedResponse, resourceId
 import { INTERVALS, detailScope, topic } from './events.ts';
 import { modelSeries, modelStats, speedBucket, speedGrouping, speedWindow, statsLabel } from './model-speed.ts';
 import { taskGrouping, taskStats, taskWindow } from './tasks.ts';
+import { MEMORY_SEARCH, memoryOverview, memorySearch } from './memory.ts';
 import { bridgeIncident, heldMessages, overview, quota } from './observations.ts';
 import { POOL_SECTIONS, poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from './pools.ts';
 import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionHistory, sessionResult } from './sessions.ts';
@@ -25,6 +26,7 @@ export const API_ROUTES = {
   pools: '/pools', pool: '/pools/:id', poolSection: '/pools/:id/sections/:section',
   poolHistory: '/pools/:id/history', poolContent: '/pools/:id/content/:field',
   poolRecord: '/pools/:id/records/:record', modelSpeed: '/model-speed', modelSpeedSeries: '/model-speed/series', tasks: '/tasks',
+  memory: '/memory', memorySearch: '/memory/search',
   quota: '/quota', system: '/system', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
 } as const;
 
@@ -39,6 +41,7 @@ export const API_RESPONSES = {
   pools: pagedResponse(pools), pool: response(poolDetail), poolSection: pagedResponse(poolSection),
   poolHistory: pagedResponse(poolHistory), poolContent: pagedResponse(poolContent), poolRecord: pagedResponse(poolRecord),
   modelSpeed: response(nullable(modelStats)), modelSpeedSeries: response(nullable(modelSeries)), tasks: response(nullable(taskStats)),
+  memory: response(nullable(memoryOverview)), memorySearch: response(nullable(memorySearch)),
   quota: response(quota), system: response(nullable(systemSnapshot)),
   incidents: pagedResponse(object({ items: array(bridgeIncident) })), held: response(heldMessages),
 } as const;
@@ -165,6 +168,14 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
     case 'tasks': return done(route, {
       window: get('window', taskWindow) ?? '7d', group_by: get('group_by', taskGrouping) ?? 'model',
     });
+    case 'memory': return done(route, {});
+    case 'memorySearch': {
+      const q = get('q', search);
+      const k = get('k', integer) ?? MEMORY_SEARCH.default;
+      if (!q) invalid('q', 'nonempty search text');
+      if (k < 1 || k > MEMORY_SEARCH.max) invalid('k', '1 to 20');
+      return done(route, { workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'), q, k });
+    }
     case 'modelSpeedSeries': {
       const window = get('window', speedWindow) ?? '24h';
       const bucket = get('bucket', speedBucket) ?? (window === '24h' ? 'hour' : 'day');

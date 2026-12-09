@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useViewportInsets } from './viewport';
-import { Activity, ArrowLeft, ChartNoAxesCombined, Bot, Cpu, Gauge, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
+import { Activity, ArrowLeft, Brain, ChartNoAxesCombined, Bot, Cpu, Gauge, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
 import { version as webVersion } from '../../package.json';
 import type { Topic } from '@agent-hub/domain';
 import { Button } from '../components/ui/button';
@@ -21,6 +21,7 @@ import { Statistics } from './statistics';
 import { STATISTICS_PATH, statisticsHref, statisticsRoute, statisticsTitle, type StatisticsTab } from './stats-route';
 import { applyPalette, palettes, savedPalette } from './palette';
 import { SystemMonitor } from './system';
+import { Memory, memoryHref } from './memory';
 import { HeldAlert, HeldContext } from './held';
 import { heldState } from '../../packages/view-model/src/index';
 
@@ -30,6 +31,7 @@ const navigation = [
   ['pools', '/pools', 'Pools', Layers3], ['quota', '/quota', 'Quota', Gauge],
   ['stats', STATISTICS_PATH, 'Statistics', ChartNoAxesCombined],
   ['system', '/system', 'System monitor', Cpu],
+  ['memory', '/memory', 'Memory', Brain],
 ] as const;
 
 /** URL is the sole source of screen, selection, tab and filter identity. */
@@ -79,7 +81,7 @@ function CopyId({ id }: { id: string }) {
 
 /** Picks only the inventory and visible detail topics, plus its metadata dependencies. */
 function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | null, tab: string): Topic[] {
-  if (kind === 'stats' || kind === 'system') return [];
+  if (kind === 'stats' || kind === 'system' || kind === 'memory') return [];
   if (!id) return [kind];
   if (kind === 'sessions') return [kind, `session:${id}:detail`,
     ...(tab !== 'result' ? [`session:${id}:initial-task` as Topic] : []),
@@ -135,7 +137,7 @@ export default function App() {
     if (health.value) setServerRelease(health.value.release);
   }, [health.value]);
   const updateAvailable = appUpdate.waiting || (!!serverRelease && serverRelease !== webVersion);
-  const transport = kind === 'stats' || kind === 'system'
+  const transport = kind === 'stats' || kind === 'system' || kind === 'memory'
     ? (health.error ? 'disconnected' : health.value ? 'connected' : 'connecting') : live.connection;
   const unreachable = health.error === 'network_unavailable' && transport !== 'connected';
   const connection = unreachable ? 'Server unreachable' : transport;
@@ -379,7 +381,7 @@ export default function App() {
             </Button></DialogTrigger></RailHint>
             <DialogContent className="settings-dialog">
               <DialogTitle>{label('Settings')}</DialogTitle>
-              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–5 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
+              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–6 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
               <div className="web-settings-fields">
                 <span>{label('Palette')}</span>
                 <Choice label={label('Palette')} value={palette} options={palettes.map(value => [value, label(value)])} onChange={value => { const selected = palettes.find(item => item === value); if (selected) setPalette(selected); }} />
@@ -422,7 +424,8 @@ export default function App() {
             filter={<div className="web-overview-period"><Expand title={label('Period filter') + (query.has('from') || query.has('to') ? ' · ' + label('Filtered') : '')}>
               <Period query={query} update={update} />
             </Expand></div>} /> : kind === 'incidents'
-            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
+            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : kind === 'memory' ? <Memory workspace={query.get('workspace')} now={Math.max(now, lastRead ?? 0)}
+              select={name => go(memoryHref(name), true, false)} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}
         </div>
         </PageInfoSlot.Provider>

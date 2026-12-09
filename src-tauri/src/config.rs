@@ -28,6 +28,18 @@ pub(crate) struct QuotaConfig {
     pub server_uid: Option<u32>,
 }
 
+/// Agent Memory settings read only by the Hub server's Memory page; accepted here so one file configures every reader.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MemoryConfig {
+    /// Absolute resident socket path; absence uses `/run/agent-memory/memory.sock`.
+    pub socket: Option<PathBuf>,
+    /// Trusted resident UID; absence trusts the socket's owner.
+    pub server_uid: Option<u32>,
+    /// Workspace names to show; required when the resident serves several projects.
+    pub workspaces: Option<Vec<String>>,
+}
+
 /// Reviewed executable and observer configuration paths, never arbitrary argv.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +76,9 @@ pub(crate) struct FileConfig {
     /// Optional Tasks executable override.
     #[serde(default)]
     pub tasks: ProgramConfig,
+    /// Optional Agent Memory page settings; the Hub server reads them, the observer and app ignore them.
+    #[serde(default)]
+    pub memory: MemoryConfig,
     /// Optional standalone Pool observer executable/configuration.
     #[serde(default)]
     pub pool: ProgramConfig,

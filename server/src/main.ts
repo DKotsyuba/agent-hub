@@ -11,6 +11,7 @@ import { createNativeClient } from './observer.ts';
 import { createQuotaRedeemClient, createRedeemService } from './redeem.ts';
 import { createPriorityService } from './priority.ts';
 import { createPlanService } from './plan.ts';
+import { createMemoryService } from './memory.ts';
 import project from '../../package.json';
 
 /** Limited Bun server controls used by the application. */
@@ -130,6 +131,7 @@ async function main(): Promise<void> {
     redeem: createRedeemService(createQuotaRedeemClient()),
     priority: createPriorityService(),
     plan: createPlanService(),
+    memory: createMemoryService(),
     diskTree,
   });
   const listener = await listen(http, unix === null ? { port: Number(value) } : { unix });

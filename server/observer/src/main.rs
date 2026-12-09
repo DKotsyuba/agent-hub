@@ -642,6 +642,10 @@ mod tests {
         let parse = |value: Value| serde_json::from_value::<config::FileConfig>(value).unwrap();
         let empty = Connections::resolve(home, Some(parse(json!({"schema_version":1})))).unwrap();
         assert_eq!(empty.broker_uid, Some(1003));
+        // The Memory page's settings share this file: they must load, and stay unrouted here.
+        let memory = parse(json!({"schema_version":1,"memory":{"socket":"/run/agent-memory/memory.sock","server_uid":1003,"workspaces":["agent-mcp"]}}));
+        assert_eq!(Connections::resolve(home, Some(memory)).unwrap().broker_uid, Some(1003));
+        assert!(serde_json::from_value::<config::FileConfig>(json!({"schema_version":1,"memory":{"path":"/x"}})).is_err());
         let private = Connections::resolve(
             home,
             Some(parse(

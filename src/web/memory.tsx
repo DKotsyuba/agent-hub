@@ -1,0 +1,276 @@
+/** Memory page: read-only status of each Agent Memory workspace and a compact search over its index. */
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { Search } from 'lucide-react';
+import type { MemoryEntry, MemoryHit, MemoryMember, MemoryWorkspace, Observation } from '@agent-hub/domain';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Progress } from '../components/ui/progress';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { Panel } from '../components/hub-primitives';
+import {
+  knownMemoryPhase, memoryCodeKey, memoryNotice, memoryProgressParts, memoryTone, memoryUsd, selectMemoryWorkspace, shortRevision, splitMemoryReference,
+} from '../../packages/view-model/src/index';
+import { client, useRead } from './data';
+import { EmptyState } from './empty';
+import { bytes } from './format';
+import { Loading } from './loading';
+import { Facts, Link, ReadState, relativeTime, useWebText } from './ui';
+
+/** The page address of one workspace tab; the URL stays the only owner of the selection. */
+export const memoryHref = (name: string) => '/memory?workspace=' + encodeURIComponent(name);
+
+/** Workspace status refreshes while the page is visible; a build in progress is the reason to look again soon. */
+const POLL_MS = 10_000;
+
+/** Lifecycle badge with the shared status tones. */
+function StateBadge({ state }: { state: MemoryWorkspace['state'] }) {
+  const { label } = useWebText();
+  return <Badge variant="outline" className="web-status" data-tone={memoryTone(state)}>{label('Memory state ' + state)}</Badge>;
+}
+
+/** Notice for a Memory source that gave no workspace data: absent socket, refusal, an unknown protocol or no list. */
+export function MemoryNotice({ observation, configured }: { observation: Observation | undefined; configured: boolean }) {
+  const key = memoryNotice(observation, configured);
+  return <EmptyState title={key} description={key + ' description'} />;
+}
+
+/** Running build: a determinate bar when the resident reports a percent, otherwise only its phase and counters. */
+function BuildProgress({ workspace }: { workspace: MemoryWorkspace }) {
+  const { label, n, duration } = useWebText();
+  const progress = workspace.progress;
+  if (!progress) return null;
+  const phase = progress.phase === null ? null : knownMemoryPhase(progress.phase) ? label('Memory phase ' + progress.phase) : progress.phase;
+  const parts = memoryProgressParts(progress);
+  return <div className="memory-progress">
+    {progress.percent !== null
+      ? <Progress value={progress.percent} aria-label={label('Memory build progress')} />
+      : <div className="memory-progress-pending" role="progressbar" aria-label={label('Memory build progress')} aria-valuetext={label('Memory progress unknown')} />}
+    <p className="memory-progress-line">
+      {progress.percent !== null && <strong>{progress.percent}%</strong>}
+      {phase && <span>{phase}</span>}
+      {parts.map(part => <span key={part.kind}>{part.total === null
+        ? n(part.done ?? 0) + ' ' + label('Memory counter ' + part.kind)
+        : n(part.done ?? 0) + ' / ' + n(part.total) + ' ' + label('Memory counter ' + part.kind)}</span>)}
+      {progress.elapsedMs !== null && <span>{label('Memory elapsed')} {duration(progress.elapsedMs)}</span>}
+      {progress.etaMs !== null && <span>{label('Memory eta')} {duration(progress.etaMs)}</span>}
+    </p>
+    {!workspace.structured && <p className="web-muted">{label('Memory legacy progress')}</p>}
+  </div>;
+}
+
+/** State, running build and the resident's latest outcome. */
+function StatusPanel({ workspace }: { workspace: MemoryWorkspace }) {
+  const { label } = useWebText();
+  return <Panel title={label('Memory status')} extra={<StateBadge state={workspace.state} />} className="memory-status">
+    <div className="web-panel-body">
+      {workspace.state === 'building' && <BuildProgress workspace={workspace} />}
+      {workspace.state === 'unbuilt' && <p className="web-muted">{label('Memory unbuilt')}</p>}
+      {workspace.state === 'failed' && <p className="web-warning" role="status">{label('Memory failed serving')}
+        {workspace.failure && <><br /><span className="memory-reason">{workspace.failure}</span></>}</p>}
+      {workspace.lastResult && workspace.state !== 'failed' && <p className="web-muted memory-last">{label('Memory last result')}: {workspace.lastResult}</p>}
+    </div>
+  </Panel>;
+}
+
+/** The last completed build: when, how long, what it holds. */
+function BuildPanel({ workspace, now }: { workspace: MemoryWorkspace; now: number }) {
+  const { label, n, tag, datetime, duration } = useWebText();
+  const build = workspace.build;
+  if (!build) return null;
+  const when = build.builtAtMs === null ? '—' : relativeTime(build.builtAtMs, Math.max(now, build.builtAtMs), tag) + ' · ' + datetime(new Date(build.builtAtMs).toISOString());
+  const shown = (value: number | null) => value === null ? '—' : n(value);
+  return <Panel title={label('Memory last build')} className="memory-build">
+    <div className="web-panel-body">
+      <Facts rows={[
+        ['Memory built', when],
+        ['Memory build mode', build.mode === null ? '—' : ['full', 'incremental', 'unchanged'].includes(build.mode) ? label('Memory mode ' + build.mode) : build.mode],
+        ['Memory build took', build.seconds === null ? '—' : duration(build.seconds * 1000)],
+        ['Memory chunks', shown(build.chunks)], ['Memory files', shown(build.files)], ['Memory commits', shown(build.commits)],
+        ['Memory reports', shown(build.reports)], ['Memory index size', bytes(build.indexBytes, tag)],
+      ]} />
+      {build.sources.length > 0 && <ul className="memory-kinds" aria-label={label('Memory chunk kinds')}>
+        {build.sources.map(item => <li key={item.kind}><span>{item.kind}</span><strong>{n(item.count)}</strong></li>)}
+      </ul>}
+    </div>
+  </Panel>;
+}
+
+/** Embedding model, coverage and the approximate cost of the last build. */
+function EmbeddingPanel({ workspace }: { workspace: MemoryWorkspace }) {
+  const { label, n, tag } = useWebText();
+  if (!workspace.build) return null;
+  const embedding = workspace.embedding;
+  const shown = (value: number | null) => value === null ? '—' : n(value);
+  return <Panel title={label('Memory embeddings')} className="memory-embeddings">
+    <div className="web-panel-body">
+      {!embedding || embedding.embeddedChunks === 0 && !embedding.model
+        ? <p className="web-muted">{label('Memory lexical only')}</p>
+        : <Facts rows={[
+          ['Memory model', embedding.model ?? '—'], ['Memory host', embedding.host ?? '—'],
+          ['Memory dimensions', shown(embedding.dimensions)],
+          ['Memory embedded chunks', embedding.embeddedChunks === null ? '—'
+            : n(embedding.embeddedChunks) + (workspace.build.chunks ? ' / ' + n(workspace.build.chunks) : '')],
+          ['Memory reused vectors', shown(embedding.reusedVectors)],
+          ['Memory build tokens', shown(embedding.tokens)],
+          ['Memory approximate cost', embedding.estimatedUsd === null ? '—' : '≈ ' + memoryUsd(embedding.estimatedUsd, tag)],
+        ]} />}
+    </div>
+  </Panel>;
+}
+
+/** Latest fetch of one member: outcome, age and, for a failure, its reason. */
+function FetchLine({ member, now }: { member: MemoryMember; now: number }) {
+  const { label, tag } = useWebText();
+  const fetch = member.fetch;
+  if (!fetch) return <span className="web-muted">{label('Memory not fetched')}</span>;
+  const tone = fetch.outcome === 'failed' ? 'error' : fetch.outcome === 'pending' ? 'neutral' : 'good';
+  return <span className="memory-fetch">
+    <Badge variant="outline" className="web-status" data-tone={tone}>{label('Memory fetch ' + fetch.outcome)}</Badge>
+    {fetch.ageSeconds !== null && <span className="web-muted">{relativeTime(now - fetch.ageSeconds * 1000, now, tag)}</span>}
+    {fetch.error && <span className="memory-reason" role="status">{fetch.error}</span>}
+  </span>;
+}
+
+/** Members with their base refs, pinned snapshot revisions and last fetch. */
+function MembersPanel({ workspace, now }: { workspace: MemoryWorkspace; now: number }) {
+  const { label, n } = useWebText();
+  if (!workspace.members.length) return null;
+  const interval = workspace.fetch === null ? null : workspace.fetch.disabled ? label('Memory fetch disabled')
+    : workspace.fetch.seconds === null ? null : label('Memory fetch every').replace('{seconds}', n(workspace.fetch.seconds));
+  return <Panel title={label('Memory members')} extra={interval && <span className="web-muted">{interval}</span>} className="memory-members">
+    <div className="web-panel-body">
+      <ul className="memory-member-list">
+        {workspace.members.map(member => <li key={member.name} className="memory-member">
+          <div className="memory-member-head"><strong>{member.name}</strong>{member.base && <code>{member.base}</code>}</div>
+          <div className="memory-revisions" aria-label={label('Memory revisions')}>
+            {member.revisions.length ? member.revisions.map(revision => <code key={revision} title={revision}>{shortRevision(revision)}</code>)
+              : <span className="web-muted">{label('Memory no revision')}</span>}
+          </div>
+          <FetchLine member={member} now={now} />
+        </li>)}
+      </ul>
+    </div>
+  </Panel>;
+}
+
+/** Pool source health and build warnings. */
+function HealthPanel({ workspace }: { workspace: MemoryWorkspace }) {
+  const { label, n } = useWebText();
+  const pool = workspace.pool;
+  if (!pool && !workspace.warnings.length) return null;
+  const count = (value: number | null) => value === null ? '—' : n(value);
+  return <Panel title={label('Memory sources')} className="memory-health">
+    <div className="web-panel-body">
+      {pool && <div className="memory-pool"><strong>{label('Memory pool source')}</strong>
+        <Badge variant="outline" className="web-status" data-tone={pool.reachable ? 'good' : 'error'}>{label(pool.reachable ? 'Memory reachable' : 'Memory unreachable')}</Badge>
+        {pool.reachable && <span className="web-muted">{label('Memory pools seen').replace('{seen}', count(pool.poolsSeen)).replace('{scope}', count(pool.poolsInScope)).replace('{linked}', count(pool.poolsLinked))}
+          {pool.runAttestations ? ' · ' + label('Memory run attestations').replace('{count}', n(pool.runAttestations)) : ''}</span>}
+      </div>}
+      {workspace.warnings.length > 0 && <ul className="web-warnings memory-warnings" aria-label={label('Memory warnings')}>
+        {workspace.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+      </ul>}
+    </div>
+  </Panel>;
+}
+
+/** Every section of one served workspace. */
+export function WorkspaceView({ workspace, now }: { workspace: MemoryWorkspace; now: number }) {
+  return <div className="memory-grid">
+    <StatusPanel workspace={workspace} />
+    <BuildPanel workspace={workspace} now={now} />
+    <EmbeddingPanel workspace={workspace} />
+    <MembersPanel workspace={workspace} now={now} />
+    <HealthPanel workspace={workspace} />
+  </div>;
+}
+
+/** One search hit: rank, role, the pinned reference and the first evidence lines. */
+export function SearchHit({ hit }: { hit: MemoryHit }) {
+  const { label } = useWebText();
+  const ref = splitMemoryReference(hit.reference);
+  return <li className="memory-hit">
+    <div className="memory-hit-head">
+      <span className="memory-rank">{hit.rank}</span>
+      <Badge variant="outline" className="web-status" data-tone="neutral">{hit.role}</Badge>
+      {hit.current && <Badge variant="outline" className="web-status" data-tone="good">{label('Memory current')}</Badge>}
+    </div>
+    <code className="memory-ref" title={hit.reference}>{ref.path}{ref.range && <span>:{ref.range}</span>}{ref.revision && <small>@{ref.revision}</small>}</code>
+    {hit.lines.length > 0 && <pre className="memory-lines">{hit.lines.map(line => (line.line === null ? '' : line.line + '  ') + line.text).join('\n')}</pre>}
+  </li>;
+}
+
+/** Search results for one submitted query; the read is keyed by it, so a newer query replaces an older one. */
+function SearchResults({ workspace, query }: { workspace: string; query: string }) {
+  const { label } = useWebText();
+  const read = useRead('memory-search:' + workspace + ':' + query, signal => client.get('memorySearch', { query: { workspace, q: query, k: 8 }, signal }));
+  return <ReadState read={read} pending={<Loading />}>
+    {({ data, observations }) => data && data.hits.length > 0
+      ? <><ul className="memory-hits">{data.hits.map(hit => <SearchHit key={hit.rank} hit={hit} />)}</ul>
+        {data.more && <p className="web-muted">{label('Memory more results')}</p>}</>
+      : <EmptyState title={observations[0]?.outcome === 'missing' ? 'Memory no results' : memoryCodeKey(observations[0]?.issue?.code)}
+        description={observations[0]?.outcome === 'missing' ? 'Memory no results description' : memoryCodeKey(observations[0]?.issue?.code) + ' description'} />}
+  </ReadState>;
+}
+
+/** Search box over one workspace; nothing is requested until a query is submitted. */
+export function MemorySearch({ workspace }: { workspace: string }) {
+  const { label } = useWebText();
+  const [draft, setDraft] = useState('');
+  const [submitted, setSubmitted] = useState<{ workspace: string; query: string } | null>(null);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const query = draft.trim();
+    setSubmitted(query ? { workspace, query } : null);
+  };
+  const shown = submitted && submitted.workspace === workspace ? submitted.query : null;
+  return <Panel title={label('Memory search')} className="memory-search">
+    <div className="web-panel-body">
+      <form role="search" className="memory-search-form" onSubmit={submit}>
+        <Input type="search" name="q" value={draft} maxLength={200} onChange={event => setDraft(event.target.value)}
+          aria-label={label('Memory search query')} placeholder={label('Memory search placeholder')} autoComplete="off" />
+        <Button type="submit" disabled={!draft.trim()}><Search size={16} aria-hidden="true" />{label('Memory search action')}</Button>
+      </form>
+      {shown && <SearchResults key={workspace + ':' + shown} workspace={workspace} query={shown} />}
+    </div>
+  </Panel>;
+}
+
+/** Tab bar and the selected workspace; `select` moves to a workspace address without adding a history entry. */
+export function MemoryTabs({ entries, selected, select, now }: { entries: MemoryEntry[]; selected: string; select: (name: string) => void; now: number }) {
+  const { label } = useWebText();
+  const entry = entries.find(item => item.name === selected)!;
+  return <Tabs value={selected} onValueChange={select} className="web-stats memory-tabs" activationMode="manual">
+    <div className="web-stats-bar">
+      <TabsList variant="line" className="web-stats-tabs" aria-label={label('Memory workspaces')}>
+        {entries.map(item => <TabsTrigger key={item.name} value={item.name} asChild><Link href={memoryHref(item.name)} onClick={event => {
+          if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) { event.preventDefault(); select(item.name); }
+        }}><i className="memory-dot" data-tone={item.workspace ? memoryTone(item.workspace.state) : 'error'} aria-hidden="true" />{item.name}</Link></TabsTrigger>)}
+      </TabsList>
+    </div>
+    <TabsContent tabIndex={undefined} className="web-stats-tab" value={selected}>
+      {entry.workspace
+        ? <WorkspaceView workspace={entry.workspace} now={now} />
+        : <Panel title={entry.name}><div className="web-panel-body"><p className="web-warning" role="status">{label(memoryCodeKey(entry.code))}</p></div></Panel>}
+      {entry.workspace?.build && <MemorySearch workspace={selected} />}
+    </TabsContent>
+  </Tabs>;
+}
+
+/** Reads the overview and renders its workspaces; a missing resident, a protocol mismatch or an empty list reads as a notice. */
+export function Memory({ workspace, select, now }: { workspace: string | null; select: (name: string) => void; now: number }) {
+  const { label } = useWebText();
+  const read = useRead('memory', signal => client.get('memory', { signal }), undefined, POLL_MS);
+  const body = (content: ReactNode) => <div className="memory-page">{content}</div>;
+  return body(<ReadState read={read} pending={<Loading />}>
+    {({ data, observations }) => {
+      const entries = data?.workspaces ?? [];
+      const selected = selectMemoryWorkspace(entries, workspace);
+      if (!data || selected === null) return <MemoryNotice observation={observations[0]} configured={data?.configured ?? false} />;
+      return <>
+        {observations[0]?.outcome === 'partial' && <p className="web-warning" role="status">{label('Memory partial')}</p>}
+        <MemoryTabs entries={entries} selected={selected} select={select} now={now} />
+      </>;
+    }}
+  </ReadState>);
+}

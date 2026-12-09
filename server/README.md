@@ -48,6 +48,22 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
 - Each write logs one `quota_priority` JSON line (action, provider, request
   ID, outcome).
 
+### Agent Memory
+
+- `GET /api/v1/memory` returns the status of every workspace named in the `memory.workspaces`
+  connection setting (or of the single workspace a one-project resident serves) as `{configured, workspaces:
+  [{name, code, workspace}]}`. `workspace` is the projected status page (state, progress, last build, members
+  with fetch outcome, warnings, Pool health, embeddings); `code` is the resident's safe error code when that
+  workspace could not be read.
+- `GET /api/v1/memory/search?workspace=NAME&q=TEXT[&k=1..20]` runs one non-expanded `search` and returns ranked
+  hits with their pinned reference and first evidence lines.
+- Both routes answer 200 with `data: null` and a `memory` observation (`unavailable`, `incompatible`,
+  `invalid`) when the resident socket is absent, refuses the caller or speaks another protocol version.
+  The server sends only `status` and `search`; `refresh`, `register` and `unregister` are not reachable.
+- Configuration: the optional `memory` block of the connection file (`socket`, `server_uid`, `workspaces`).
+  The default socket is `/run/agent-memory/memory.sock`; the socket and its directory must not be writable by
+  others, and the socket owner must own its directory.
+
 ### System collectors
 
 - `GET /api/v1/system/disk-tree?path=/&hidden=1` returns the last disk snapshot

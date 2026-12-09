@@ -4,6 +4,18 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-10
+
+### Added
+
+- Memory: a read-only page for Agent Memory in the sidebar and phone bar. One tab per workspace shows its state (ready, building with percent, phase and counters, failed with the reason while the previous index serves, or not built), last build time and age, chunks, files, commits and index size, embedding model with approximate cost, member repositories with base refs, snapshot revisions and last fetch, Pool source health and build warnings, plus a search box with compact results (rank, role, reference and first lines).
+- The Hub server reads the Agent Memory resident socket (`/run/agent-memory/memory.sock`) with the `status` and `search` methods only. Optional `memory` block in `connections.json`: `socket`, `server_uid` and `workspaces` (needed when the resident serves several projects).
+- API: `GET /api/v1/memory` and `GET /api/v1/memory/search?workspace=&q=&k=` with the `memory` observation source.
+
+### Changed
+
+- The `0` to `6` keyboard shortcuts include the Memory page.
+
 ## [0.4.12] - 2026-12-06
 
 ### Fixed
@@ -550,6 +562,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.13]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.13
 [0.4.12]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.12
 [0.4.11]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.11
 [0.4.10]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.10
