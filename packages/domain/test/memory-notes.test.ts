@@ -39,7 +39,7 @@ test('a workspace status carries optional notes counters and still decodes witho
   const workspace = {
     name: 'w', state: 'ready', summary: 's', lastResult: null, failure: null, structured: true, progress: null, build: null, members: [], fetch: null, warnings: [], pool: null, embedding: null,
   };
-  const counters = { live: 3, unverified: 1, oldest: '2026-12-07', stale: 1, openTasks: 0, pending: null, categories: [{ name: 'fact', count: 3 }] };
+  const counters = { live: 3, unverified: 1, oldest: '2026-12-07', stale: 1, openTasks: 0, backlogTasks: 0, pending: null, categories: [{ name: 'fact', count: 3 }] };
   assert.deepEqual(memoryOverview({ configured: true, workspaces: [{ name: 'w', code: null, workspace: { ...workspace, notes: counters } }] }).workspaces[0].workspace?.notes, counters);
   assert.equal(memoryOverview({ configured: true, workspaces: [{ name: 'w', code: null, workspace }] }).workspaces[0].workspace?.notes, undefined);
   assert.equal(memoryOverview({ configured: true, workspaces: [{ name: 'w', code: null, workspace: { ...workspace, notes: null } }] }).workspaces[0].workspace?.notes, null);

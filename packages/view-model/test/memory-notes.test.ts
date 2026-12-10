@@ -25,7 +25,7 @@ test('state, anchor, status and priority tones separate what needs attention', (
 });
 
 test('only decisions, todos and tasks offer a status filter', () => {
-  assert.deepEqual(noteStatuses('task'), ['open', 'in_progress', 'blocked', 'done', 'cancelled']);
+  assert.deepEqual(noteStatuses('task'), ['open', 'in_progress', 'blocked', 'backlog', 'done', 'cancelled']);
   assert.deepEqual(noteStatuses('todo'), ['open', 'done']);
   assert.deepEqual(noteStatuses('fact'), []);
   assert.deepEqual(noteStatuses(null), []);

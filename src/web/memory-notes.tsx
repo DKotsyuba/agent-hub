@@ -220,7 +220,7 @@ function NotesSummaryPanel({ workspace, filters, apply }: { workspace: MemoryWor
   return <Panel title={label('Notes summary')} className="notes-summary">
     <div className="web-panel-body">
       {summary && <dl className="note-stats">
-        {stat('Notes live', summary.live)}{stat('Notes unverified', summary.unverified, 'warning')}{stat('Notes stale', summary.stale, 'warning')}{stat('Notes open tasks', summary.openTasks)}
+        {stat('Notes live', summary.live)}{stat('Notes unverified', summary.unverified, 'warning')}{stat('Notes stale', summary.stale, 'warning')}{stat('Notes open tasks', summary.openTasks)}{stat('Notes backlog tasks', summary.backlogTasks)}
       </dl>}
       <div className="note-categories" role="group" aria-label={label('Notes categories')}>
         <button type="button" aria-pressed={filters.category === null} onClick={() => apply({ category: null })}><span>{label('Notes category all')}</span><strong>{summary ? n(summary.live) : ''}</strong></button>

@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-10
+
+### Added
+
+- «Заметки»/"Notes": task status `backlog` (Agent Memory 0.8.7+) in the status filter, badge and board order (after open, before done), and a «В бэклоге»/"Backlog" counter next to open tasks, read from the `N backlog tasks` part of the resident status line (Agent Memory 0.8.8+; older residents show 0).
+
 ## [0.4.13] - 2026-12-10
 
 ### Added
@@ -570,6 +576,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 - Archived Tasks and IDE sources are denied by the observer; the terminal has no Tasks, IDE or Run info tabs.
 
+[0.4.14]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.14
 [0.4.13]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.13
 [0.4.12]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.12
 [0.4.11]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.11

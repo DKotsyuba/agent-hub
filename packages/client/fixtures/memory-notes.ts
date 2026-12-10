@@ -102,7 +102,8 @@ export function notesSummary(notes: readonly NoteItem[]): MemoryNotesSummary {
   });
   return {
     live: live.length, unverified: unverified.length, oldest, stale: live.filter(item => item.stale !== null).length,
-    openTasks: live.filter(item => item.category === 'task' && ['open', 'in_progress', 'blocked'].includes(item.status ?? '')).length, pending: null, categories,
+    openTasks: live.filter(item => item.category === 'task' && ['open', 'in_progress', 'blocked'].includes(item.status ?? '')).length,
+    backlogTasks: live.filter(item => item.category === 'task' && item.status === 'backlog').length, pending: null, categories,
   };
 }
 

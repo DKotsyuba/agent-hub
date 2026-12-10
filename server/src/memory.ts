@@ -137,10 +137,13 @@ export function parseNotesLine(page: string): MemoryNotesSummary | null {
     return match ? [{ name: match[1], count: Number(match[2]) }] : [];
   });
   const open = find(/^(\d+) open tasks?$/);
+  // Agent Memory 0.8.8+ appends `N backlog tasks` only when it is above zero.
+  const backlog = find(/^(\d+) backlog tasks?$/);
   const pending = find(/^(\d+) pending projection$/);
   return {
     live: Number(live[1]), unverified: unverified ? Number(unverified[1]) : 0, oldest: unverified?.[2] ?? null,
-    stale: Number(find(/^(\d+) stale$/)?.[1] ?? 0), openTasks: open ? Number(open[1]) : null, pending: pending ? Number(pending[1]) : null, categories,
+    stale: Number(find(/^(\d+) stale$/)?.[1] ?? 0), openTasks: open ? Number(open[1]) : null,
+    backlogTasks: backlog ? Number(backlog[1]) : open ? 0 : null, pending: pending ? Number(pending[1]) : null, categories,
   };
 }
 

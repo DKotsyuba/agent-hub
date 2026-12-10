@@ -20,7 +20,9 @@ export const memoryNotesSummary = object({
   live: count, unverified: count,
   /** Date of the oldest unverified note, `YYYY-MM-DD`. */
   oldest: nullable(text),
-  stale: count, openTasks: nullable(count), pending: nullable(count),
+  stale: count, openTasks: nullable(count),
+  /** Task notes in `backlog` (recorded wishes, not open work); null when the resident predates the count. */
+  backlogTasks: nullable(count), pending: nullable(count),
   categories: array(object({ name: text, count })),
 });
 export type MemoryNotesSummary = Decoded<typeof memoryNotesSummary>;

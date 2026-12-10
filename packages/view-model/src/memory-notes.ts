@@ -36,7 +36,7 @@ export function noteStatuses(category: string | null): readonly string[] {
   switch (category) {
     case 'decision': return ['accepted', 'proposed', 'rejected'];
     case 'todo': return ['open', 'done'];
-    case 'task': return ['open', 'in_progress', 'blocked', 'done', 'cancelled'];
+    case 'task': return ['open', 'in_progress', 'blocked', 'backlog', 'done', 'cancelled'];
     default: return [];
   }
 }
@@ -64,8 +64,8 @@ export function noteAgeDays(date: string | null | undefined, now: number): numbe
   return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 86_400_000)) : null;
 }
 
-/** Task order on a board: work in flight first, blocked next, then waiting, finished and dropped last, urgent before relaxed. */
-const TASK_ORDER = ['in_progress', 'blocked', 'open', 'done', 'cancelled'];
+/** Task order on a board: work in flight first, blocked next, then waiting, undecided backlog, finished and dropped last, urgent before relaxed. */
+const TASK_ORDER = ['in_progress', 'blocked', 'open', 'backlog', 'done', 'cancelled'];
 
 /** Sorts one page of tasks by status then priority; other notes keep the resident's order. */
 export function sortTasks(items: readonly NoteItem[]): NoteItem[] {

@@ -28,10 +28,10 @@ const find = (id: string) => canary.find(item => item.id === id)!;
 
 test('the Notes status line projects counters, categories, the oldest unverified date and open tasks', () => {
   assert.deepEqual(parseNotesLine('Workspace w\nNotes: 412 live (fact 120, gotcha 88, task 4) · 9 unverified (oldest 2026-12-07) · 14 stale · 3 open tasks · 2 pending projection\n'), {
-    live: 412, unverified: 9, oldest: '2026-12-07', stale: 14, openTasks: 3, pending: 2,
+    live: 412, unverified: 9, oldest: '2026-12-07', stale: 14, openTasks: 3, backlogTasks: 0, pending: 2,
     categories: [{ name: 'fact', count: 120 }, { name: 'gotcha', count: 88 }, { name: 'task', count: 4 }],
   });
-  assert.deepEqual(parseNotesLine('Notes: 0 live · 0 unverified · 0 stale · 0 open tasks\n'), { live: 0, unverified: 0, oldest: null, stale: 0, openTasks: 0, pending: null, categories: [] });
+  assert.deepEqual(parseNotesLine('Notes: 0 live · 0 unverified · 0 stale · 0 open tasks\n'), { live: 0, unverified: 0, oldest: null, stale: 0, openTasks: 0, backlogTasks: 0, pending: null, categories: [] });
   assert.equal(parseNotesLine('Workspace w\nService ready\n'), null);
   assert.equal(parseNotesLine('Notes: many\n'), null);
   // A 0.8 resident prints the Notes line after the pretty-printed build report; the report must still parse.

@@ -21,7 +21,7 @@ export function notesLine(notes: readonly NoteItem[]): string {
   const summary = notesSummary(notes);
   const per = summary.categories.map(item => item.name + ' ' + item.count).join(', ');
   return 'Notes: ' + summary.live + ' live' + (per ? ' (' + per + ')' : '') + ' · ' + summary.unverified + ' unverified'
-    + (summary.oldest ? ' (oldest ' + summary.oldest + ')' : '') + ' · ' + summary.stale + ' stale · ' + summary.openTasks + ' open tasks';
+    + (summary.oldest ? ' (oldest ' + summary.oldest + ')' : '') + ' · ' + summary.stale + ' stale · ' + summary.openTasks + ' open tasks' + (summary.backlogTasks ? ' · ' + summary.backlogTasks + ' backlog tasks' : '');
 }
 
 /** `show note-N` exactly as `agent_memory_core::notes::read::show` prints it. */
