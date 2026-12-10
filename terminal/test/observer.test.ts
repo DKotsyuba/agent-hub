@@ -10,12 +10,43 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createNativeClient, observerPath } from './native-observer-harness.ts';
 import type { Resource } from '../src/api.ts';
 
+/** Upper bound for fixture start-up and kernel process transitions on a loaded CI host. */
+const PROCESS_DEADLINE_MS = 10_000;
+
 /** Waits for a fixture file without inspecting unrelated processes or sources. */
 async function waitForFile(file: string): Promise<string> {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try { return await readFile(file, 'utf8'); } catch { await new Promise(resolve => setTimeout(resolve, 20)); }
+  const deadline = performance.now() + PROCESS_DEADLINE_MS;
+  for (;;) {
+    try { return await readFile(file, 'utf8'); } catch { /* Not published yet. */ }
+    if (performance.now() >= deadline) throw new Error('fixture did not start');
+    await delay(20);
   }
-  throw new Error('fixture did not start');
+}
+
+/** Reads a fixture PID published atomically (write + rename) so a poll never sees a partial number. */
+async function waitForPid(file: string): Promise<number> {
+  const pid = Number(await waitForFile(file));
+  assert.ok(Number.isSafeInteger(pid) && pid > 1, `fixture published an invalid PID: ${pid}`);
+  return pid;
+}
+
+/** Reads the Linux state letter of a fixture PID, or undefined once it is reaped. */
+async function processState(pid: number): Promise<string | undefined> {
+  return readFile('/proc/' + pid + '/status', 'utf8').then(
+    status => /^State:\s+(\S)/m.exec(status)![1],
+    error => { if (error.code === 'ENOENT' || error.code === 'ESRCH') return undefined; throw error; });
+}
+
+/** Waits for a kernel process transition with one bounded deadline shared by the fixture PIDs. */
+async function waitForStates(pids: number[], expected: (state: string | undefined) => boolean, message: string) {
+  const deadline = performance.now() + PROCESS_DEADLINE_MS;
+  for (;;) {
+    const pending = (await Promise.all(pids.map(async pid => ({ pid, state: await processState(pid) }))))
+      .filter(process => !expected(process.state));
+    if (pending.length === 0) return;
+    assert.ok(performance.now() < deadline, `${message}: ${JSON.stringify(pending)}`);
+    await delay(20);
+  }
 }
 
 type Json = Record<string, any>;
@@ -66,7 +97,7 @@ test('closed observer reads, validates and cancels only its own sources', async 
   });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve); });
   await chmod(socket, 0o600);
-  await writeFile(helper, `#!/usr/bin/env node\nconst fs = require('node:fs');\nlet input = '';\nprocess.stdin.on('data', c => input += c);\nprocess.stdin.on('end', () => {\n  const request = JSON.parse(input);\n  if (request.params.hold) { process.on('SIGINT', () => {}); process.on('SIGTERM', () => {}); fs.writeFileSync(${JSON.stringify(helperPid)}, String(process.pid)); setInterval(() => {}, 1000); return; }\n  const value = request.params.null_error ? {schema_version:1,kind:'bridge_overview',error:null} : {schema_version:1,kind:'bridge_overview',data:{coverage:'retained_history'}};\n  process.stdout.write(JSON.stringify(value) + '\\n');\n});\n`, { mode: 0o700 });
+  await writeFile(helper, `#!/usr/bin/env node\nconst fs = require('node:fs');\nlet input = '';\nprocess.stdin.on('data', c => input += c);\nprocess.stdin.on('end', () => {\n  const request = JSON.parse(input);\n  if (request.params.hold) { process.on('SIGINT', () => {}); process.on('SIGTERM', () => {}); fs.writeFileSync(${JSON.stringify(helperPid)} + '.tmp', String(process.pid)); fs.renameSync(${JSON.stringify(helperPid)} + '.tmp', ${JSON.stringify(helperPid)}); setInterval(() => {}, 1000); return; }\n  const value = request.params.null_error ? {schema_version:1,kind:'bridge_overview',error:null} : {schema_version:1,kind:'bridge_overview',data:{coverage:'retained_history'}};\n  process.stdout.write(JSON.stringify(value) + '\\n');\n});\n`, { mode: 0o700 });
   await writeFile(unconfiguredHelper, `#!/usr/bin/env node\nprocess.stdin.resume();\nprocess.stdin.on('end', () => { process.stdout.write(JSON.stringify({schema_version:1,kind:'bridge_overview',error:{code:'observer_unconfigured',outcome:'blocked',detail:'private text'}})+'\\n'); process.exitCode=2; });\n`, { mode: 0o700 });
   await writeFile(poolHelper, `#!/usr/bin/env node\nlet input='';process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{const request=JSON.parse(input);const kind=request.operation==='identity'?'identity':request.operation==='list'?'pool_page':request.operation==='inventory_snapshot'?'inventory_snapshot':request.params.section==='run_proof'?'run_proof':'pool_detail';if(request.params.stale){process.stdout.write(JSON.stringify({schema_version:1,kind,error:{code:'stale',outcome:'blocked',detail:'PRIVATE-STALE'}})+'\\n');process.exitCode=2;return;}process.stdout.write(JSON.stringify({schema_version:1,kind,data:{params:request.params,args:process.argv.slice(2)}})+'\\n');});\n`, { mode: 0o700 });
   await writeFile(config, JSON.stringify({ schema_version: 1, run: { socket }, bridge: { program: helper } }));
@@ -229,10 +260,10 @@ test('closed observer reads, validates and cancels only its own sources', async 
 
     const abort = new AbortController();
     const pending = client.read('bridge.overview', { hold: true }, abort.signal);
-    const pid = Number(await waitForFile(helperPid));
+    const pid = await waitForPid(helperPid);
     abort.abort();
     assert.equal((await pending).error?.code, 'cancelled');
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'cancelled helper must be reaped');
+    await waitForStates([pid], state => state === undefined, 'cancelled helper must be reaped');
 
     await rm(helperPid);
     const clientUrl = new URL('./native-observer-harness.ts', import.meta.url).href;
@@ -240,12 +271,12 @@ test('closed observer reads, validates and cancels only its own sources', async 
     const frontend = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: 'ignore', detached: true, env: process.env });
     let secondPid: number | undefined;
     try {
-      secondPid = Number(await waitForFile(helperPid));
+      secondPid = await waitForPid(helperPid);
       assert.ok(frontend.pid);
       process.kill(-frontend.pid, 'SIGINT');
       const [frontendExit] = await once(frontend, 'close');
       assert.equal(frontendExit, 0);
-      assert.throws(() => process.kill(secondPid!, 0), { code: 'ESRCH' }, 'group SIGINT must still reap the observer helper');
+      await waitForStates([secondPid], state => state === undefined, 'group SIGINT must still reap the observer helper');
     } finally {
       if (frontend.exitCode === null && frontend.signalCode === null) frontend.kill('SIGKILL');
       if (secondPid) { try { process.kill(secondPid, 'SIGKILL'); } catch { /* Already reaped. */ } }
@@ -287,7 +318,7 @@ test('cancelling the real observer stops a frontend descendant that holds stdout
   const client = createNativeClient(binary);
   let descendant: number | undefined;
   try {
-    const childScript = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`;
+    const childScript = `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(marker)} + '.tmp', String(process.pid)); fs.renameSync(${JSON.stringify(marker)} + '.tmp', ${JSON.stringify(marker)}); setInterval(() => {}, 1000)`;
     await writeFile(helper, `#!/usr/bin/env node
 const {spawn} = require('node:child_process');
 process.stdin.resume();
@@ -300,14 +331,12 @@ process.stdin.once('end', () => {
     process.env.AGENT_HUB_CONFIG = config;
     const controller = new AbortController();
     const result = client.read('bridge.overview', {}, controller.signal);
-    descendant = Number(await waitForFile(marker));
+    descendant = await waitForPid(marker);
+    await waitForStates([descendant], state => state !== undefined && state !== 'Z', 'the fixture descendant must be running before cancellation');
     controller.abort();
     assert.equal((await result).error?.code, 'cancelled');
-    /** A reparented zombie has exited but may await the container's init. */
-    const live = async (pid: number) => readFile('/proc/' + pid + '/status', 'utf8').then(
-      status => !/^State:\s+Z/m.test(status), error => { if (error.code === 'ENOENT') return false; throw error; });
-    for (let attempt = 0; attempt < 50 && await live(descendant); attempt++) await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(await live(descendant), false, 'the frontend group has no running descendant');
+    // A killed orphan is a zombie until the container's init reaps it; only a live state is a failure.
+    await waitForStates([descendant], state => state === undefined || state === 'Z', 'the frontend group has no running descendant');
     descendant = undefined;
   } finally {
     if (descendant) { try { process.kill(descendant, 'SIGKILL'); } catch { /* Already stopped. */ } }
@@ -327,23 +356,6 @@ test('server sweeps Bridge descendants even with the real observer stopped', asy
   const original = process.env.AGENT_HUB_CONFIG;
   const client = createServerClient(binary, { readMs: 5000, killMs: 150 });
   const owned: number[] = [];
-  /** Reads the Linux state of a fixture PID, or returns undefined after reaping. */
-  async function state(pid: number) {
-    return readFile('/proc/' + pid + '/status', 'utf8').then(
-      status => /^State:\s+(\S)/m.exec(status)![1],
-      error => { if (error.code === 'ENOENT' || error.code === 'ESRCH') return undefined; throw error; });
-  }
-  /** Waits for a kernel process transition with one deadline for all the fixture PIDs. */
-  async function waitForStates(pids: number[], expected: (state: string | undefined) => boolean, message: string) {
-    const deadline = performance.now() + 2_000;
-    for (;;) {
-      const pending = (await Promise.all(pids.map(async pid => ({ pid, state: await state(pid) }))))
-        .filter(process => !expected(process.state));
-      if (pending.length === 0) return;
-      assert.ok(performance.now() < deadline, `${message}: ${JSON.stringify(pending)}`);
-      await delay(20);
-    }
-  }
   try {
     await writeFile(helper, `#!/usr/bin/env node
 const { spawn } = require('node:child_process');
