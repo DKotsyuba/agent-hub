@@ -9,6 +9,8 @@ import { type FixtureCatalog, type FixtureScenario, loadCatalog } from './catalo
 import { fixtureModelSpeed } from './model-speed.ts';
 import { fixtureTasks } from './tasks.ts';
 import { fixtureSystem } from './system.ts';
+import { fixtureMemory, fixtureMemorySearch } from './memory.ts';
+import { fixtureMemoryNotes, fixtureMemoryNotesDigest } from './memory-notes.ts';
 import { fixtureCursor } from './paging.ts';
 import { FixtureError, errorResponse } from './response.ts';
 export { SCENARIOS, type FixtureScenario } from './catalog.ts';
@@ -123,6 +125,10 @@ function handleFixture(catalog: FixtureCatalog, scenario: FixtureScenario, query
     return Response.json(API_RESPONSES[route](fixtureModelSpeed(query, scenario, catalog.clockMs)), { headers });
   }
   if (route === 'tasks') return Response.json(API_RESPONSES.tasks(fixtureTasks(query, scenario, catalog.clockMs)), { headers });
+  if (route === 'memory') return Response.json(API_RESPONSES.memory(fixtureMemory(query, scenario, catalog.clockMs)), { headers });
+  if (route === 'memoryNotes') return Response.json(API_RESPONSES.memoryNotes(fixtureMemoryNotes(query, scenario, catalog.clockMs)), { headers });
+  if (route === 'memoryNotesDigest') return Response.json(API_RESPONSES.memoryNotesDigest(fixtureMemoryNotesDigest(query, scenario, catalog.clockMs)), { headers });
+  if (route === 'memorySearch') return Response.json(API_RESPONSES.memorySearch(fixtureMemorySearch(query, scenario, catalog.clockMs)), { headers });
   if (route === 'system') return Response.json(API_RESPONSES.system(fixtureSystem(query, scenario, catalog.clockMs)), { headers });
 
   const source = route === 'overview' ? null : ROUTE_SOURCE[route];

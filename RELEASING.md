@@ -50,7 +50,7 @@ checks. Use the Dobi acceptance steps in the design for live qualification.
 
 ## Publish and activate
 
-The owner signs and pushes the `vX.Y.Z` tag from `main`. The workflow checks tag
+The owner or the orchestrator pushes the `vX.Y.Z` tag from `main` (owner decision 2026-12-10: no owner-signed tag is required for this read-only tool). The workflow checks tag
 ancestry and version fields and runs the source gate. An independent job builds
 and smoke-tests the exact payload. The reviewed `release` environment gates
 publication. The publish job attests the archive, uploads a draft, downloads

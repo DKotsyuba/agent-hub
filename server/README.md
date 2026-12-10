@@ -48,6 +48,39 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
 - Each write logs one `quota_priority` JSON line (action, provider, request
   ID, outcome).
 
+### Agent Memory
+
+- `GET /api/v1/memory` returns the status of every workspace named in the `memory.workspaces`
+  connection setting (or of the single workspace a one-project resident serves) as `{configured, workspaces:
+  [{name, code, workspace}]}`. `workspace` is the projected status page (state, progress, last build, members
+  with fetch outcome, warnings, Pool health, embeddings); `code` is the resident's safe error code when that
+  workspace could not be read.
+- `GET /api/v1/memory/search?workspace=NAME&q=TEXT[&k=1..20]` runs one non-expanded `search` and returns ranked
+  hits with their pinned reference and first evidence lines.
+- `GET /api/v1/memory/notes?workspace=NAME[&category=][&state=active|unverified|stale|superseded][&label=][&status=][&assignee=][&after=oN][&limit=1..20]`
+  returns one page of agent notes (`note_list`) as `{workspace, support, state, category, total, items, next}`.
+  Each item carries the list fields (id, category, state, title, updated date, author display, labels, status,
+  stale reason) plus a `detail` read with `show note-N` (authorship, dates, priority and assignee of a task,
+  category fields, body, anchors with their live status, revisions, supersede links); a failed `show` leaves
+  `detail` null. `after` is the resident's `oN` continuation, passed back from `next`; it is not the Hub
+  signed `cursor`. The workspace counters (live, unverified, oldest unverified, stale, open tasks, per category)
+  come from the resident's `Notes:` status line and ride on the `notes` field of the overview.
+- `GET /api/v1/memory/notes/digest?workspace=NAME` returns the resident's `review_digest` (unverified count,
+  oldest date, latest vacuum batch, the three oldest items with their reasons). It is asked only when the
+  unverified queue is not empty, because the resident answers it through its note writer: that call can close
+  an expired vacuum batch and would create an empty notes store. `ack` is never sent, so no notice is recorded.
+- A resident older than 0.8.0 still answers `status` but closes the connection on the note methods; the notes
+  route then answers `support: "unsupported"` with an `incompatible` observation instead of an error or an
+  empty list.
+- All memory routes answer 200 with `data: null` and a `memory` observation (`unavailable`, `incompatible`,
+  `invalid`) when the resident socket is absent, refuses the caller or speaks another protocol version.
+  The server sends only `status`, `search`, `note_list`, `show` of a `note-N` reference and `review_digest`
+  without `ack`; `refresh`, `register`, `unregister` and every note write (add, update, supersede, forget,
+  merge, triage, review, undo, vacuum) are not reachable.
+- Configuration: the optional `memory` block of the connection file (`socket`, `server_uid`, `workspaces`).
+  The default socket is `/run/agent-memory/memory.sock`; the socket and its directory must not be writable by
+  others, and the socket owner must own its directory.
+
 ### System collectors
 
 - `GET /api/v1/system/disk-tree?path=/&hidden=1` returns the last disk snapshot

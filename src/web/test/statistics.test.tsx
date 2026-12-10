@@ -39,7 +39,7 @@ test('desktop and phone layouts: one sidebar entry and a self-scrolling underlin
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes(`['stats', STATISTICS_PATH, 'Statistics', ChartNoAxesCombined]`));
   assert.doesNotMatch(app, /'\/model-speed'|'\/tasks'/);
-  assert.match(css, /\.web-phone-nav \{\s*display: grid;\s*grid-template-columns: repeat\(6, minmax\(44px, 1fr\)\);/);
+  assert.match(css, /\.web-phone-nav \{\s*display: grid;\s*grid-template-columns: repeat\(7, minmax\(44px, 1fr\)\);/);
   assert.match(css, /\.web-stats-bar \{[^}]*flex: none; max-width: 100%; overflow-x: auto;/);
   assert.match(css, /\.web-stats-tabs a \{[^}]*white-space: nowrap;/);
   assert.match(css, /\.speed-filters \.choice-trigger \{[^}]*min-width: max-content; white-space: nowrap;/);

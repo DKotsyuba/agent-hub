@@ -433,7 +433,7 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
   .web-phone-update { display: flex; padding-block-start: 4px; }
   .web-phone-nav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(44px, 1fr));
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
     overflow-x: auto;
     border-top: 1px solid var(--border);
     background: var(--rail);
@@ -1142,3 +1142,148 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 
 /* A tool call's argument preview takes the rest of its row and truncates there. */
 .web-tool-row summary code { display: block; flex: 1 1 0; }
+
+/* Memory page: workspace tabs reuse the statistics bar; sections stack on a phone and pair up from desktop widths. */
+.memory-page { min-width: 0; }
+.memory-tabs .web-stats-tab { display: grid; gap: var(--web-gap); padding-top: var(--web-gap); min-width: 0; }
+.memory-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--web-gap); min-width: 0; align-items: start; }
+@media (min-width: 1024px) {
+  .memory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .memory-grid > :is(.memory-status, .memory-members) { grid-column: 1 / -1; }
+}
+.memory-grid > .panel, .memory-search { min-width: 0; }
+.memory-dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 7px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
+.memory-dot[data-tone=good] { background: var(--success); }
+.memory-dot[data-tone=active] { background: var(--primary); }
+.memory-dot[data-tone=error] { background: var(--danger); }
+.memory-progress { display: grid; gap: 8px; }
+.memory-progress [role=progressbar] { height: 8px; }
+.memory-progress-pending { position: relative; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--primary) 20%, transparent); }
+.memory-progress-pending::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 999px; background: var(--primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .memory-progress-pending::after { animation: memory-slide 1.6s ease-in-out infinite alternate; }
+}
+@keyframes memory-slide { to { transform: translateX(185%); } }
+.memory-progress-line { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.memory-progress-line strong { color: var(--foreground); }
+.memory-last { margin: 8px 0 0; overflow-wrap: anywhere; }
+.memory-reason { overflow-wrap: anywhere; font-size: .8125rem; }
+.memory-kinds { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+.memory-kinds li { display: inline-flex; gap: 6px; align-items: baseline; padding: 2px 9px; border-radius: 999px; background: var(--secondary); font-size: .8125rem; }
+.memory-kinds span { color: var(--muted); }
+.memory-kinds strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.memory-member-list, .memory-hits { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.memory-member { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+@media (min-width: 768px) { .memory-member { grid-template-columns: minmax(160px, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr); align-items: center; } }
+.memory-member-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.memory-member-head strong { overflow-wrap: anywhere; }
+.memory-member code, .memory-revisions code, .memory-ref, .memory-lines { font-family: "Geist Mono Variable", monospace; }
+.memory-member-head code { color: var(--muted); font-size: .8125rem; }
+.memory-revisions { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.memory-revisions code { padding: 1px 7px; border-radius: 6px; background: var(--secondary); font-size: .8125rem; }
+.memory-fetch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.memory-pool { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.memory-warnings { margin: 10px 0 0; padding-inline-start: 28px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.memory-pool + .memory-warnings { margin-top: 12px; }
+.memory-search-form { display: flex; gap: 8px; align-items: stretch; margin-bottom: 12px; }
+.memory-search-form input { flex: 1 1 auto; }
+.memory-search-form button { flex: none; gap: 6px; }
+.memory-hit { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.memory-hit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.memory-rank { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding-inline: 6px; border-radius: 999px; background: var(--secondary); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.memory-ref { font-size: .8125rem; overflow-wrap: anywhere; word-break: break-all; }
+.memory-ref span { color: var(--primary); }
+.memory-ref small { color: var(--muted); font-size: inherit; }
+.memory-lines { margin: 0; padding: 8px 10px; overflow-x: auto; border-radius: 8px; background: var(--secondary); font-size: .75rem; line-height: 1.5; white-space: pre; }
+.memory-grid .web-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 12px; }
+.memory-grid .web-facts:last-child { margin-bottom: 0; }
+.memory-grid .web-facts dd { overflow-wrap: anywhere; }
+.memory-embeddings .web-facts { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+/* Memory notes: counters, the unverified queue and the note lists. */
+.memory-tabs .web-stats-tab > .web-filter-segments { justify-self: start; max-width: 100%; }
+.notes-view { display: grid; gap: var(--web-gap); min-width: 0; }
+.notes-view > .panel { min-width: 0; }
+.note-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 0 0 14px; }
+/* Counters share the Quota metric tile: one size, one alignment; the only accent is a small dot before the label. */
+.note-stat { display: grid; align-content: start; gap: 2px; margin: 0; padding: 8px 12px; border-radius: 7px; background: var(--secondary); min-width: 0; }
+.note-stat dt { display: flex; align-items: center; gap: 6px; min-height: 1.25em; color: var(--muted); font-size: .813rem; line-height: 1.25; }
+.note-stat dd { margin: 0; font-size: 1.25rem; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.note-stat[data-tone=warning] dt::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+/* Category chips: an even grid, so every chip has the same height and its count sits in the same right-hand position as a muted badge. */
+.note-categories { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
+.note-categories button { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; min-width: 0; min-height: 36px; padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font-size: .875rem; line-height: 1.25; text-align: start; }
+.note-categories button > span { min-width: 0; overflow-wrap: anywhere; }
+.note-categories button strong { flex: none; box-sizing: border-box; min-width: 28px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--secondary); color: var(--muted);
+  font-size: .75rem; font-weight: 600; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.note-categories button:hover:not(:disabled, [aria-pressed=true]) { background: var(--secondary); }
+.note-categories button:hover:not(:disabled, [aria-pressed=true]) strong { background: var(--background); }
+.note-categories button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.note-categories button[aria-pressed=true] strong { background: color-mix(in srgb, var(--primary-foreground) 22%, transparent); color: var(--primary-foreground); }
+.note-categories button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.note-categories button:disabled { opacity: .5; }
+@media (pointer: coarse) { .note-categories button { min-height: 44px; } }
+@media (max-width: 650px) { .note-categories { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.note-readonly { margin: 14px 0 0; }
+/* The unverified queue is an ordinary panel; its accent is the warning dot beside the title and the count badge. */
+.notes-queue .panel-heading h2 { display: flex; align-items: center; gap: 8px; }
+.notes-queue .panel-heading h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.note-digest { margin: 0 0 12px; padding: 10px 12px; border-radius: 7px; background: var(--secondary); }
+.note-digest h3 { margin: 0 0 8px; font-size: .875rem; font-weight: 600; }
+.note-digest h3 .web-muted { font-size: inherit; font-weight: 400; }
+.note-digest-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.note-digest-list li { display: flex; flex-wrap: wrap; gap: 1px 10px; align-items: baseline; min-width: 0; }
+.note-digest-list li > span { overflow-wrap: anywhere; }
+.note-digest-list .note-reason { flex-basis: 100%; color: var(--muted); font-size: .8125rem; }
+.note-filters { display: grid; gap: 10px; margin-bottom: 12px; min-width: 0; }
+.note-filters .web-filter-segments { justify-self: start; max-width: 100%; }
+.note-filter-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.note-filter-fields input { flex: 1 1 140px; min-width: 0; }
+.note-total { margin: 0 0 8px; }
+.notes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }
+.note { border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.note details { min-width: 0; }
+.note-detail .web-facts { grid-template-columns: minmax(0, 1fr); }
+.note-detail .memory-lines { max-width: 100%; }
+.note[data-state=superseded] { opacity: .8; }
+.note > details > summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 10px 12px; cursor: pointer; list-style: none; min-width: 0; }
+.note > details > summary::-webkit-details-marker { display: none; }
+.note > details > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 10px; }
+.note-head, .note-task, .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.note-id { font-family: "Geist Mono Variable", monospace; font-size: .8125rem; color: var(--muted); }
+.note-title { font-weight: 600; overflow-wrap: anywhere; }
+.note-reason { overflow-wrap: anywhere; font-size: .875rem; line-height: 1.4; }
+.note-reason strong { font-weight: 500; color: var(--muted); }
+.note-meta { font-size: .8125rem; }
+.note-label { padding: 0 8px; border-radius: 999px; background: var(--secondary); color: var(--muted); }
+.note-anchors { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.note-anchors-short { margin-top: 2px; }
+.note > details[open] .note-anchors-short { display: none; }
+.note-anchor { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.note-anchor .memory-lines { flex: 1 1 100%; }
+.note-anchor-kind { font-size: .75rem; }
+.note-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 12px 12px; min-width: 0; }
+.note-detail h3 { margin: 0 0 6px; font-size: .875rem; color: var(--muted); }
+.note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-fields { margin: 0; }
+.note-trail { margin: 0; overflow-wrap: anywhere; }
+.notes-more { justify-self: start; }
+/* Failed credential probe (Agent Quota 0.5.2): a prominent badge on the account card, an attention row on Overview, and dimmed numbers. */
+.web-probe-failure, .web-probe-attention { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 7px; min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--background));
+  overflow-wrap: anywhere; font-size: .875rem; line-height: 1.35; }
+.web-probe-failure > svg, .web-probe-attention > svg { flex: none; margin-top: 2px; }
+.web-probe-failure-body { display: grid; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.web-probe-failure-line { display: grid; gap: 1px; }
+.web-probe-failure-line > strong { font-weight: 650; }
+.web-probe-failure-hint { font-size: .8125rem; opacity: .9; }
+.web-probe-attention { margin-block: var(--web-gap); }
+.web-probe-attention:hover { background: color-mix(in srgb, var(--danger) 14%, var(--background)); }
+.web-probe-attention-item { white-space: normal; }
+.web-quota-row[data-failing] > * { opacity: .75; }
+.web-quota-row[data-failing] .web-quota-bar, .web-quota-row[data-failing] .web-quota-track { filter: grayscale(1); opacity: .6; }
+.web-quota-row[data-failing] .web-quota-value { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent); }
+.web-quota-brief[data-failing] .web-quota-bar, .web-quota-brief[data-failing] .web-quota-value { opacity: .5; filter: grayscale(1); }
+.web-quota-brief .web-probe-clause { color: var(--danger); font-weight: 600; }
+.web-panel-body > .web-probe-failure { margin-bottom: 4px; }

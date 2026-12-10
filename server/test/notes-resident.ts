@@ -1,0 +1,139 @@
+/**
+ * A fake Agent Memory resident that speaks the 0.8.2 note methods over a Unix socket, for server tests and screenshots.
+ *
+ * It renders the canary notes of the Hub fixtures in the resident's own wire shapes: the `Notes:` status line, the
+ * structured `note_list` page (`data.items`), the `show note-N` text and the `review_digest` data. Every request is
+ * recorded so a test can assert that Hub sent only read methods. `older` models a resident that predates the note
+ * methods: it still answers status, and closes the connection on anything else, as serde rejection does.
+ */
+import { createServer, type Server } from 'node:net';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { canaryNotes, notesSummary } from '../../packages/client/fixtures/memory-notes.ts';
+import type { NoteItem } from '../../packages/domain/src/index.ts';
+
+/** The fixture clock the canary notes are dated against. */
+export const CLOCK = 1_800_000_000_000;
+
+/** The resident's `Notes:` status line for a set of notes. */
+export function notesLine(notes: readonly NoteItem[]): string {
+  const summary = notesSummary(notes);
+  const per = summary.categories.map(item => item.name + ' ' + item.count).join(', ');
+  return 'Notes: ' + summary.live + ' live' + (per ? ' (' + per + ')' : '') + ' · ' + summary.unverified + ' unverified'
+    + (summary.oldest ? ' (oldest ' + summary.oldest + ')' : '') + ' · ' + summary.stale + ' stale · ' + summary.openTasks + ' open tasks' + (summary.backlogTasks ? ' · ' + summary.backlogTasks + ' backlog tasks' : '');
+}
+
+/** `show note-N` exactly as `agent_memory_core::notes::read::show` prints it. */
+export function renderShow(item: NoteItem, workspace: string): string {
+  const info = item.detail!;
+  const out = [`${item.id} · ${item.category} · ${item.state} · rev ${info.revision ?? 1} · ${workspace}`, `title: ${item.title}`];
+  out.push(`by ${item.author} (${info.authorKind ?? 'run'}, ${info.verified ? 'verified' : 'unverified attribution'}${info.client ? ', client ' + info.client : ''}) · created ${info.createdAt} · updated ${info.updatedAt}`);
+  if (info.repo) out.push(`repo: ${info.repo}`);
+  if (info.unverifiedReason) out.push(`unverified: ${info.unverifiedReason}`);
+  if (info.staleReason) out.push(`STALE ${info.staleReason}${info.staleSince ? ' since ' + info.staleSince : ''}; re-anchor with memory_note_update add_links or forget the note`);
+  const fields: [string, string][] = [...info.fields.map(field => [field.name, field.value] as [string, string])];
+  if (item.status) fields.push(['status', item.status]);
+  if (info.priority) fields.push(['priority', info.priority]);
+  if (info.assignee) fields.push(['assignee', info.assignee]);
+  if (info.parent) fields.push(['parent', info.parent]);
+  for (const [name, value] of fields.sort((a, b) => a[0].localeCompare(b[0]))) out.push(`${name}: ${value}`);
+  if (item.labels.length) out.push(`labels: ${item.labels.join(', ')}`);
+  out.push('', info.body, '');
+  if (info.anchors.length) {
+    out.push('Links');
+    for (const anchor of info.anchors) {
+      out.push(`  ${anchor.kind} ${anchor.target} (${anchor.status})${anchor.symbol ? ' symbol ' + anchor.symbol : ''}`);
+      for (const line of anchor.excerpt) out.push(`    | ${line}`);
+    }
+  }
+  if (info.revisions.length) out.push('Revisions: ' + info.revisions.join(' · '));
+  if (info.supersededBy) out.push(`Superseded by ${info.supersededBy}`);
+  if (info.supersedes.length) out.push('Supersedes ' + info.supersedes.join(', '));
+  return out.join('\n') + '\n';
+}
+
+/** Options of the fake resident. */
+export interface NotesResidentOptions {
+  /** Notes served; defaults to the canary set. An empty list models a workspace without a notes store. */
+  notes?: NoteItem[];
+  /** Notes of a workspace by name, overriding `notes`; a listed workspace without an entry has no notes store. */
+  byWorkspace?: Record<string, NoteItem[]>;
+  /** Predates the note methods: status works, every other method closes the connection. A list limits that to those workspaces. */
+  older?: boolean | string[];
+  workspaces?: string[];
+  /** Refuse `note_list` with this safe error code. */
+  refuse?: string;
+}
+
+/** The request handler: a reply object, or `'close'` to drop the connection. */
+export function notesResident(options: NotesResidentOptions = {}) {
+  const workspaces = options.workspaces ?? ['canary-main'];
+  return (request: Record<string, any>): unknown => {
+    const name = request.selection?.workspace;
+    if (name !== undefined && !workspaces.includes(name)) return { version: 1, error: 'invalid_workspace' };
+    const notes = options.byWorkspace ? options.byWorkspace[name ?? workspaces[0]] ?? [] : options.notes ?? canaryNotes(CLOCK);
+    const older = Array.isArray(options.older) ? options.older.includes(name ?? workspaces[0]) : options.older === true;
+    const method: string = request.method;
+    if (method === 'status') {
+      const lines = [`Workspace ${name ?? workspaces[0]}`, 'Service incremental refresh, 48210 chunks', 'Progress ' + JSON.stringify({ v: 1, running: false, phase: 'idle', percent: 0, failed: false, last: 'incremental refresh, 48210 chunks' }),
+        ...JSON.stringify({ built_at_unix: Math.floor(CLOCK / 1000) - 420, mode: 'incremental', seconds: 18.4, chunks: 48_210, files: 3_912, database_bytes: 641_000_000, sources: { code: 41_300 }, revisions: { 'canary-api': ['a'.repeat(40)] }, bases: { 'canary-api': 'origin/main' } }, null, 2).split('\n')];
+      if (!older && notes.length) lines.push(notesLine(notes));
+      return { version: 1, result: { text: lines.join('\n') + '\n', cursor: null } };
+    }
+    if (older) return 'close';
+    if (method === 'note_list') {
+      if (options.refuse) return { version: 1, error: options.refuse };
+      const args = request.arguments ?? {};
+      const state: string = args.state ?? 'active';
+      const matching = notes.filter(item => (!args.category || item.category === args.category) && (state === 'all' || (state === 'stale' ? item.stale !== null : item.state === state))
+        && (!args.label || item.labels.includes(args.label)) && (!args.status || item.status === args.status) && (!args.assignee || item.detail?.assignee === args.assignee))
+        .sort((a, b) => b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5)));
+      const offset = request.cursor ? Number(String(request.cursor).slice(1)) : 0;
+      const limit: number = args.limit ?? 10;
+      const items = matching.slice(offset, offset + limit).map(({ detail: _detail, ...item }) => item);
+      const end = offset + items.length;
+      const data: Record<string, unknown> = { items, total: matching.length };
+      if (end < matching.length) data.cursor = 'o' + end;
+      return { version: 1, result: { text: `Notes · ${state} · ${matching.length}\n`, cursor: data.cursor ?? null, data } };
+    }
+    if (method === 'show') {
+      const item = notes.find(candidate => candidate.id === request.arguments?.reference);
+      return item ? { version: 1, result: { text: renderShow(item, name ?? workspaces[0]), cursor: null } } : { version: 1, error: 'invalid_reference' };
+    }
+    if (method === 'review_digest') {
+      const queue = notes.filter(item => item.state === 'unverified').sort((a, b) => a.updated.localeCompare(b.updated) || Number(a.id.slice(5)) - Number(b.id.slice(5)));
+      const data = {
+        kind: 'agent-memory/notes-review', workspace: name, unverified: queue.length, oldest_at: queue.length ? queue[0].updated + 'T03:41:00Z' : undefined,
+        sample: queue.slice(0, 3).map(item => ({ id: item.id, category: item.category, title: item.title, reason: item.detail?.unverifiedReason ?? undefined })),
+        batch: 'b-canary-03', digest: 'sha256:canary', next: 'memory_note_list {"state":"unverified"}', notify: queue.length > 0, why: `${queue.length} notes need review`, notice: '',
+      };
+      return { version: 1, result: { text: `${queue.length} unverified notes; notify: true\n`, cursor: null, data } };
+    }
+    return { version: 1, error: 'request_unavailable' };
+  };
+}
+
+/** A listening fake resident socket owned by the current user, with every received request recorded. */
+export async function serveResident(behavior: (request: Record<string, any>) => unknown, at?: string) {
+  const directory = at ? null : await mkdtemp(join(tmpdir(), 'hub-notes-'));
+  if (directory) await chmod(directory, 0o750);
+  const path = at ?? join(directory!, 'memory.sock');
+  const requests: Record<string, any>[] = [];
+  const server: Server = createServer(socket => {
+    let buffer = '';
+    socket.on('error', () => {});
+    socket.on('data', chunk => {
+      buffer += chunk.toString();
+      const end = buffer.indexOf('\n');
+      if (end < 0) return;
+      const request = JSON.parse(buffer.slice(0, end));
+      requests.push(request);
+      const reply = behavior(request);
+      if (reply === 'close') socket.destroy(); else socket.end(JSON.stringify(reply) + '\n');
+    });
+  });
+  await new Promise<void>(resolve => server.listen(path, resolve));
+  await chmod(path, 0o660);
+  return { path, requests, async close() { server.close(); if (directory) await rm(directory, { recursive: true, force: true }); } };
+}

@@ -2,6 +2,7 @@
  * Absent or null producer values stay Unknown; they are never shown as zero capacity. */
 
 import { accountIdentity, type AccountIdentity, type ResetCredits } from '../../domain/src/index.ts';
+import { probeFailures, statusProbeFailures, type ProbeFailure, type StatusProbeFailure } from './probe-failure.ts';
 import { producerAccountPlan, type PlanPrice } from './plan.ts';
 import { array, bool, count, nullable, number, object, text as string } from '../../domain/src/schema.ts';
 
@@ -35,7 +36,9 @@ export interface QuotaLatch { pool: string; window: string; source: string; acti
 /** Paid provider credits usable after the plan window is exhausted (Codex); `balance` is an exact decimal string. */
 export interface CreditBalance { hasCredits: boolean; unlimited: boolean; balance: string | null }
 
-export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean; plan?: PlanPrice | null; identity?: AccountIdentity }
+export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean; plan?: PlanPrice | null; identity?: AccountIdentity;
+  /** Failed credential probes of the account (Agent Quota 0.5.2); absent when none failed or the service is older. */
+  probeFailures?: ProbeFailure[] }
 
 /** What names an account's subscription on its card: the owner-set title, then `email · organization · plan`.
  * Pace identity fills in when the snapshot account carries none. Null when nothing is known. */
@@ -60,6 +63,8 @@ export interface QuotaSnapshot {
 export interface QuotaStatus {
   status: string; startedAt: number | null; sourceCount: number | null; lastCollectionAt: number | null; lastCollectionOk: boolean | null;
   external: { account: string; provider: string; source: string; acceptedAt: number | null; revision: number | null }[];
+  /** The last failed probe per account and source (Agent Quota 0.5.2); absent when none failed or the service is older. */
+  probeFailures?: StatusProbeFailure[];
 }
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fourteen: 14, thirty: 30 };
@@ -226,6 +231,7 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
         // Only the producer's explicit `true` marks an account; absent or false is an ordinary account.
         ...(account.observe_only === true ? { observeOnly: true } : {}),
         ...(() => { const identity = accountIdentity(account.identity); return identity ? { identity } : {}; })(),
+        ...(() => { const failures = probeFailures(account.probe_failures); return failures.length ? { probeFailures: failures } : {}; })(),
         ...(() => { const plan = producerAccountPlan(account.plan); return plan === undefined ? {} : { plan }; })(),
         models: rows(account.models, 'models').map(model => {
           const state = text(model.state, 'state') as QuotaState;
@@ -265,7 +271,9 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
 export function quotaStatus(value: unknown): QuotaStatus {
   const data = record(value, 'status');
   const last = data.last_collection === null || data.last_collection === undefined ? null : record(data.last_collection, 'last_collection');
+  const failures = statusProbeFailures(data.probe_failures);
   return {
+    ...failures.length ? { probeFailures: failures } : {},
     status: optText(data.status) ?? 'unknown', startedAt: num(data.started_at, 'started_at'), sourceCount: num(data.source_count, 'source_count'),
     lastCollectionAt: last ? num(last.observed_at, 'observed_at') : null, lastCollectionOk: last && typeof last.ok === 'boolean' ? last.ok : null,
     external: rows(data.external_collection, 'external_collection').map(row => ({ account: optText(row.account) ?? 'Unknown', provider: optText(row.provider) ?? 'Unknown', source: optText(row.source) ?? 'Unknown', acceptedAt: num(row.accepted_at, 'accepted_at'), revision: num(row.revision, 'external_revision') })),
@@ -329,6 +337,7 @@ export function quotaLines(snapshot: QuotaSnapshot | null, status: QuotaStatus |
   const lines: QuotaLine[] = [];
   if (status) {
     lines.push({ text: `Service: ${status.status} · started ${age(status.startedAt, now)} · sources ${status.sourceCount ?? 'Unknown'} · last round ${age(status.lastCollectionAt, now)} (${status.lastCollectionOk === null ? 'Unknown' : status.lastCollectionOk ? 'ok' : 'failed'})`, tone: status.status === 'running' ? 'text' : 'error' });
+    for (const failure of status.probeFailures ?? []) lines.push({ text: `  probe failure ${failure.account} · ${failure.provider ?? 'Unknown'}/${failure.source ?? 'Unknown'} · ${failure.code} · since ${age(failure.since, now)}`, tone: 'error' });
     for (const row of status.external) lines.push({ text: `  external ${row.account} · ${row.provider}/${row.source} · accepted ${age(row.acceptedAt, now)} · revision ${row.revision ?? 'Unknown'}`, tone: row.acceptedAt !== null && now - row.acceptedAt > 3600 ? 'error' : 'muted' });
     lines.push({ text: '', tone: 'muted' });
   }
@@ -339,6 +348,7 @@ export function quotaLines(snapshot: QuotaSnapshot | null, status: QuotaStatus |
   if (!snapshot.accounts.length) lines.push({ text: 'No accounts reported by Quota.', tone: 'muted' });
   for (const account of snapshot.accounts) {
     lines.push({ text: '', tone: 'muted' }, { text: `Account ${account.account}`, tone: 'accent', bold: true });
+    for (const failure of account.probeFailures ?? []) lines.push({ text: `  probe failure ${failure.source ?? 'Unknown'} · ${failure.code} · since ${age(failure.since, now)}${failure.loginHint ? ` · ${failure.loginHint}` : ''}`, tone: 'error' });
     if (!account.models.length) lines.push({ text: '  No configured models reported.', tone: 'muted' });
     for (const model of account.models) {
       lines.push({ text: `  ${model.provider}/${model.model}${model.nativeModel && model.nativeModel !== model.model ? ` (${model.nativeModel})` : ''} · ${model.state.toUpperCase()} · risk ${model.risk}`, tone: modelTone(model), bold: true });

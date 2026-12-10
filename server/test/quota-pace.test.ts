@@ -265,3 +265,29 @@ test('an unreadable pace view is shown as a source fault once and never slows th
     } finally { events.close(); await events.client.close(); tap.restore(); }
   }
 });
+
+test('HTTP Quota carries probe failures in milliseconds on the snapshot and the status; an older Quota carries none', async () => {
+  const failure = { source: 'claude-oauth-usage', code: 'credential_logged_out', since: 1796209200.5, updated_at: 1796212500, login_hint: 'run /login' };
+  const demo = createDemoClient();
+  const withFailures: ObservationClient = {
+    close: () => demo.close(),
+    async read(resource, params = {}, signal) {
+      const result = await demo.read(resource, params, signal);
+      if (resource === 'quota.snapshot') (result.data as Record<string, any>).accounts[0].probe_failures = [failure, { code: 7 }];
+      if (resource === 'quota.status') (result.data as Record<string, any>).probe_failures = [{ ...failure, account: 'acct', provider: 'claude' }];
+      return result;
+    },
+  };
+  const http = handler(withFailures), plain = handler(createDemoClient());
+  try {
+    const quota = (await get(http, 'quota', '/quota')).data;
+    assert.deepEqual(quota.snapshot!.accounts[0]!.probeFailures, [{ code: 'credential_logged_out', sinceMs: 1796209200500, source: 'claude-oauth-usage',
+      updatedAtMs: 1796212500000, loginHint: 'run /login' }]);
+    assert.ok(!('probeFailures' in quota.snapshot!.accounts[1]!));
+    assert.deepEqual(quota.status!.probeFailures, [{ code: 'credential_logged_out', sinceMs: 1796209200500, source: 'claude-oauth-usage',
+      updatedAtMs: 1796212500000, loginHint: 'run /login', account: 'acct', provider: 'claude' }]);
+    const older = (await get(plain, 'quota', '/quota')).data;
+    assert.ok(older.snapshot!.accounts.every(account => !('probeFailures' in account)));
+    assert.ok(!('probeFailures' in older.status!));
+  } finally { await http.close(); await plain.close(); }
+});

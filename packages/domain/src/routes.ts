@@ -3,6 +3,8 @@ import { API_PREFIX, API_VERSION, PAGE_LIMITS, opaque, pagedResponse, resourceId
 import { INTERVALS, detailScope, topic } from './events.ts';
 import { modelSeries, modelStats, speedBucket, speedGrouping, speedWindow, statsLabel } from './model-speed.ts';
 import { taskGrouping, taskStats, taskWindow } from './tasks.ts';
+import { MEMORY_SEARCH, memoryOverview, memorySearch } from './memory.ts';
+import { NOTE_CATEGORIES, NOTE_LIMITS, NOTE_STATES, memoryNotesDigest, memoryNotesPage } from './memory-notes.ts';
 import { bridgeIncident, heldMessages, overview, quota } from './observations.ts';
 import { POOL_SECTIONS, poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from './pools.ts';
 import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionHistory, sessionResult } from './sessions.ts';
@@ -25,6 +27,7 @@ export const API_ROUTES = {
   pools: '/pools', pool: '/pools/:id', poolSection: '/pools/:id/sections/:section',
   poolHistory: '/pools/:id/history', poolContent: '/pools/:id/content/:field',
   poolRecord: '/pools/:id/records/:record', modelSpeed: '/model-speed', modelSpeedSeries: '/model-speed/series', tasks: '/tasks',
+  memory: '/memory', memorySearch: '/memory/search', memoryNotes: '/memory/notes', memoryNotesDigest: '/memory/notes/digest',
   quota: '/quota', system: '/system', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
 } as const;
 
@@ -39,6 +42,8 @@ export const API_RESPONSES = {
   pools: pagedResponse(pools), pool: response(poolDetail), poolSection: pagedResponse(poolSection),
   poolHistory: pagedResponse(poolHistory), poolContent: pagedResponse(poolContent), poolRecord: pagedResponse(poolRecord),
   modelSpeed: response(nullable(modelStats)), modelSpeedSeries: response(nullable(modelSeries)), tasks: response(nullable(taskStats)),
+  memory: response(nullable(memoryOverview)), memorySearch: response(nullable(memorySearch)),
+  memoryNotes: response(nullable(memoryNotesPage)), memoryNotesDigest: response(nullable(memoryNotesDigest)),
   quota: response(quota), system: response(nullable(systemSnapshot)),
   incidents: pagedResponse(object({ items: array(bridgeIncident) })), held: response(heldMessages),
 } as const;
@@ -60,6 +65,26 @@ function search(value: string): string {
 function integer(value: string): number {
   if (!/^(0|[1-9][0-9]{0,15})$/.test(value) || !Number.isSafeInteger(Number(value))) return invalid('query', 'nonnegative safe integer');
   return Number(value);
+}
+
+/** A note label as the resident stores it: lowercase letters, digits and `._/-`, at most 32 characters. */
+function noteLabel(value: string): string {
+  return /^[A-Za-z0-9._/-]{1,32}$/.test(value) ? value.toLowerCase() : invalid('label', 'label up to 32 characters');
+}
+
+/** A status keyword such as `in_progress`. */
+function noteWord(value: string): string {
+  return /^[a-z_]{1,20}$/.test(value) ? value : invalid('status', 'status keyword');
+}
+
+/** A task assignee: a Run agent id or short free text without control characters. */
+function noteAssignee(value: string): string {
+  return value.length >= 1 && value.length <= 80 && !/[\u0000-\u001f\u007f]/.test(value) ? value : invalid('assignee', 'assignee up to 80 characters');
+}
+
+/** The resident's list continuation, an offset such as `o20`. */
+function noteAfter(value: string): string {
+  return /^o[0-9]{1,6}$/.test(value) ? value : invalid('after', 'notes continuation');
 }
 
 /** Decodes a request by its explicit route, returning null for an unknown path. Throws for invalid parameters. */
@@ -165,6 +190,25 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
     case 'tasks': return done(route, {
       window: get('window', taskWindow) ?? '7d', group_by: get('group_by', taskGrouping) ?? 'model',
     });
+    case 'memory': return done(route, {});
+    case 'memorySearch': {
+      const q = get('q', search);
+      const k = get('k', integer) ?? MEMORY_SEARCH.default;
+      if (!q) invalid('q', 'nonempty search text');
+      if (k < 1 || k > MEMORY_SEARCH.max) invalid('k', '1 to 20');
+      return done(route, { workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'), q, k });
+    }
+    case 'memoryNotes': {
+      const limit = get('limit', integer) ?? NOTE_LIMITS.default;
+      if (limit < 1 || limit > NOTE_LIMITS.max) invalid('limit', '1 to 20');
+      return done(route, {
+        workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'),
+        category: get('category', oneOf(...NOTE_CATEGORIES)), state: get('state', oneOf(...NOTE_STATES)) ?? 'active',
+        label: get('label', noteLabel), status: get('status', noteWord), assignee: get('assignee', noteAssignee),
+        after: get('after', noteAfter), limit,
+      });
+    }
+    case 'memoryNotesDigest': return done(route, { workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name') });
     case 'modelSpeedSeries': {
       const window = get('window', speedWindow) ?? '24h';
       const bucket = get('bucket', speedBucket) ?? (window === '24h' ? 'hour' : 'day');

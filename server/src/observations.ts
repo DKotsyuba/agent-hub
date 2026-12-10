@@ -2,11 +2,17 @@
 import { quotaPace as decodeQuotaPace, type Observation, type Overview, type Quota } from '@agent-hub/domain';
 import { activeStatus, bridgeData, heldRow, integer, pendingCount, scanDeliveriesNewestFirst, text, usable } from '../../src/live/protocol.ts';
 import { quotaSnapshot, quotaStatus } from '../../terminal/src/quota.ts';
-import { paceDto, paceForSnapshot, paceRunOut, projectQuotaPace, projectQuotaSnapshot, quotaPace, quotaWindowForecast } from '../../packages/view-model/src/index.ts';
+import { paceDto, type ProbeFailure, paceForSnapshot, paceRunOut, projectQuotaPace, projectQuotaSnapshot, quotaPace, quotaWindowForecast } from '../../packages/view-model/src/index.ts';
 import { digest, type Position } from './cursor.ts';
 import { HubError } from './errors.ts';
 import { coverage, inPeriod, ms, noPage, observed, records, requireData, type Input, type ReadContext } from './projection.ts';
 import { runInventory } from './run.ts';
+
+/** Converts wire failures (seconds) to the Hub DTO (milliseconds); an absent optional field stays absent. */
+function failuresDto(failures: readonly ProbeFailure[]) {
+  return failures.map(({ code, since, source, updatedAt, loginHint }) => ({ code, sinceMs: ms(since)!,
+    ...(source ? { source } : {}), ...(updatedAt === null ? {} : { updatedAtMs: ms(updatedAt)! }), ...(loginHint ? { loginHint } : {}) }));
+}
 
 /** Builds a Quota snapshot while preserving nullable values and producer-specific clocks. */
 function snapshot(value: unknown): NonNullable<Quota['snapshot']> {
@@ -18,6 +24,7 @@ function snapshot(value: unknown): NonNullable<Quota['snapshot']> {
       account: account.account, advice: account.advice, resetCredits: account.resetCredits, creditBalance: account.creditBalance,
       ...(account.observeOnly ? { observeOnly: true } : {}),
       ...(account.identity ? { identity: account.identity } : {}),
+      ...(account.probeFailures?.length ? { probeFailures: failuresDto(account.probeFailures) } : {}),
       ...(account.plan == null ? {} : { plan: { priceUsd: account.plan.priceUsd, period: account.plan.period, setAtMs: ms(account.plan.setAt), revision: account.plan.revision } }),
       models: account.models.map(({ validity, resetAt, newestObservedAt, exhaustedUntil, ...model }) => ({
         ...model, validity: validity.kind === 'until' ? { kind: 'until', atMs: ms(validity.at)! } : validity,
@@ -69,8 +76,9 @@ export async function quota(ctx: ReadContext) {
   let status: Quota['status'] = null, data: Quota['snapshot'] = null, pace: Quota['pace'] = null;
   if (usable(statusRead)) {
     try {
-      const { startedAt, lastCollectionAt, external, ...parsed } = ctx.project(statusRead, quotaStatus);
-      status = { ...parsed, startedAtMs: ms(startedAt), lastCollectionAtMs: ms(lastCollectionAt),
+      const { startedAt, lastCollectionAt, external, probeFailures, ...parsed } = ctx.project(statusRead, quotaStatus);
+      status = { ...parsed, ...(probeFailures?.length ? { probeFailures: probeFailures.map(({ account, provider, ...failure }) => ({
+        ...failuresDto([failure])[0]!, account, ...(provider ? { provider } : {}) })) } : {}), startedAtMs: ms(startedAt), lastCollectionAtMs: ms(lastCollectionAt),
         external: external.map(({ acceptedAt, ...row }) => ({ ...row, acceptedAtMs: ms(acceptedAt) })) };
       observations[0].producerAtMs = status.lastCollectionAtMs;
     } catch { observations[0].outcome = 'invalid'; }

@@ -22,6 +22,7 @@ import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
 import { PlanError, planErrorResponse, type PlanService } from './plan.ts';
+import { readMemory, type MemoryService } from './memory.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -29,7 +30,7 @@ const RESPONSE_LIMIT = 4 * 1024 * 1024;
 const DOCKER_ACTION_PATH = '/api/v1/system/docker/action';
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
-const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system'
+const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system|memory'
   + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
@@ -86,6 +87,8 @@ export interface HttpOptions {
   priority?: PriorityService;
   /** Enables the owner plan price reads and writes, proxied to Agent Quota under the same checks as redeem. */
   plan?: PlanService;
+  /** Enables the read-only Agent Memory page; absent means its reads report an unavailable source. */
+  memory?: MemoryService;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
   /** Owns the cached disk scan and its optional persistence. */
@@ -312,6 +315,10 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         case 'modelSpeed':
         case 'modelSpeedSeries': result = await readModelSpeed(query, ctx.signal, options.statsSocket); break;
       case 'tasks': result = await readTasks(query, ctx.signal, options.statsSocket); break;
+        case 'memory':
+        case 'memorySearch':
+        case 'memoryNotes':
+        case 'memoryNotesDigest': result = await readMemory(options.memory, query); break;
         case 'quota': result = await quota(ctx); break;
         case 'system': result = await system(ctx, query, systemState); break;
         case 'incidents': result = await incidents(ctx, query, position); break;
