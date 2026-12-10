@@ -139,7 +139,7 @@ test('every pace state renders its own label, colour and words, and warning colo
   }
   // Account badges: the legacy pair, and one per producer state.
   assert.deepEqual(Object.keys(PACE_BADGE).sort(), ['burn', 'conserve', 'exhausted', 'steady', 'unknown']);
-  assert.deepEqual(BADGE_TONE, { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', HELD: 'text', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' });
+  assert.deepEqual(BADGE_TONE, { OK: 'good', 'AT RISK': 'warn', 'LOGGED OUT': 'error', FAILING: 'error', 'BURN FIRST': 'priority', HELD: 'text', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' });
   // Warning and error colours appear only in the conserve and exhausted cards, and in reserves that block starts.
   const warning = new Set<Span['tone']>(['warn', 'error']);
   const seen: string[] = [];

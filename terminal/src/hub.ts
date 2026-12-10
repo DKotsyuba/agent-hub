@@ -35,7 +35,7 @@ import type { Cursor, Page, RunAgent, TranscriptBlock } from '../../src/live/pro
 import type { AppMode, ObservationClient, ReadResponse, Resource } from './api.ts';
 import { paceForView, projectQuotaPace, quotaPace, type QuotaPace } from '../../packages/view-model/src/index.ts';
 import { quotaLines, quotaSnapshot, quotaStatus } from './quota.ts';
-import { barSpans, overviewRows, quotaRows } from './quota-view.ts';
+import { attentionLine, barSpans, overviewRows, quotaRows } from './quota-view.ts';
 import { paceLines } from './pace-view.ts';
 import type { QuotaSnapshot, QuotaStatus, Tone } from './quota.ts';
 import { COMPLETION_CAPABILITY, COMPLETION_SECTIONS, agreementRecord, agreementText, completionIdFromEvents, completionPage, completionText } from './completion.ts';
@@ -1874,8 +1874,10 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
   function toneColor(value: Tone): string { return value === 'muted' ? C.muted : value === 'good' ? C.good : value === 'warn' ? C.warn : value === 'error' ? C.error : value === 'accent' ? C.accent : value === 'priority' ? C.priority : C.text; }
   /** Number of account lines the Overview Quota card shows (at least one). */
   function quotaCardAccounts(): number { return Math.max(1, Math.min(4, quota.value?.accounts.length ?? 1)); }
-  /** Height of the Overview Quota card: title, account lines and a coverage footer. */
-  function quotaCardHeight(): number { return quotaCardAccounts() + 3; }
+  /** The attention line of the Overview Quota card while a probe of an account fails, else null. */
+  function quotaAttention(): string | null { return attentionLine(quota.value, quotaService.value, Date.now() / 1000); }
+  /** Height of the Overview Quota card: title, account lines, the failing-probe attention line when present and a coverage footer. */
+  function quotaCardHeight(): number { return quotaCardAccounts() + 3 + (quotaAttention() ? 1 : 0); }
   /** Draws the Quota card: one line per account with a mini bar of its most constraining window.
    * Unknown accounts keep an empty dim bar and are never shown as capacity. */
   function drawQuotaCard(parent: BoxRenderable, left: number, y: number, width: number): void {
@@ -1892,9 +1894,11 @@ export function mountHub(renderer: CliRenderer, client: ObservationClient, mode:
       textAt(box, textX, line, badgeX - textX - 1, row.text + (row.window ? ` · ${row.window}` : ''), { color: toneColor(row.tone), bg: C.panel });
       textAt(box, badgeX, line, badge.length, badge, { color: toneColor(row.badgeTone), bg: C.panel, bold: true });
     });
+    const attention = quotaAttention();
+    if (attention) textAt(box, 2, quotaCardAccounts() + 1, inner, attention, { color: C.error, bg: C.panel, bold: true });
     if (!rows.length) textAt(box, 2, 1, inner, quota.value ? 'No accounts reported by Quota.' : 'Unknown · no quota snapshot yet', { color: C.muted, bg: C.panel });
     const more = rows.length - quotaCardAccounts();
-    textAt(box, 2, quotaCardAccounts() + 1, inner, `${more > 0 ? `+${more} more accounts · ` : ''}${quota.value ? `${quota.value.accounts.length} accounts · coverage ${quota.value.coverage.state}` : 'coverage unknown'} · ${notice(quota)}`, { color: C.muted, bg: C.panel });
+    textAt(box, 2, quotaCardAccounts() + (attention ? 2 : 1), inner, `${more > 0 ? `+${more} more accounts · ` : ''}${quota.value ? `${quota.value.accounts.length} accounts · coverage ${quota.value.coverage.state}` : 'coverage unknown'} · ${notice(quota)}`, { color: C.muted, bg: C.panel });
   }
   /** Draws the Quota tab: one block per account with a bar per window; technical details are collapsed by default. */
   function drawQuota(parent: BoxRenderable): void {

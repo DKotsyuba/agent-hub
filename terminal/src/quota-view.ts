@@ -3,8 +3,8 @@
  * Unknown stays Unknown (dim, empty bar) and is never converted to zero capacity.
  * Where the producer's pace view judges a window, its state replaces the legacy risk reading; without one the
  * snapshot keeps the balance forecast of an older service. */
-import { accountTitle, paceAccount, paceAccountFocus, paceBinding, paceForView, paceOrderView, paceWindow, paceWindowView, quotaModelRemaining, quotaResetCredits,
-  quotaWindowForecast, windowSeconds, type PaceAccount, type PaceBinding, type PaceOrderProviderView, type PaceState, type PaceWindowView, type QuotaPace } from '../../packages/view-model/src/index.ts';
+import { accountTitle, failingAccounts, failureClause, failureHeadline, failureView, leadFailure, paceAccount, paceAccountFocus, paceBinding, paceForView, paceOrderView, paceWindow, paceWindowView, quotaModelRemaining, quotaResetCredits,
+  quotaWindowForecast, windowSeconds, type PaceAccount, type PaceBinding, type ProbeFailure, type StatusProbeFailure, type PaceOrderProviderView, type PaceState, type PaceWindowView, type QuotaPace } from '../../packages/view-model/src/index.ts';
 import stringWidth from 'string-width';
 import { span } from './quota.ts';
 import { PACE_BADGE, exclusion, paceForecast, paceTextTone, reserveLine, windowBadge, type PaceBadge, type PaceText } from './pace-view.ts';
@@ -16,9 +16,9 @@ export interface Span { text: string; tone: Tone; bold?: boolean }
 /** One rendered terminal row; card rows sit on the raised surface, other rows on the page. */
 export interface Row { spans: Span[]; card: boolean }
 /** Overall account state shown as a badge: the legacy reading, or the pace state of the window that represents the account. */
-export type Badge = 'OK' | 'AT RISK' | PaceBadge;
+export type Badge = 'OK' | 'AT RISK' | 'LOGGED OUT' | 'FAILING' | PaceBadge;
 /** Colour of each badge. The legacy `OK` and `AT RISK` keep theirs; burn is the distinct priority colour, which a held burn does not wear. */
-export const BADGE_TONE: Record<Badge, Tone> = { OK: 'good', 'AT RISK': 'warn', 'BURN FIRST': 'priority', 'HELD': 'text', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' };
+export const BADGE_TONE: Record<Badge, Tone> = { OK: 'good', 'AT RISK': 'warn', 'LOGGED OUT': 'error', FAILING: 'error', 'BURN FIRST': 'priority', 'HELD': 'text', 'EVEN PACE': 'text', CONSERVE: 'warn', EXHAUSTED: 'error', UNKNOWN: 'muted' };
 /** Badge of an account's urgency rank: 0 exhausted · 1 conserve or at risk · 2 burn priority · 3 even pace or fine · 4 unknown. */
 function rankBadge(rank: number, paced: boolean): Badge {
   return rank === 0 ? 'EXHAUSTED' : rank === 1 ? paced ? 'CONSERVE' : 'AT RISK' : rank === 2 ? 'BURN FIRST' : rank === 3 ? paced ? 'EVEN PACE' : 'OK' : 'UNKNOWN';
@@ -95,18 +95,22 @@ export interface WindowView {
   tone: Tone; leftText: string; resetText: string; sub: Span[]; models: string[]; divergent: ModelRowView[]; resetAt: number | null;
   /** The producer's pace decision, aged to now; null for a window it did not judge. */
   judged: PaceWindowView | null;
+  /** A probe of the window's source is failing: its figures are dimmed and its forecast withheld. */
+  failing: boolean;
 }
 /** One account prepared for display. */
 export interface AccountView {
   account: string; provider: string; sources: string[]; badge: Badge; badgeTone: Tone; updatedAt: number | null; stale: boolean;
   resets: ReturnType<typeof quotaResetCredits>;
   windows: WindowView[]; orphans: ModelRowView[]; warnings: { text: string; tone: Tone }[]; constraining: WindowView | null;
-  /** Urgency rank of the account (0 exhausted · 1 conserve or at risk · 2 burn priority · 3 fine · 4 unknown) and the producer's order inside it. */
+  /** Urgency rank of the account (-2 logged out · -1 probe failing · 0 exhausted · 1 conserve or at risk · 2 burn priority · 3 fine · 4 unknown) and the producer's order inside it. */
   rank: number; urgency: number;
   /** The owner reserve of the account's bindings, independent of pace. */
   reserve: PaceText | null;
   /** The producer's pace view ranks this account; without it the account keeps the legacy reading and its warnings. */
   paced: boolean;
+  /** Failed credential probes of the account (Agent Quota 0.5.2); empty when none failed or the service is older. */
+  failures: ProbeFailure[];
 }
 
 /** Tone severity used to pick the most constraining window of a legacy snapshot. */
@@ -141,7 +145,7 @@ function excludedBinding(model: QuotaModel, window: QuotaWindow, pace: PaceAccou
 }
 
 /** Prepares one window; `models` are the account's models for divergence checks and `pace` its account's pace view. */
-function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace: PaceAccount | null = null): WindowView {
+function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace: PaceAccount | null = null, failing = false): WindowView {
   const legacy = quotaWindowForecast(window, now);
   // The producer's pace twin replaces the legacy reading: it supplies the balance, the even-pace point, the colour and the note.
   const twin = pace ? paceWindow(pace, window) : undefined, judged = twin ? paceWindowView(twin, now, pace ?? undefined) : null;
@@ -159,7 +163,7 @@ function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace
     sub.push({ text: legacy.note.text, tone: legacy.note.kind === 'reserve' || legacy.note.kind === 'even' ? 'good' : legacy.note.kind === 'deficit' ? legacy.tone === 'error' ? 'error' : 'warn' : 'muted' });
     if (legacy.exhaust.text && legacy.exhaust.kind !== 'exhausted') sub.push({ text: ' · ', tone: 'muted' }, { text: legacy.exhaust.text, tone: legacy.exhaust.kind === 'runs_out' ? 'error' : 'good' });
     else if (legacy.exhaust.kind === 'exhausted') sub.push({ text: ' · ', tone: 'muted' }, { text: 'exhausted until reset', tone: 'error' });
-    if (stale) sub.push({ text: ' · ', tone: 'muted' }, { text: 'sample is stale', tone: 'error' });
+    if (stale && !failing) sub.push({ text: ' · ', tone: 'muted' }, { text: 'sample is stale', tone: 'error' });
   }
   // A model that is not a normal choice gets its row even when its numbers repeat the window's.
   const excluded = (model: QuotaModel) => excludedBinding(model, window, pace);
@@ -167,10 +171,12 @@ function windowView(window: QuotaWindow, models: QuotaModel[], now: number, pace
     && (!sameAsWindow(model, window, known) || excluded(model) !== undefined))
     .map(model => modelRow(model, now, excluded(model), judged));
   const names = new Set(divergent.map(row => row.model));
+  // While a probe of the window's source fails its numbers are old: they are dimmed, and the failure replaces the "stale" reading.
+  if (failing) sub.splice(0, sub.length, { text: 'collection failing · figures may be out of date', tone: 'error' });
   return {
-    id: `${window.pool}/${window.source}/${window.window}`, title: windowTitle(window.window, window.lane), known, remaining, pace: pacePoint, stale,
-    tone: judged ? judged.tone : legacy.tone,
-    leftText: known ? `${percentLeft(remaining)} left` : 'Unknown', resetText, sub, resetAt, judged,
+    id: `${window.pool}/${window.source}/${window.window}`, title: windowTitle(window.window, window.lane), known, remaining, pace: pacePoint, stale: stale && !failing,
+    tone: failing ? 'muted' : judged ? judged.tone : legacy.tone,
+    leftText: known ? `${percentLeft(remaining)} left` : 'Unknown', resetText, sub, resetAt, judged, failing,
     models: window.models.filter(name => !names.has(name)), divergent,
   };
 }
@@ -186,7 +192,11 @@ function unique(values: string[]): string[] { return [...new Set(values)]; }
 export function accountView(account: QuotaAccount, sources: QuotaSource[], now: number, pace: PaceAccount | null = null): AccountView {
   const own = sources.filter(source => source.account === account.account);
   const ordered = [...account.windows].sort(windowOrder);
-  const windows = ordered.map(window => windowView(window, account.models, now, pace));
+  // A failing probe dims the windows of its source, or all of them when none carries that source.
+  const failures = account.probeFailures ?? [];
+  const failingSource = (window: QuotaWindow) => failures.some(item => item.source === window.source)
+    || failures.length > 0 && !ordered.some(other => failures.some(item => item.source === other.source));
+  const windows = ordered.map(window => windowView(window, account.models, now, pace, failingSource(window)));
   const titles = new Map<string, number>();
   for (const view of windows) titles.set(view.title, (titles.get(view.title) ?? 0) + 1);
   windows.forEach((view, index) => { if ((titles.get(view.title) ?? 0) > 1) view.title = `${view.title} · ${ordered[index]!.lane}`; });
@@ -198,7 +208,7 @@ export function accountView(account: QuotaAccount, sources: QuotaSource[], now: 
   const sourceNames = unique([...ordered.map(window => window.source), ...own.map(source => source.source)].filter(value => value !== 'Unknown'));
   const samples = [...ordered.map(window => window.observedAt), ...account.models.map(model => model.newestObservedAt)].filter((value): value is number => value !== null);
   const updatedAt = samples.length ? Math.max(...samples) : null;
-  const stale = account.models.some(model => model.evidence !== 'fresh') || windows.some(view => view.stale);
+  const stale = !failures.length && (account.models.some(model => model.evidence !== 'fresh') || windows.some(view => view.stale));
   const knownWindows = windows.filter(view => view.known);
   const latches = account.latches.filter(latch => latch.active);
   const exhausted = latches.length > 0 || account.models.some(model => model.state === 'exhausted') || knownWindows.some(view => view.remaining! <= 0);
@@ -209,8 +219,13 @@ export function accountView(account: QuotaAccount, sources: QuotaSource[], now: 
   const focus = pace ? paceAccountFocus(pace, now) : null;
   const unjudged = windows.filter(view => !view.judged);
   const rank = focus ? unjudged.length && exhausted ? 0 : focus.rank : exhausted ? 0 : risky ? 1 : anyKnown ? 3 : 4;
-  const badge = rankBadge(rank, focus !== null);
+  const lead = leadFailure(failures);
+  const badge: Badge = lead ? failureView(lead.code).kind === 'logged_out' ? 'LOGGED OUT' : 'FAILING' : rankBadge(rank, focus !== null);
   const warnings: AccountView['warnings'] = [];
+  // The failure leads the account's warnings; the owner's login hint follows the logout notice.
+  for (const failure of failures.length ? [lead!, ...failures.filter(item => item !== lead)] : []) {
+    warnings.push({ text: failureHeadline(failure, now) + (failure.loginHint ? ` · ${failure.loginHint}` : ''), tone: 'error' });
+  }
   const judgedIds = new Set(windows.filter(view => view.judged).map(view => view.id));
   for (const latch of latches) {
     if (judgedIds.has(`${latch.pool}/${latch.source}/${latch.window}`)) continue;
@@ -225,7 +240,7 @@ export function accountView(account: QuotaAccount, sources: QuotaSource[], now: 
   return {
     account: account.account, resets: quotaResetCredits(account.resetCredits), provider: providers.length ? providers.join(', ') : 'Unknown', sources: sourceNames, badge,
     badgeTone: BADGE_TONE[badge], updatedAt, stale, windows, orphans, warnings, constraining,
-    rank, urgency: focus ? focus.urgency : 0, reserve: focus ? reserveLine(pace, windows.some(view => view.judged?.fresh)) : null, paced: focus !== null,
+    rank: lead ? failureView(lead.code).kind === 'logged_out' ? -2 : -1 : rank, urgency: focus ? focus.urgency : 0, failures, reserve: focus ? reserveLine(pace, windows.some(view => view.judged?.fresh)) : null, paced: focus !== null,
   };
 }
 
@@ -307,7 +322,7 @@ function accountRows(view: AccountView, width: number, now: number): Row[] {
     tidy(leftRight(
       [{ text: window.title, tone: 'text', bold: true }, { text: '  ', tone: 'text' }, { text: window.leftText, tone: window.tone, bold: true }],
       // A judged window names its state in text beside the colour; its reset clock is no longer painted as a fault.
-      [...(window.judged ? [{ text: `[${windowBadge(window.judged)}]`, tone: BADGE_TONE[windowBadge(window.judged)], bold: true }, { text: '  ', tone: 'text' as Tone }] : []),
+      [...(window.judged && !window.failing ? [{ text: `[${windowBadge(window.judged)}]`, tone: BADGE_TONE[windowBadge(window.judged)], bold: true }, { text: '  ', tone: 'text' as Tone }] : []),
         { text: window.resetText, tone: window.stale && !window.judged ? 'error' : 'muted' }], inner));
     card(barSpans(barLayout(Math.min(MAX_BAR, inner), window.remaining, window.pace), window.tone));
     card(window.sub);
@@ -403,5 +418,14 @@ export function overviewRows(snapshot: QuotaSnapshot | null, now: number, barWid
     const text = window.judged?.state === 'unknown' ? `Unknown · pace unknown${ahead ? ` · ${reset}` : ''}` : `${window.leftText} · ${reset}`;
     return { ...head, bar: barLayout(barWidth, window.remaining, window.pace), tone: window.tone, text, window: window.title };
   });
-  return (view ? rows.sort((a, b) => a.rank - b.rank || a.urgency - b.urgency) : rows).map(({ rank: _rank, urgency: _urgency, ...row }) => row);
+  return (view || rows.some(row => row.rank < 0) ? rows.sort((a, b) => a.rank - b.rank || a.urgency - b.urgency) : rows).map(({ rank: _rank, urgency: _urgency, ...row }) => row);
+}
+
+/** The Overview attention row: the accounts whose probe is failing, as one English line; null when none is. `status` adds the
+ * accounts only the service status names. */
+export function attentionLine(snapshot: QuotaSnapshot | null, status: { probeFailures?: readonly StatusProbeFailure[] } | null | undefined, now: number): string | null {
+  const failing = failingAccounts(snapshot?.accounts ?? [], status);
+  if (!failing.length) return null;
+  const providers = (account: string) => unique((snapshot?.accounts.find(item => item.account === account)?.models ?? []).map(model => model.provider).filter(value => value !== 'Unknown'));
+  return `Needs attention: ${failing.map(item => `${accountTitle(item.account, item.provider ? [item.provider] : providers(item.account))} — ${failureClause(item.lead, now)}`).join('; ')}`;
 }

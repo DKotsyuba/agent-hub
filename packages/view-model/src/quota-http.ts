@@ -2,6 +2,7 @@
 import type { Quota } from '../../domain/src/index.ts';
 import type { QuotaSnapshot, QuotaStatus } from './quota.ts';
 import { httpAccountPlan } from './plan.ts';
+import { projectProbeFailures, projectStatusProbeFailures } from './probe-failure.ts';
 
 /** Converts nullable epoch milliseconds to nullable epoch seconds. */
 function seconds(value: number | null): number | null {
@@ -13,8 +14,9 @@ export function projectQuotaSnapshot(snapshot: NonNullable<Quota['snapshot']>): 
   return {
     ...snapshot, evaluatedAt: seconds(snapshot.evaluatedAtMs),
     coverage: { ...snapshot.coverage, lastCollectionAt: seconds(snapshot.coverage.lastCollectionAtMs) },
-    accounts: snapshot.accounts.map(({ plan, ...account }) => ({
+    accounts: snapshot.accounts.map(({ plan, probeFailures, ...account }) => ({
       ...account,
+      ...(probeFailures ? { probeFailures: projectProbeFailures(probeFailures) } : {}),
       ...(plan === undefined ? {} : { plan: httpAccountPlan(plan) }),
       models: account.models.map(model => ({
         ...model, validity: model.validity.kind === 'until' ? { kind: 'until', at: model.validity.atMs / 1000 } : model.validity,
@@ -30,9 +32,9 @@ export function projectQuotaSnapshot(snapshot: NonNullable<Quota['snapshot']>): 
 }
 
 /** Keep service health independent of the availability of account measurements. */
-export function projectQuotaStatus(status: NonNullable<Quota['status']>): QuotaStatus {
+export function projectQuotaStatus({ probeFailures, ...status }: NonNullable<Quota['status']>): QuotaStatus {
   return {
-    ...status, startedAt: seconds(status.startedAtMs), lastCollectionAt: seconds(status.lastCollectionAtMs),
+    ...status, ...(probeFailures ? { probeFailures: projectStatusProbeFailures(probeFailures) } : {}), startedAt: seconds(status.startedAtMs), lastCollectionAt: seconds(status.lastCollectionAtMs),
     external: status.external.map(row => ({ ...row, acceptedAt: seconds(row.acceptedAtMs) })),
   };
 }
