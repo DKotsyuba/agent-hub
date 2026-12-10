@@ -36,7 +36,7 @@ test('the notes view shows counters, category chips with counts and the read-onl
   const plain = text(html);
   for (const pattern of [/Заметки агентов/, /Действующих\s+18/, /Непроверенных\s+4/, /Устаревших\s+5/, /Открытых задач\s+3/, /Все\s+18/, /Факты\s+3/, /Решения\s+3/, /Соглашения\s+1/,
     /Подводные камни\s+3/, /Инструкции\s+2/, /Todo\s+2/, /Задачи\s+4/, /Hub только показывает заметки/]) assert.match(plain, pattern);
-  assert.match(html, /aria-pressed="true"[^>]*>Все/);
+  assert.match(html, /aria-pressed="true"[^>]*><span>Все<\/span>/);
   assert.match(html, /role="group"[^>]*aria-label="Категории заметок"/);
   // Read-only: no review, undo or write control anywhere.
   assert.doesNotMatch(plain, /Подтвердить|Откатить|Удалить|Исправить|Confirm|Undo|Forget/);

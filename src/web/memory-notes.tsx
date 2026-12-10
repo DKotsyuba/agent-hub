@@ -223,9 +223,9 @@ function NotesSummaryPanel({ workspace, filters, apply }: { workspace: MemoryWor
         {stat('Notes live', summary.live)}{stat('Notes unverified', summary.unverified, 'warning')}{stat('Notes stale', summary.stale, 'warning')}{stat('Notes open tasks', summary.openTasks)}
       </dl>}
       <div className="note-categories" role="group" aria-label={label('Notes categories')}>
-        <button type="button" aria-pressed={filters.category === null} onClick={() => apply({ category: null })}>{label('Notes category all')}<strong>{summary ? n(summary.live) : ''}</strong></button>
+        <button type="button" aria-pressed={filters.category === null} onClick={() => apply({ category: null })}><span>{label('Notes category all')}</span><strong>{summary ? n(summary.live) : ''}</strong></button>
         {counts.map(item => <button key={item.name} type="button" aria-pressed={filters.category === item.name} disabled={summary !== null && item.count === 0 && filters.category !== item.name}
-          onClick={() => apply({ category: item.name })}>{item.known ? label('Notes category ' + item.name) : item.name}{summary && <strong>{n(item.count)}</strong>}</button>)}
+          onClick={() => apply({ category: item.name })}><span>{item.known ? label('Notes category ' + item.name) : item.name}</span>{summary && <strong>{n(item.count)}</strong>}</button>)}
       </div>
       <p className="web-muted note-readonly">{label('Notes read only')}</p>
     </div>

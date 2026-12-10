@@ -1204,26 +1204,38 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 .memory-tabs .web-stats-tab > .web-filter-segments { justify-self: start; max-width: 100%; }
 .notes-view { display: grid; gap: var(--web-gap); min-width: 0; }
 .notes-view > .panel { min-width: 0; }
-.note-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 0 0 14px; }
-.note-stat { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
-.note-stat dt { color: var(--muted); font-size: .8125rem; }
-.note-stat dd { margin: 2px 0 0; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.note-stat[data-tone=warning] { border-color: var(--warning); background: var(--warning-bg); }
-.note-stat[data-tone=warning] dd { color: var(--warning); }
-.note-categories { display: flex; flex-wrap: wrap; gap: 6px; }
-.note-categories button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--foreground); font-size: .875rem; }
-.note-categories button strong { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
-.note-categories button[aria-pressed=true] { background: var(--secondary); border-color: var(--primary); }
+.note-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 0 0 14px; }
+/* Counters share the Quota metric tile: one size, one alignment; the only accent is a small dot before the label. */
+.note-stat { display: grid; align-content: start; gap: 2px; margin: 0; padding: 8px 12px; border-radius: 7px; background: var(--secondary); min-width: 0; }
+.note-stat dt { display: flex; align-items: center; gap: 6px; min-height: 1.25em; color: var(--muted); font-size: .813rem; line-height: 1.25; }
+.note-stat dd { margin: 0; font-size: 1.25rem; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.note-stat[data-tone=warning] dt::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+/* Category chips: an even grid, so every chip has the same height and its count sits in the same right-hand position as a muted badge. */
+.note-categories { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
+.note-categories button { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; min-width: 0; min-height: 36px; padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font-size: .875rem; line-height: 1.25; text-align: start; }
+.note-categories button > span { min-width: 0; overflow-wrap: anywhere; }
+.note-categories button strong { flex: none; box-sizing: border-box; min-width: 28px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--secondary); color: var(--muted);
+  font-size: .75rem; font-weight: 600; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.note-categories button:hover:not(:disabled, [aria-pressed=true]) { background: var(--secondary); }
+.note-categories button:hover:not(:disabled, [aria-pressed=true]) strong { background: var(--background); }
+.note-categories button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.note-categories button[aria-pressed=true] strong { background: color-mix(in srgb, var(--primary-foreground) 22%, transparent); color: var(--primary-foreground); }
+.note-categories button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .note-categories button:disabled { opacity: .5; }
 @media (pointer: coarse) { .note-categories button { min-height: 44px; } }
-.note-readonly { margin: 12px 0 0; }
-.notes-queue { border-color: var(--warning); border-width: 1px 1px 1px 4px; }
-.notes-queue .panel-heading h2 { color: var(--warning); }
-.note-digest { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--warning-bg); }
-.note-digest h3 { margin: 0 0 6px; font-size: .9375rem; }
-.note-digest-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
-.note-digest-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; }
+@media (max-width: 650px) { .note-categories { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.note-readonly { margin: 14px 0 0; }
+/* The unverified queue is an ordinary panel; its accent is the warning dot beside the title and the count badge. */
+.notes-queue .panel-heading h2 { display: flex; align-items: center; gap: 8px; }
+.notes-queue .panel-heading h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.note-digest { margin: 0 0 12px; padding: 10px 12px; border-radius: 7px; background: var(--secondary); }
+.note-digest h3 { margin: 0 0 8px; font-size: .875rem; font-weight: 600; }
+.note-digest h3 .web-muted { font-size: inherit; font-weight: 400; }
+.note-digest-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.note-digest-list li { display: flex; flex-wrap: wrap; gap: 1px 10px; align-items: baseline; min-width: 0; }
 .note-digest-list li > span { overflow-wrap: anywhere; }
+.note-digest-list .note-reason { flex-basis: 100%; color: var(--muted); font-size: .8125rem; }
 .note-filters { display: grid; gap: 10px; margin-bottom: 12px; min-width: 0; }
 .note-filters .web-filter-segments { justify-self: start; max-width: 100%; }
 .note-filter-fields { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1234,7 +1246,6 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 .note details { min-width: 0; }
 .note-detail .web-facts { grid-template-columns: minmax(0, 1fr); }
 .note-detail .memory-lines { max-width: 100%; }
-.note[data-state=unverified] { border-left: 3px solid var(--warning); }
 .note[data-state=superseded] { opacity: .8; }
 .note > details > summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 10px 12px; cursor: pointer; list-style: none; min-width: 0; }
 .note > details > summary::-webkit-details-marker { display: none; }
@@ -1242,9 +1253,10 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 .note-head, .note-task, .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .note-id { font-family: "Geist Mono Variable", monospace; font-size: .8125rem; color: var(--muted); }
 .note-title { font-weight: 600; overflow-wrap: anywhere; }
-.note-reason { overflow-wrap: anywhere; font-size: .875rem; }
+.note-reason { overflow-wrap: anywhere; font-size: .875rem; line-height: 1.4; }
+.note-reason strong { font-weight: 500; color: var(--muted); }
 .note-meta { font-size: .8125rem; }
-.note-label { padding: 0 8px; border-radius: 999px; background: var(--secondary); color: var(--foreground); }
+.note-label { padding: 0 8px; border-radius: 999px; background: var(--secondary); color: var(--muted); }
 .note-anchors { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .note-anchors-short { margin-top: 2px; }
 .note > details[open] .note-anchors-short { display: none; }
