@@ -21,7 +21,7 @@ import { Statistics } from './statistics';
 import { STATISTICS_PATH, statisticsHref, statisticsRoute, statisticsTitle, type StatisticsTab } from './stats-route';
 import { applyPalette, palettes, savedPalette } from './palette';
 import { SystemMonitor } from './system';
-import { Memory, memoryHref } from './memory';
+import { Memory, memoryHref, memoryView } from './memory';
 import { HeldAlert, HeldContext } from './held';
 import { heldState } from '../../packages/view-model/src/index';
 
@@ -424,8 +424,9 @@ export default function App() {
             filter={<div className="web-overview-period"><Expand title={label('Period filter') + (query.has('from') || query.has('to') ? ' · ' + label('Filtered') : '')}>
               <Period query={query} update={update} />
             </Expand></div>} /> : kind === 'incidents'
-            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : kind === 'memory' ? <Memory workspace={query.get('workspace')} now={Math.max(now, lastRead ?? 0)}
-              select={name => go(memoryHref(name), true, false)} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
+            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : kind === 'memory' ? <Memory workspace={query.get('workspace')} view={memoryView(query.get('view'))} now={Math.max(now, lastRead ?? 0)}
+              select={name => go(memoryHref(name, memoryView(query.get('view'))), true, false)}
+              selectView={(name, next) => go(memoryHref(name, next), true, false)} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}
         </div>
         </PageInfoSlot.Provider>

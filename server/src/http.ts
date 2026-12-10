@@ -316,7 +316,9 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         case 'modelSpeedSeries': result = await readModelSpeed(query, ctx.signal, options.statsSocket); break;
       case 'tasks': result = await readTasks(query, ctx.signal, options.statsSocket); break;
         case 'memory':
-        case 'memorySearch': result = await readMemory(options.memory, query); break;
+        case 'memorySearch':
+        case 'memoryNotes':
+        case 'memoryNotesDigest': result = await readMemory(options.memory, query); break;
         case 'quota': result = await quota(ctx); break;
         case 'system': result = await system(ctx, query, systemState); break;
         case 'incidents': result = await incidents(ctx, query, position); break;

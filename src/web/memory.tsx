@@ -15,10 +15,17 @@ import { client, useRead } from './data';
 import { EmptyState } from './empty';
 import { bytes } from './format';
 import { Loading } from './loading';
-import { Facts, Link, ReadState, relativeTime, useWebText } from './ui';
+import { NotesView } from './memory-notes';
+import { Facts, Link, ReadState, SegmentedFilter, relativeTime, useWebText } from './ui';
 
-/** The page address of one workspace tab; the URL stays the only owner of the selection. */
-export const memoryHref = (name: string) => '/memory?workspace=' + encodeURIComponent(name);
+/** The sections of one workspace: the index status or the agent notes. */
+export type MemoryView = 'index' | 'notes';
+
+/** The page address of one workspace tab and section; the URL stays the only owner of the selection. */
+export const memoryHref = (name: string, view: MemoryView = 'index') => '/memory?workspace=' + encodeURIComponent(name) + (view === 'notes' ? '&view=notes' : '');
+
+/** The section an address asks for; anything but `notes` is the index. */
+export const memoryView = (value: string | null): MemoryView => value === 'notes' ? 'notes' : 'index';
 
 /** Workspace status refreshes while the page is visible; a build in progress is the reason to look again soon. */
 const POLL_MS = 10_000;
@@ -237,28 +244,37 @@ export function MemorySearch({ workspace }: { workspace: string }) {
 }
 
 /** Tab bar and the selected workspace; `select` moves to a workspace address without adding a history entry. */
-export function MemoryTabs({ entries, selected, select, now }: { entries: MemoryEntry[]; selected: string; select: (name: string) => void; now: number }) {
-  const { label } = useWebText();
+export function MemoryTabs({ entries, selected, select, now, view = 'index', selectView = () => {} }: {
+  entries: MemoryEntry[]; selected: string; select: (name: string) => void; now: number; view?: MemoryView; selectView?: (view: MemoryView) => void;
+}) {
+  const { label, n } = useWebText();
   const entry = entries.find(item => item.name === selected)!;
   return <Tabs value={selected} onValueChange={select} className="web-stats memory-tabs" activationMode="manual">
     <div className="web-stats-bar">
       <TabsList variant="line" className="web-stats-tabs" aria-label={label('Memory workspaces')}>
-        {entries.map(item => <TabsTrigger key={item.name} value={item.name} asChild><Link href={memoryHref(item.name)} onClick={event => {
+        {entries.map(item => <TabsTrigger key={item.name} value={item.name} asChild><Link href={memoryHref(item.name, view)} onClick={event => {
           if (!(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) { event.preventDefault(); select(item.name); }
         }}><i className="memory-dot" data-tone={item.workspace ? memoryTone(item.workspace.state) : 'error'} aria-hidden="true" />{item.name}</Link></TabsTrigger>)}
       </TabsList>
     </div>
     <TabsContent tabIndex={undefined} className="web-stats-tab" value={selected}>
-      {entry.workspace
-        ? <WorkspaceView workspace={entry.workspace} now={now} />
-        : <Panel title={entry.name}><div className="web-panel-body"><p className="web-warning" role="status">{label(memoryCodeKey(entry.code))}</p></div></Panel>}
-      {entry.workspace?.build && <MemorySearch workspace={selected} />}
+      {entry.workspace && <SegmentedFilter label={label('Notes views')} value={view}
+        options={[['index', label('Notes view index')], ['notes', label('Notes') + (entry.workspace.notes?.unverified ? ' · ' + n(entry.workspace.notes.unverified) : '')]]}
+        onChange={value => selectView(memoryView(value))} />}
+      {entry.workspace && view === 'notes'
+        ? <NotesView key={selected} workspace={entry.workspace} now={now} />
+        : entry.workspace
+          ? <WorkspaceView workspace={entry.workspace} now={now} />
+          : <Panel title={entry.name}><div className="web-panel-body"><p className="web-warning" role="status">{label(memoryCodeKey(entry.code))}</p></div></Panel>}
+      {entry.workspace?.build && view === 'index' && <MemorySearch workspace={selected} />}
     </TabsContent>
   </Tabs>;
 }
 
 /** Reads the overview and renders its workspaces; a missing resident, a protocol mismatch or an empty list reads as a notice. */
-export function Memory({ workspace, select, now }: { workspace: string | null; select: (name: string) => void; now: number }) {
+export function Memory({ workspace, view = 'index', select, selectView, now }: {
+  workspace: string | null; view?: MemoryView; select: (name: string) => void; selectView: (name: string, view: MemoryView) => void; now: number;
+}) {
   const { label } = useWebText();
   const read = useRead('memory', signal => client.get('memory', { signal }), undefined, POLL_MS);
   const body = (content: ReactNode) => <div className="memory-page">{content}</div>;
@@ -269,7 +285,7 @@ export function Memory({ workspace, select, now }: { workspace: string | null; s
       if (!data || selected === null) return <MemoryNotice observation={observations[0]} configured={data?.configured ?? false} />;
       return <>
         {observations[0]?.outcome === 'partial' && <p className="web-warning" role="status">{label('Memory partial')}</p>}
-        <MemoryTabs entries={entries} selected={selected} select={select} now={now} />
+        <MemoryTabs entries={entries} selected={selected} select={select} now={now} view={view} selectView={next => selectView(selected, next)} />
       </>;
     }}
   </ReadState>);

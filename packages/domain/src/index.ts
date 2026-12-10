@@ -2,6 +2,7 @@
 export * from './model-speed.ts';
 export * from './tasks.ts';
 export * from './memory.ts';
+export * from './memory-notes.ts';
 export * from './common.ts';
 export * from './events.ts';
 export * from './observations.ts';

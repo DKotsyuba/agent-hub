@@ -1,8 +1,10 @@
 /** Russian translations for v1-specific chrome and normalized producer enum values. */
 import { dockerEn, dockerRu } from './docker-strings';
+import { notesEn, notesRu } from './memory-notes-strings';
 
 export const translations: Record<string, string> = {
   ...dockerRu,
+  ...notesRu,
   'Memory': 'Память',
   'Tab memory': 'Память',
   'Memory state ready': 'Готово',
@@ -524,6 +526,7 @@ export const english: Record<string, string> = {
   'Memory code unavailable': 'The request failed',
   'Memory code unavailable description': 'The Agent Memory service is unavailable.',
   ...dockerEn,
+  ...notesEn,
   'Pace projected run-out': 'Runs out before reset',
   'Pace fast': 'Fast pace',
   'Pace colour legend': 'Status colours',

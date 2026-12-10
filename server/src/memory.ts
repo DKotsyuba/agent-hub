@@ -2,14 +2,18 @@
  * Read-only Agent Memory source: workspace status and compact search through the resident's Unix socket.
  *
  * The resident speaks one `{version:1, selection, method}` JSON line per connection and answers with a text page
- * (`{version:1, result:{text, cursor}}` or `{version:1, error}`). Hub sends exactly two methods, `status` and `search`,
- * never `refresh`, `register` or `unregister`, and projects the text into typed DTOs here. A resident older than the
- * `Progress {json}` status line, or one that omits a report field, still projects: every missing field becomes null.
+ * (`{version:1, result:{text, cursor, data?}}` or `{version:1, error}`). Hub sends exactly these methods: `status`,
+ * `search`, and for notes `note_list`, `show` of a `note-N` reference and `review_digest` without `ack`. Never
+ * `refresh`, `register`, `unregister` or any note write. The reply is projected into typed DTOs here. A resident older
+ * than the `Progress {json}` status line, or one that omits a report field, still projects: every missing field
+ * becomes null; one without note methods closes the connection on them and the notes read reports `unsupported`.
  */
 import { readFile, lstat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { MEMORY_SEARCH, type ApiRequest, type MemoryHit, type MemoryOverview, type MemorySearch, type MemoryState, type MemoryWorkspace, type Observation, resourceId } from '@agent-hub/domain';
+import { MEMORY_SEARCH, type ApiRequest, type MemoryHit, type MemoryNotesDigest, type MemoryNotesPage, type MemoryNotesSummary, type MemoryOverview, type MemorySearch, type MemoryState, type MemoryWorkspace, type Observation, resourceId } from '@agent-hub/domain';
 import { HubError } from './errors.ts';
+import { LINE_LIMIT, clean, code, finite, record, str, whole } from './memory-text.ts';
+import { SHOW_CONCURRENCY, mapLimited, parseDigest, parseNoteList, parseNoteShow } from './memory-notes.ts';
 import { exchange, QuotaRedeemError, type QuotaEndpoint } from './redeem.ts';
 
 /** The resident answers within its own read deadline; one status page is small. */
@@ -20,10 +24,8 @@ const STATUS_PAGES = 4;
 const WORKSPACE_LIMIT = 16;
 /** Config files are tiny; the observer applies the same bound. */
 const CONFIG_LIMIT = 64 * 1024;
-/** Bounds on projected producer prose. */
-const TEXT_LIMIT = 300;
+/** Evidence lines kept per search hit. */
 const LINES_PER_HIT = 4;
-const LINE_LIMIT = 200;
 
 /** Default resident socket on Linux; the socket owner is trusted only when its directory has the same owner. */
 const DEFAULT_SOCKET = '/run/agent-memory/memory.sock';
@@ -70,38 +72,6 @@ export async function resolveMemoryConfig(env: NodeJS.ProcessEnv = process.env, 
 /** A workspace name Hub accepts in a URL. */
 function isName(value: string): boolean {
   try { resourceId(value); return true; } catch { return false; }
-}
-
-/** Drops control characters, URL credentials and excess length from producer prose. */
-function clean(value: string, limit = TEXT_LIMIT): string {
-  const flat = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/(\w+:\/\/)[^\s/@]+@/g, '$1').trim();
-  return flat.length > limit ? flat.slice(0, limit - 1) + '…' : flat;
-}
-
-/** A source line bounded for display: control characters become spaces and leading indentation is kept. */
-function code(value: string): string {
-  const flat = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trimEnd();
-  return flat.length > LINE_LIMIT ? flat.slice(0, LINE_LIMIT - 1) + '…' : flat;
-}
-
-/** A nonnegative safe integer, or null for anything else. */
-function whole(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-/** A finite number, or null. */
-function finite(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-/** A nonempty string, or null. */
-function str(value: unknown): string | null {
-  return typeof value === 'string' && value ? clean(value) : null;
-}
-
-/** A plain JSON object, or an empty one. */
-function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 /** Failure texts the resident writes into its service line when a refresh does not complete. */
@@ -153,6 +123,27 @@ function poolHealth(report: Record<string, unknown>): MemoryWorkspace['pool'] {
   };
 }
 
+/** The status page's `Notes: 412 live (fact 120, gotcha 88) · 9 unverified (oldest 2026-12-07) · 14 stale · 3 open tasks` line. */
+export function parseNotesLine(page: string): MemoryNotesSummary | null {
+  const line = page.split('\n').find(row => row.startsWith('Notes: '));
+  if (!line) return null;
+  const parts = line.slice('Notes: '.length).split(' · ');
+  const live = /^(\d+) live(?: \(([^)]*)\))?$/.exec(parts[0]);
+  if (!live) return null;
+  const find = (pattern: RegExp) => parts.slice(1).map(part => pattern.exec(part)).find(match => match !== null) ?? null;
+  const unverified = find(/^(\d+) unverified(?: \(oldest (\d{4}-\d{2}-\d{2})\))?$/);
+  const categories = (live[2] ?? '').split(', ').flatMap(item => {
+    const match = /^([a-z][a-z0-9_-]{0,31}) (\d+)$/.exec(item);
+    return match ? [{ name: match[1], count: Number(match[2]) }] : [];
+  });
+  const open = find(/^(\d+) open tasks?$/);
+  const pending = find(/^(\d+) pending projection$/);
+  return {
+    live: Number(live[1]), unverified: unverified ? Number(unverified[1]) : 0, oldest: unverified?.[2] ?? null,
+    stale: Number(find(/^(\d+) stale$/)?.[1] ?? 0), openTasks: open ? Number(open[1]) : null, pending: pending ? Number(pending[1]) : null, categories,
+  };
+}
+
 /** Projects one resident status page; throws when the page is not a status page at all. */
 export function parseMemoryStatus(page: string): MemoryWorkspace {
   const lines = page.split('\n');
@@ -163,7 +154,9 @@ export function parseMemoryStatus(page: string): MemoryWorkspace {
   const header = lines.slice(2, jsonAt < 0 ? undefined : jsonAt);
   let report: Record<string, unknown> | null = null;
   if (jsonAt >= 0) {
-    try { report = record(JSON.parse(lines.slice(jsonAt).join('\n'))); } catch { report = null; }
+    // The pretty-printed report ends at the first closing brace in column 0; a 0.8 resident appends its `Notes:` line after it.
+    const closeAt = lines.findIndex((line, index) => index > jsonAt && line === '}');
+    try { report = record(JSON.parse(lines.slice(jsonAt, closeAt < 0 ? undefined : closeAt + 1).join('\n'))); } catch { report = null; }
   }
   const structured = progressLine(page);
   const legacy = legacyBuild(service);
@@ -220,6 +213,7 @@ export function parseMemoryStatus(page: string): MemoryWorkspace {
       embeddedChunks: embedded, reusedVectors: whole(report.reused_vectors), tokens: whole(report.embedding_tokens),
       estimatedUsd: finite(report.estimated_embedding_usd),
     } : null,
+    notes: parseNotesLine(page),
   };
 }
 
@@ -244,19 +238,29 @@ export function parseMemorySearch(workspace: string, query: string, text: string
   return { workspace, query, hits: hits.slice(0, MEMORY_SEARCH.max), more };
 }
 
+/** A notes read that the resident answered with a structured error page (`data.error`) is a refusal, not data. */
+function refused(data: Record<string, unknown>): void {
+  if (data.error === undefined) return;
+  const field = record(data.error).code;
+  throw new MemoryError(typeof field === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(field) ? field : 'invalid_query');
+}
+
 /** A resident refusal or an unreadable reply, as a safe code. */
 export class MemoryError extends Error {
   constructor(readonly code: string) { super(code); }
 }
 
+/** One resident page: its text, a continuation and the structured `data` of the notes methods (empty for the others). */
+interface Reply { text: string; cursor: string | null; data: Record<string, unknown> }
+
 /** Unwraps `{version:1, result|error}`; an unknown version is incompatible, not unavailable. */
-function unwrap(reply: unknown): { text: string; cursor: string | null } {
+function unwrap(reply: unknown): Reply {
   const fields = record(reply);
   if (fields.version !== 1) throw new MemoryError('incompatible');
   if (typeof fields.error === 'string') throw new MemoryError(/^[a-z][a-z0-9_]{0,63}$/.test(fields.error) ? fields.error : 'request_unavailable');
   const result = record(fields.result);
   if (typeof result.text !== 'string') throw new MemoryError('invalid');
-  return { text: result.text, cursor: typeof result.cursor === 'string' ? result.cursor : null };
+  return { text: result.text, cursor: typeof result.cursor === 'string' ? result.cursor : null, data: record(result.data) };
 }
 
 /** Creates the memory reader. The endpoint is resolved per call so configuration changes apply without a restart. */
@@ -264,7 +268,7 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
 
   /** One bounded exchange; transport trouble is a retryable unavailable source. */
-  async function call(config: MemoryConfig, request: Record<string, unknown>): Promise<{ text: string; cursor: string | null }> {
+  async function call(config: MemoryConfig, request: Record<string, unknown>): Promise<Reply> {
     let owner = config.uid;
     if (owner === null) {
       try { owner = (await lstat(config.socket)).uid; } catch { throw new HubError('source_unavailable'); }
@@ -287,6 +291,13 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       cursor = reply.cursor;
     }
     return parseMemoryStatus(text);
+  }
+
+  /** Whether a failed notes call means the resident has no note methods: it still answers status, or says so itself. */
+  async function withoutNotes(config: MemoryConfig, workspace: string, error: unknown): Promise<boolean> {
+    if (error instanceof MemoryError) return error.code === 'notes_unavailable';
+    if (!(error instanceof HubError) || error.code !== 'source_unavailable') return false;
+    try { await status(config, workspace); return true; } catch { return false; }
   }
 
   return {
@@ -312,6 +323,49 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       return { configured: config.workspaces.length > 0, workspaces: listed };
     },
 
+    /**
+     * One filtered page of notes with the detail of each note. A resident that reads status but does not answer note
+     * methods yields `unsupported` instead of an error, so an older resident shows a notice rather than a failure.
+     */
+    async notes(query: NotesQuery): Promise<MemoryNotesPage> {
+      const config = await resolve();
+      if (!config) throw new HubError('source_unavailable');
+      const args: Record<string, unknown> = { state: query.state, limit: query.limit };
+      for (const key of ['category', 'label', 'status', 'assignee'] as const) if (query[key] !== null) args[key] = query[key];
+      let reply: Reply;
+      try {
+        reply = await call(config, { selection: { workspace: query.workspace }, ...(query.after ? { cursor: query.after } : {}), method: 'note_list', arguments: args });
+      } catch (error) {
+        if (!await withoutNotes(config, query.workspace, error)) throw error;
+        return { workspace: query.workspace, support: 'unsupported', state: query.state, category: query.category, total: 0, items: [], next: null };
+      }
+      refused(reply.data);
+      const page = parseNoteList(query.workspace, query, reply.data);
+      page.items = await mapLimited(page.items, SHOW_CONCURRENCY, async item => {
+        try {
+          const shown = await call(config, { selection: { workspace: query.workspace }, method: 'show', arguments: { reference: item.id } });
+          return { ...item, detail: parseNoteShow(shown.text) };
+        } catch { return item; }
+      });
+      return page;
+    },
+
+    /**
+     * The resident's review digest of the unverified queue. It is requested only when the queue is not empty: the
+     * resident answers the method through its note writer, which would otherwise create an empty notes store.
+     * `ack` is never sent, so no notice is recorded.
+     */
+    async digest(workspace: string): Promise<MemoryNotesDigest> {
+      const config = await resolve();
+      if (!config) throw new HubError('source_unavailable');
+      const queue = await call(config, { selection: { workspace }, method: 'note_list', arguments: { state: 'unverified', limit: 1 } });
+      refused(queue.data);
+      if ((whole(queue.data.total) ?? 0) === 0) return { workspace, unverified: 0, oldestAt: null, batch: null, sample: [], notify: false, why: null };
+      const reply = await call(config, { selection: { workspace }, method: 'review_digest', arguments: {} });
+      refused(reply.data);
+      return parseDigest(workspace, reply.data);
+    },
+
     /** One compact search; the resident's own error code is returned for an empty or refused query. */
     async search(workspace: string, query: string, k: number): Promise<MemorySearch> {
       const config = await resolve();
@@ -325,8 +379,10 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
 /** Memory capability injected into the HTTP handler. */
 export type MemoryService = ReturnType<typeof createMemoryService>;
 
-/** The two memory routes. */
-type Query = Extract<NonNullable<ApiRequest>, { route: 'memory' | 'memorySearch' }>;
+/** The memory routes. */
+type Query = Extract<NonNullable<ApiRequest>, { route: 'memory' | 'memorySearch' | 'memoryNotes' | 'memoryNotesDigest' }>;
+/** A normalized notes list request. */
+type NotesQuery = Extract<NonNullable<ApiRequest>, { route: 'memoryNotes' }>;
 
 /** Projects one read with its source observation; a missing socket or refusal never leaks producer detail. */
 export async function readMemory(service: MemoryService | undefined, query: Query) {
@@ -340,6 +396,14 @@ export async function readMemory(service: MemoryService | undefined, query: Quer
       const failed = data.workspaces.filter(entry => entry.workspace === null);
       if (failed.length === data.workspaces.length && failed.length) return { data, observations: [observation('unavailable', failed[0].code ?? undefined)] };
       return { data, observations: [observation(failed.length ? 'partial' : data.workspaces.length ? 'ok' : 'missing')] };
+    }
+    if (query.route === 'memoryNotes') {
+      const data = await service.notes(query);
+      return { data, observations: [observation(data.support === 'unsupported' ? 'incompatible' : 'ok')] };
+    }
+    if (query.route === 'memoryNotesDigest') {
+      const data = await service.digest(query.workspace);
+      return { data, observations: [observation(data.unverified ? 'ok' : 'missing')] };
     }
     const data = await service.search(query.workspace, query.q, query.k);
     return { data, observations: [observation(data.hits.length ? 'ok' : 'missing')] };

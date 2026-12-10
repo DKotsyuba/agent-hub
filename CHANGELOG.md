@@ -9,12 +9,18 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 ### Added
 
 - Memory: a read-only page for Agent Memory in the sidebar and phone bar. One tab per workspace shows its state (ready, building with percent, phase and counters, failed with the reason while the previous index serves, or not built), last build time and age, chunks, files, commits and index size, embedding model with approximate cost, member repositories with base refs, snapshot revisions and last fetch, Pool source health and build warnings, plus a search box with compact results (rank, role, reference and first lines).
-- The Hub server reads the Agent Memory resident socket (`/run/agent-memory/memory.sock`) with the `status` and `search` methods only. Optional `memory` block in `connections.json`: `socket`, `server_uid` and `workspaces` (needed when the resident serves several projects).
+- The Hub server reads the Agent Memory resident socket (`/run/agent-memory/memory.sock`) with read methods only (`status` and `search`; the notes section adds `note_list`, `show` and `review_digest`). Optional `memory` block in `connections.json`: `socket`, `server_uid` and `workspaces` (needed when the resident serves several projects).
 - API: `GET /api/v1/memory` and `GET /api/v1/memory/search?workspace=&q=&k=` with the `memory` observation source.
+- Memory notes: a «Заметки» section per workspace (`/memory?workspace=NAME&view=notes`) shows the agent notes of Agent Memory 0.8 or newer, read-only. It has counters (live, unverified, stale, open tasks) and per-category chips; a prominent «Непроверенное» queue with its count, the reason each note waits, stale flags and the oldest items from the resident's review digest; and a list filtered by category, state (active, unverified, stale, superseded), label and, for tasks, status and assignee. Rows show state, stale reason, author and model, update date, labels and anchors with their fresh, moved, stale or gone status; opened rows show the text, category fields, every anchor with its excerpt, revisions and supersede links. Tasks show status, priority, assignee and parent. There are no confirm, fix, delete or undo actions. A resident without note methods shows a notice, never an empty list.
+- API: `GET /api/v1/memory/notes?workspace=&category=&state=&label=&status=&assignee=&after=&limit=` and `GET /api/v1/memory/notes/digest?workspace=`. The server sends `note_list`, `show` of `note-N` and `review_digest` (without `ack`, and only when the unverified queue is not empty) in addition to `status` and `search`; no note write is reachable. The workspace status carries the counters of the resident's `Notes:` status line.
 
 ### Changed
 
 - The `0` to `6` keyboard shortcuts include the Memory page.
+
+### Fixed
+
+- Memory: a status page whose build report is followed by another line (the `Notes:` line of Agent Memory 0.8) no longer reads as «Не собрано»; the report ends at its closing brace.
 
 ## [0.4.12] - 2026-12-06
 

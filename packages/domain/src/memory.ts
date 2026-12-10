@@ -1,6 +1,7 @@
 /** Agent Memory projections: workspace status and compact search results, shared by the server, fixtures and browser. */
 import { resourceId } from './common.ts';
-import { array, bool, count, nullable, number, object, oneOf, text, type Decoded } from './schema.ts';
+import { memoryNotesSummary } from './memory-notes.ts';
+import { array, bool, count, nullable, number, object, oneOf, optional, text, type Decoded } from './schema.ts';
 
 /** Result count bounds of one search; the resident accepts 1 through 20 primary hits. */
 export const MEMORY_SEARCH = { default: 8, max: 20 } as const;
@@ -63,6 +64,8 @@ export const memoryWorkspace = object({
   build: nullable(memoryBuild), members: array(memoryMember),
   fetch: nullable(object({ seconds: nullable(count), disabled: bool })),
   warnings: array(text), pool: nullable(memoryPool), embedding: nullable(memoryEmbedding),
+  /** Counters of the resident's notes; null when its status page carries no notes line, absent from a Hub that predates them. */
+  notes: optional(nullable(memoryNotesSummary)),
 });
 export type MemoryWorkspace = Decoded<typeof memoryWorkspace>;
 

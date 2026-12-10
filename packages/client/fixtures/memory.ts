@@ -1,6 +1,7 @@
 /** Deterministic Agent Memory data for explicit fixture mode and render tests; every value is synthetic canary data. */
 import type { ApiRequest, MemoryOverview, MemorySearch, MemoryWorkspace, Observation } from '../../domain/src/index.ts';
 import type { FixtureScenario } from './catalog.ts';
+import { NOTES_WORKSPACE, canaryNotes, notesSummary } from './memory-notes.ts';
 
 type Overview = Extract<NonNullable<ApiRequest>, { route: 'memory' }>;
 type Search = Extract<NonNullable<ApiRequest>, { route: 'memorySearch' }>;
@@ -70,7 +71,8 @@ export function fixtureMemory(_query: Overview, scenario: FixtureScenario, clock
   if (scenario === 'unavailable') return { data: null, observations: observation('unavailable') };
   if (scenario === 'incompatible') return { data: null, observations: observation('incompatible') };
   if (scenario === 'empty') return { data: { configured: false, workspaces: [] }, observations: observation('missing') };
-  const workspaces = [ready(clockMs), building(), failed(clockMs), legacy()];
+  const workspaces = [ready(clockMs), building(), failed(clockMs), legacy()]
+    .map(workspace => ({ ...workspace, notes: workspace.name === NOTES_WORKSPACE ? notesSummary(canaryNotes(clockMs)) : null }));
   return { data: { configured: true, workspaces: workspaces.map(workspace => ({ name: workspace.name, code: null, workspace })) }, observations: observation('ok') };
 }
 
