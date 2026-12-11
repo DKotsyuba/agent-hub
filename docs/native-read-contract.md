@@ -1,12 +1,14 @@
 # Native read seam v1
 
-Owner-approved scope: one local macOS user, six family services, read-only observation. Renderer locale is ru/en; source task/message/report prose is preserved. The accepted UI uses full content-area detail screens and Back.
+Owner-approved scope: one local macOS user, read-only observation of the active family services. Renderer locale is ru/en; source task/message/report prose is preserved. The accepted UI uses full content-area detail screens and Back.
+
+> Historical native compatibility with archived family products is outside the supported sources of this contract.
 
 ## Tauri interface
 
 Expose only hub_read(request), hub_watch(request, channel), hub_unwatch(subscription_id), and hub_connections(). A request has a closed resource enum and params JSON object. Params are bounded to64KiB; source services retain their authoritative argument/domain validation. Never forward an arbitrary caller-supplied method, executable, command line, token, native actor or caller context. Each resource below maps to exactly one allowlisted read method.
 
-A ReadResponse is {schema_version:1, source, resource, observed_at_ms, outcome, data, error}. source is run|pool|worktree|bridge|tasks|ide. outcome is ok|partial|unavailable|incompatible|missing|invalid. data retains the source's structured payload; absent/error is null, not an empty success. error is null or {code,message}, bounded and credential-redacted. Source timestamps, coverage, revision and pagination stay inside data and are not replaced by receipt time. An unknown build/version stays null.
+A ReadResponse is {schema_version:1, source, resource, observed_at_ms, outcome, data, error}. source is run|pool|bridge. outcome is ok|partial|unavailable|incompatible|missing|invalid. data retains the source's structured payload; absent/error is null, not an empty success. error is null or {code,message}, bounded and credential-redacted. Source timestamps, coverage, revision and pagination stay inside data and are not replaced by receipt time. An unknown build/version stays null.
 
 The renderer normalizes source payloads with runtime shape checks into UI models. Malformed/unsupported replies become explicit errors, never fabricated progress. The Rust boundary validates envelope/correlation/byte budgets and transport identity. Locale changes never trigger source mutations or translate source prose.
 
@@ -24,25 +26,12 @@ The renderer normalizes source payloads with runtime shape checks into UI models
 | run.limits | limits |
 | run.pools | list_pools (legacy namespace) |
 | run.pool | pool (legacy namespace) |
-| worktree.identity | stdio MCP get_status |
-| worktree.list | stdio MCP list_worktrees |
-| worktree.inspect | stdio MCP inspect_worktree |
-| tasks.identity | stdio MCP get_status |
-| tasks.peek | stdio MCP peek |
 | pool.identity/list/get | observer-only API through agent-pool observe JSON stdin; never native MCP/assertions |
 | pool.run_proof | observer `get` for one exact member and roster revision; accepts only the `run_proof` envelope |
 | pool.inventory_snapshot | observer `inventory_snapshot` (owner-only; capability `inventory_snapshot_v1`): `filter` all/closed/not_closed, `limit` 1–10 and the producer's own `cursor`; accepts only the `inventory_snapshot` envelope |
 | bridge.identity/overview/deliveries/incidents | diagnostics-only API through bridge observe JSON stdin; never admin/recovery |
-| ide.identity | agent-ide doctor --read-only, structured installation JSON requiring read_only:true |
-| ide.observe | agent-ide observe --repo ABS_PATH --json |
 
-IDE installation diagnostics retain validated `read_only:true` findings on both
-exit 0 (no error findings) and the producer's documented exit 2 (error findings).
-Other exits, signals, incomplete requests and malformed reports remain unavailable.
-Repository observations preserve `runtime:"unavailable"` when daemon diagnostics
-time out; this is unknown runtime evidence, never a missing-runtime assertion.
-
-Pool/Bridge observer contracts are implemented in separate uncommitted producer candidates. They are not installed or activated by building Hub. A missing installed method/configuration means incompatible/not_configured. Do not simulate data or read service databases. Worktree/Tasks adapters require structuredContent; never parse prose as a replacement. New source schemas are documented in the service worktrees; this envelope does not flatten away their error/partial states.
+Pool/Bridge observer contracts are provided by their producers. They are not installed or activated by building Hub. A missing installed method/configuration means incompatible/not_configured. Do not simulate data or read service databases. This envelope does not flatten away source error/partial states.
 
 When Pool advertises `inventory_snapshot_v1`, the terminal reads the first one-row page of `inventory_snapshot` for exact source-wide retained totals bound to the source `{store_id, read_epoch, revision}`. Counts are canonical decimal strings. `open` and `completed` are null until the producer has a completion ledger and are displayed as unavailable; `closed` is an independent flag and never becomes Open or Completed. The loaded pool rows remain a separate `list` read and keep their loaded-only labels. The paged walk in `terminal/src/pool-inventory.ts` checks the one-snapshot fence, continuation cursor, row order and row count, restarts at the first page when any page fails or changes, and reports a bounded walk as partial; a producer `stale` error is reported with its own code. Without the capability no such read is sent. Written against the producer's uncommitted documentation of 2026-11-09 and synthetic fixtures; it has not been exercised against a running Pool.
 
@@ -66,19 +55,19 @@ The app does not edit tool configuration, install/start/restart residents or ena
 
 ## Transport/lifecycle
 
-Use Tokio for bounded Unix reads and owned child processes; prepared rmcp3.4 for stdio MCP. Run uses the private same-user endpoint by default or an explicitly configured shared broker UID as described above; it checks peer UID through Tokio/rustix, validates JSON-RPC ids and limits complete frames to1MiB. One finite call per connection avoids cancelled-frame reuse and read head-of-line blocking. No general HTTP listener. CLI calls use program+argv arrays and bounded stdin/stdout/stderr, never a shell command. Do not forward raw stderr or credentials to React.
+Use Tokio for bounded Unix reads and owned child processes. Run uses the private same-user endpoint by default or an explicitly configured shared broker UID as described above; it checks peer UID through Tokio/rustix, validates JSON-RPC ids and limits complete frames to1MiB. One finite call per connection avoids cancelled-frame reuse and read head-of-line blocking. No general HTTP listener. CLI calls use program+argv arrays and bounded stdin/stdout/stderr, never a shell command. Do not forward raw stderr or credentials to React.
 
-Owned MCP frontends may persist while the app is open; they never own resident-service lifetime. Kill/reap only app-created frontend/read subprocesses on cancellation/shutdown, never service daemons or agent groups. All helper temp paths must be explicit under <tmp-root>/<tool>/hub-runtime, where <tmp-root> is the parent of the app temporary directory and <tool> its sibling per-tool directory.
+Kill/reap only app-created read subprocesses on cancellation/shutdown, never service daemons or agent groups. All helper temp paths must be explicit under <tmp-root>/<tool>/hub-runtime, where <tmp-root> is the parent of the app temporary directory and <tool> its sibling per-tool directory.
 
-Watchers send ordered ReadResponse values through Tauri Channels. Bound active subscriptions and concurrent reads; dropped views cancel their subscriptions and ignore obsolete generations. Use Run's revision+message_revision long-poll, keeping transcript/detail calls independent. Other defaults: Pool/Bridge5s, selected Pool history2s, visible Worktree/IDE15s, cached quota60s. Skip missed ticks, never overlap a slow poll, use bounded backoff. Closing the last window stops all subscriptions; the app has no background observer. No source error becomes an agent cancellation.
+Watchers send ordered ReadResponse values through Tauri Channels. Bound active subscriptions and concurrent reads; dropped views cancel their subscriptions and ignore obsolete generations. Use Run's revision+message_revision long-poll, keeping transcript/detail calls independent. Other defaults: Pool/Bridge5s, selected Pool history2s, cached quota60s. Skip missed ticks, never overlap a slow poll, use bounded backoff. Closing the last window stops all subscriptions; the app has no background observer. No source error becomes an agent cancellation.
 
 ## UI integration rules
 
 Native production mode uses real reads only. Demo is an explicit build/runtime selection for browser previews and tests, never an automatic fallback when live data is unavailable. Loading/error/stale/partial/empty are distinct. Preserve last good data with its original observed time on temporary disconnect.
 
-Use all pagination cursors, deduplicate by source+stable id, fence sequence changes and navigation generation. A first page is not a total: show source coverage and explicit load-more when data is bounded. Link Run workdir to the longest confirmed Worktree path; repository grouping uses the canonical common directory. Unknown links remain unknown. Legacy Run pools and standalone Pool are separate namespaces.
+Use all pagination cursors, deduplicate by source+stable id, fence sequence changes and navigation generation. A first page is not a total: show source coverage and explicit load-more when data is bounded. Unknown links remain unknown. Legacy Run pools and standalone Pool are separate namespaces.
 
-Tasks reads only peek. No status, plan-save, inference, settle, delivery reconciliation or refresh-generated reports. Worktree inspection/size is on demand; background inventory stays cheap. All protocol reads remain separate from future management commands.
+All protocol reads remain separate from future management commands.
 
 ## Required tests
 
@@ -88,25 +77,15 @@ Use isolated fake Unix/MCP/CLI services to prove the exact read allowlist, denie
 
 The new Pool/Bridge observe frontends accept exactly one bounded UTF-8 JSON line on stdin: {schema_version:1, operation, params}. Pool operations are identity, list, get; Bridge operations are identity, overview, deliveries, incidents. The executable/argv are fixed by the native adapter: agent-pool observe or bridge observe, with optional --config ABS_PATH from app-owned configuration. No token or native identity is supplied by the renderer. Each helper loads only its explicitly configured observer credential and calls its product's read-only API. The helper prints one bounded versioned typed JSON response on stdout and uses ordinary exit codes; it never writes raw secrets to stderr. Existing commands remain unchanged.
 
-Worktree MCP outer kinds: identity/worktree_page/worktree_detail. Tasks kinds: product_identity/project_snapshot. Tasks peek data contains repository{id,common_dir,source_path}, plan_state,plan,report_state,report,pending,error. Saved report retains its original plan revision and observed_at/completed_at. Treat data.error as a structured failure, not missing data.
-
-## IDE read-only identity
-
-The existing no-argument doctor command is not suitable for Hub: it may retire abandoned runtime directories and create locks. Hub calls only doctor --read-only, the additive producer mode that returns the installation report plus read_only:true and never locks/prunes runtime state. An older installation without this mode is incompatible; there is no fallback to the mutating doctor. Installation findings do not establish per-repository daemon or check health. Repository observation remains observe --repo ABS_PATH --json.
-
 ## Producer page arguments
 
-Worktree list arguments are repo?, discovery?, cursor?, limit? (maximum20); the page-wide size flag is denied because its shared page budget would degrade every row's merge and activity probes. Inspect accepts repo and exactly path or name, plus explicit boolean checks (status, integration, processes, submodules, size); size is one bounded, read-only walk of a single worktree that the terminal requests lazily and caches; key is a response identity, never an inspect argument. Hub connections returns {schema_version:1,state:configured,run:{socket,version:null},programs,repositories}; invalid configuration instead carries state:invalid and error.
+Hub connections returns {schema_version:1,state:configured,run:{socket,version:null},programs,repositories}; invalid configuration instead carries state:invalid and error.
 
 Standalone Pool list accepts after?:string. Get accepts pool_id, section? (overview/members/history/proposal/votes/deliveries/binding/decisions), after?:u64, proposal_id?, member_id?, include_bindings?:bool. Success kinds identity/pool_page/pool_detail. Pages contain pools:[{pool,leader_id}], cursor,has_more,returned,observed_at_unix_ms,source_timestamp:null,coverage. Detail carries section,view,leader_id,optional explicit bindings,decisions and page metadata. No historical source time is fabricated when Storev1 lacks it.
 
 An observed `replace` delivery is a request concerning its original `member_id`. Only `accepted` reports that Pool recorded the replacement after a Run receipt; `refused` reports that this request did not replace the member. `cancelled` reports cancellation before Run admission was sent. Queued, inflight, unknown and unrecognized states do not confirm a replacement. This requires a compatible Pool observer; a Hub build does not establish that one is installed.
 
 Bridge observe kinds identity/bridge_overview/delivery_page/incident_page. Page parameters limit1..200,after_seq?0,through_seq?; incidents additionally include_closed?false. Page data contains deliveries or incidents,through_seq,next_after_seq,coverage:retained_history. Observer helper configuration is explicit and never substitutes an operator/admin grant. Delivery metadata excludes message content and native-session/credential data.
-
-## Retained Tasks clocks and estimates
-
-Tasks peek reports the stored current plan separately from report.plan; their revisions may differ. The report carries analysis.outcomes with original state, nullable progress_percent, summary, remaining, integrated and cited evidence lists, plus findings and coverage. No aggregate progress is provided by peek. Render saved row estimates without inventing a new total. observed_at is RFC3339 UTC or an explicit unknown legacy label; completed_at is a decimal Unix-seconds string or unknown. Preserve original clocks and units; receipt time never replaces them. Pending accepted means a stored admission receipt, not verified current execution. data.error makes the observation unsuccessful; other fields have no success guarantee on that branch.
 
 ## Native acceptance isolation
 
