@@ -511,7 +511,7 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ### Changed
 
-- Web UI redesign after the owner's phone review: page and card padding with safe-area insets, compact top navigation, one source-health strip on Overview (no duplicates), running sessions first, readable account and model names, one compact card per Quota account (window bars, relative resets, models and diagnostics collapsed, Russian labels), cleaner Sessions, Pools, Pool chat and Worktree layouts. Review: docs/design/web-ui-review.md.
+- Web UI redesign after the owner's phone review: page and card padding with safe-area insets, compact top navigation, one source-health strip on Overview (no duplicates), running sessions first, readable account and model names, one compact card per Quota account (window bars, relative resets, models and diagnostics collapsed, Russian labels), cleaner Sessions, Pools, Pool chat and Worktree layouts.
 
 ### Added
 

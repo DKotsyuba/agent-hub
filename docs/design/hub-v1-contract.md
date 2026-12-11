@@ -1,7 +1,7 @@
-# Hub API v1 contract and fixture handoff
+# Hub API v1 contract and fixtures
 
-The wire contract is [@agent-hub/domain](../../packages/domain/src/index.ts).
-`API_ROUTES` lists the 19 GET routes and `API_RESPONSES[route]` validates
+The wire contract is [@agent-hub/domain](../../packages/domain/src/routes.ts).
+`API_ROUTES` lists the GET routes and `API_RESPONSES[route]` validates
 each JSON success response. `ApiResponse<'sessionHistory'>` is one example of
 its associated TypeScript type. `parseApiRequest` normalizes route parameters
 and clamps page sizes. The server still owns authorization, cursor integrity,
@@ -49,7 +49,7 @@ bounded reads, source-version validation and proof verification. API version
 - The SSE frame name matches the JSON `type`. Each of `ready`, `changed`
   and `source-state` uses the validator `event`. A heartbeat is a comment
   every 15 seconds. Root topics are `overview`, `sessions`, `pools`,
-  `quota`, `worktrees`, `incidents`. A stream can also carry topics for one
+  `quota`, `incidents`. A stream can also carry topics for one
   selected resource, such as `pool:pool-chat-1:history` and
   `pool:pool-chat-1:members`. Subscribe before initial GET, revalidate on
   `ready` and reconnect, and catch up from the last applied cursor.
@@ -81,27 +81,13 @@ client at loopback. The catalog includes a fixed `clockMs` for period tests.
 | Scenario JSON | Example reads and expected evidence |
 | --- | --- |
 | [populated](../../packages/client/fixtures/populated.json) | `/sessions/demo-finished/history` has tool pairs and an orphan result. `/sessions/demo-finished/result?execution=exec-finished` has paged hash-checked text. `/sessions/demo-historical/initial-task?execution=exec-old` and `/sessions/demo-inspect/initial-task` exercise strict and current. `/pools/pool-chat-1/records/agr-7` is recorded agreement, while `/pools/pool-managed-1/records/completion-demo` is digest-bound. `/bridge/incidents?includeClosed=true` includes open and closed rows. |
-| [empty](../../packages/client/fixtures/empty.json) | `/overview` reports observed zeroes and `/sessions`, `/pools`, `/quota`, `/worktrees` and `/bridge/incidents` return healthy empty data. |
-| [partial-stale](../../packages/client/fixtures/partial-stale.json) | `/overview` retains stale Run, covers partial Quota and reports Bridge unavailable. `/sessions/demo-inspect/history` is legacy raw and its initial task is unverified. `/pools/pool-managed-1/history` is forward-only. `/worktrees/wt-review` distinguishes a lower-bound change count from unavailable size. |
+| [empty](../../packages/client/fixtures/empty.json) | `/overview` reports observed zeroes and `/sessions`, `/pools`, `/quota` and `/bridge/incidents` return healthy empty data. |
+| [partial-stale](../../packages/client/fixtures/partial-stale.json) | `/overview` retains stale Run, covers partial Quota and reports Bridge unavailable. `/sessions/demo-inspect/history` is legacy raw and its initial task is unverified. `/pools/pool-managed-1/history` is forward-only. |
 | [incompatible](../../packages/client/fixtures/incompatible.json) | `/health` stays ready. Data endpoints return 422. `/events?topic=overview` has incompatible source states. |
 | [unavailable](../../packages/client/fixtures/unavailable.json) | `/health` stays ready. Data endpoints return 503. `/events?topic=overview` has independently unavailable sources. |
 
 Fixtures project the synthetic outputs from `terminal/src/demo.ts`,
 `terminal/test/fixtures/` (Run status, Pool chat and snapshot inventory,
-Quota v2), and the observer, history, completion and Worktree test cases.
+Quota v2), and the observer, history and completion test cases.
 They use synthetic identifiers and clocks. They establish contract shape
 and client states without qualifying any live producer or permission.
-
-## Implementation ownership
-
-| Package | Paths and integration |
-| --- | --- |
-| B | Own `server/`, including `server/observer/` after relocating the existing Cargo package. Import `@agent-hub/domain` and project the observer's reads into `API_RESPONSES`. Implement production cursor fencing and SSE scheduling independently of the fixture transport. Coordinate the moved observer path with C. |
-| C | Own `terminal/`, terminal test references to the observer, and agreed portable extracts in `packages/view-model/`. Replace direct producer reads with the shared HTTP client, preserve `--pool`, `--demo`, project startup, Back and clipboard, and use execution selectors for bound links. |
-| D | Own root `src/`. Adapt the React shell, routing and live hooks using `@agent-hub/domain` and the shared HTTP client. Use the loopback fixture service or injected transport during development. Preserve URL/focus restoration, EN/RU and both themes. |
-| Shared client | Coordinate `packages/client/` between C and D. It owns HTTP response validation, cancellation, continuation and fetch SSE. Package A supplies the fixture fetch export, with live client implementation in the migration packages. |
-
-Use root `npm ci --ignore-scripts` with the consolidated workspace lock.
-Run `npm run typecheck`, `npm run test:contract` and
-`npm test --workspace agent-hub-terminal` after building the Terminal observer.
-See the [view checklist](hub-v1-parity.md) for the renderer-level acceptance.
