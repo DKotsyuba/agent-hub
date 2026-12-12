@@ -131,6 +131,43 @@ fn exact_closed_read_allowlist() {
     );
 }
 
+/// The subagent tree is one fixed Run method with a closed, bounded request shape.
+#[test]
+fn run_subagents_is_a_closed_read() {
+    let tree = |params: Value| ReadRequest {
+        resource: Resource::RunSubagents,
+        params,
+    };
+    let request = tree(json!({"agent_id":"ag-1","sequence":2,"limit":256}));
+    request.validate().expect("latest bounded tree");
+    assert_eq!(request.resource.method(), "subagents");
+    assert_eq!(request.resource.source(), "run");
+    assert_eq!(request.resource.kind(), None);
+    tree(json!({"agent_id":"ag-1","include_history":true,"include_hidden":false}))
+        .validate()
+        .expect("optional flags");
+    for invalid in [
+        json!({}),
+        json!({"agent_id":""}),
+        json!({"agent_id":"ag-1","sequence":0}),
+        json!({"agent_id":"ag-1","limit":257}),
+        json!({"agent_id":"ag-1","include_hidden":"yes"}),
+        json!({"agent_id":"ag-1","subagent_id":"sa-1"}),
+    ] {
+        assert_eq!(
+            tree(invalid).validate().expect_err("closed shape").code,
+            "run_subagents_params"
+        );
+}
+    assert_eq!(
+        tree(json!({"agent_id":"ag-1","method":"spawn"}))
+            .validate()
+            .expect_err("renderer authority")
+            .code,
+        "authority_denied"
+    );
+}
+
 /// The pace read is one fixed Quota method with the snapshot's closed scope; a renderer never selects the method.
 #[test]
 fn quota_pace_is_a_closed_read() {

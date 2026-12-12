@@ -87,7 +87,7 @@ export async function listen(http: ReturnType<typeof createHttp>, transport: { u
             Number(request.headers.get('content-length')) !== 0 || request.body !== null)) {
           return Promise.resolve(errorResponse(new HubError('invalid_request')));
         }
-        return http.fetch(request, () => server.timeout(request, 0));
+        return http.fetch(request, () => server.timeout(request, 0), unix !== null ? 'unix' : 'loopback');
       },
     });
   } finally {

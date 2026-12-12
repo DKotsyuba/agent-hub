@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { API_RESPONSES, parseApiRequest } from '@agent-hub/domain';
 import { createHttp } from '../src/http.ts';
-import { createMemoryService, parseMemorySearch, parseMemoryStatus, resolveMemoryConfig } from '../src/memory.ts';
+import { createMemoryService, parseMemorySearch, parseMemoryStatus, parseMemoryVacuum, resolveMemoryConfig } from '../src/memory.ts';
 import type { NativeResponse, ObservationClient } from '../src/observer.ts';
 
 /** A read-only observer that memory routes must never touch. */
@@ -161,6 +161,37 @@ const resident = (request: Record<string, any>) => {
   return { version: 1, error: 'invalid_workspace' };
 };
 
+test('document HTTP reads retain list filters, revisions and Markdown frames larger than 64 KiB', async () => {
+  const markdown = '\n'.repeat(60 * 1024);
+  const item = { id: 'note-201', title: 'Release checklist', kind: 'plan', status: 'current',
+    summary: 'Service checks', labels: ['release'], revision: 2, updated_at: 1000 };
+  const fake = await fakeResident(request => {
+    const data = request.method === 'document_list' ? { items: [item], total: 2, cursor: 'o2' }
+      : request.method === 'document_get' ? { ...item, markdown, outline: [], backlinks: [], revisions: [] }
+      : { id: item.id, revision: 1, title: item.title, markdown };
+    return { version: 1, result: { text: 'Documents', cursor: null, data } };
+  });
+  try {
+    const memory = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: [] }));
+    const get = async (path: string) => {
+      const { status, body } = await route(memory, '/api/v1/memory/documents' + path);
+      assert.equal(status, 200);
+      return body;
+    };
+    const list = API_RESPONSES.memoryDocuments(await get('?workspace=canary-main&label=release&kind=plan&status=current&after=o1'));
+    assert.equal(list.data?.cursor, 'o2');
+    const current = API_RESPONSES.memoryDocument(await get('/note-201?workspace=canary-main'));
+    assert.equal(current.data?.markdown, markdown);
+    const archive = API_RESPONSES.memoryDocumentRevision(await get('/note-201/revisions/1?workspace=canary-main'));
+    assert.equal(archive.data?.markdown, markdown);
+    assert.deepEqual(fake.requests.map(request => [request.method, request.arguments, request.cursor]), [
+      ['document_list', { limit: 20, kind: 'plan', status: 'current', label: 'release' }, 'o1'],
+      ['document_get', { id: 'note-201' }, undefined],
+      ['document_revision', { id: 'note-201', revision: 1 }, undefined],
+    ]);
+  } finally { await fake.close(); }
+});
+
 test('the service reads each configured workspace, follows cursors and sends only status and search', async () => {
   const fake = await fakeResident(resident);
   try {
@@ -262,4 +293,57 @@ test('configuration comes from the optional memory block of the connection file'
     }
     assert.equal(await resolveMemoryConfig({ AGENT_HUB_CONFIG: 'relative.json' }, 'linux'), null);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+/** The agreed wire block with every field filled, plus fields the Hub must never forward. */
+const vacuumWire = {
+  enabled: true, models: ['canary-model-a', 'canary-model-b'], window: '02:00-05:00', next_at_ms: 1_796_900_000_000,
+  last_run: { state: 'refused', model: null, started_at_ms: 1_796_856_000_000, finished_at_ms: null, actions: null, max_actions: null, by_action: null, agent_id: 'agent-secret', error: 'token=secret /home/x' },
+  last_completed: {
+    state: 'finished', model: 'canary-model-b', started_at_ms: 1_796_700_000_000, finished_at_ms: 1_796_700_190_000, actions: 14, max_actions: 60,
+    by_action: { merged: 3, updated: 7, flagged: 4, 'bad\nname': 1, fractional: 1.5 },
+  },
+  prompt: 'secret prompt', path: '/home/x/.agent-memory',
+};
+
+test('the cleanup block projects only the agreed fields with null for unknown values', () => {
+  const vacuum = parseMemoryVacuum({ vacuum: vacuumWire });
+  assert.deepEqual(vacuum, {
+    enabled: true, models: ['canary-model-a', 'canary-model-b'], window: '02:00-05:00', nextAtMs: 1_796_900_000_000,
+    lastRun: { state: 'refused', model: null, startedAtMs: 1_796_856_000_000, finishedAtMs: null, actions: null, maxActions: null, byAction: null },
+    lastCompleted: {
+      state: 'finished', model: 'canary-model-b', startedAtMs: 1_796_700_000_000, finishedAtMs: 1_796_700_190_000, actions: 14, maxActions: 60,
+      byAction: [{ action: 'updated', count: 7 }, { action: 'flagged', count: 4 }, { action: 'merged', count: 3 }],
+    },
+  });
+  assert.doesNotMatch(JSON.stringify(vacuum), /secret|agent_id|prompt|\/home/);
+  assert.deepEqual(parseMemoryVacuum({ vacuum: { enabled: false, models: 'x', window: 5, next_at_ms: -1, last_run: [], last_completed: { state: 'Bad State!' } } }),
+    { enabled: false, models: [], window: null, nextAtMs: null, lastRun: null, lastCompleted: null });
+  assert.equal(parseMemoryVacuum({}), undefined);
+  assert.equal(parseMemoryVacuum({ vacuum: null }), undefined);
+  assert.equal(parseMemoryVacuum({ vacuum: { models: [] } }), undefined);
+});
+
+test('the cleanup block comes from the first status page only and is omitted for an older resident', async () => {
+  const fake = await fakeResident(request => {
+    const name = request.selection?.workspace;
+    if (name === 'canary-old') return { version: 1, result: { text: page('full refresh', null, [], report, name), cursor: null } };
+    const text = page('full refresh', null, [], report, name);
+    const cut = text.indexOf('"embedded_chunks"');
+    return request.cursor
+      ? { version: 1, result: { text: text.slice(cut), cursor: null, data: { vacuum: { ...vacuumWire, enabled: false } } } }
+      : { version: 1, result: { text: text.slice(0, cut), cursor: 'next', data: { vacuum: vacuumWire } } };
+  });
+  try {
+    const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main', 'canary-old'] }));
+    const overview = await service.overview();
+    const [main, old] = overview.workspaces.map(entry => entry.workspace!);
+    assert.equal(main.vacuum?.enabled, true);
+    assert.equal(main.vacuum?.lastCompleted?.actions, 14);
+    assert.equal(main.embedding?.model, 'canary-embed');
+    assert.equal('vacuum' in old, false);
+    const { body } = await route(service, '/api/v1/memory');
+    assert.equal(API_RESPONSES.memory(body).data?.workspaces[0].workspace?.vacuum?.lastRun?.state, 'refused');
+    assert.deepEqual(new Set(fake.requests.map(request => request.method)), new Set(['status']));
+  } finally { await fake.close(); }
 });

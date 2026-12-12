@@ -6,6 +6,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Panel } from '../components/hub-primitives';
+import { CollapsiblePanel } from './collapsible-panel';
 import {
   anchorTone, knownNoteCategory, noteAgeDays, noteCategoryCounts, notePriorityTone, noteStateTone, noteStatusTone, noteStatuses, notesNoticeKey,
   sortTasks, splitAnchorTarget, type NoteTone,
@@ -160,13 +161,15 @@ export function NotesPageBody({ data, code, filters, first, now, more, unsupport
     return <EmptyState title={key} description={key + ' description'} />;
   }
   if (!data.items.length) {
+    // The resident listing may run on past a stretch of rows that are not notes: the page is then empty yet continues.
+    if (data.next && more) return <Button variant="outline" className="notes-more" onClick={() => more(data.next!)}>{label('Notes more')}</Button>;
     if (!first) return null;
     const unfiltered = filters.category === null && filters.state === 'active' && !filters.label && !filters.status && !filters.assignee;
     return unfiltered ? <EmptyState title="Notes empty" description="Notes empty description" /> : <EmptyState title="Notes none" description="Notes none description" />;
   }
   const items = filters.category === 'task' ? sortTasks(data.items) : data.items;
   return <>
-    {first && <p className="web-muted note-total">{label('Notes total').replace('{count}', n(data.total))}</p>}
+    {first && data.total !== null && <p className="web-muted note-total">{label('Notes total').replace('{count}', n(data.total))}</p>}
     <ul className="notes" aria-label={label('Notes list')}>{items.map(item => <NoteRow key={item.id} item={item} now={now} showCategory={filters.category === null} />)}</ul>
     {data.next && more && <Button variant="outline" className="notes-more" onClick={() => more(data.next!)}>{label('Notes more')}</Button>}
   </>;
@@ -196,18 +199,27 @@ function QueueDigest({ digest, now }: { digest: MemoryNotesDigest; now: number }
   </div>;
 }
 
-/** The prominent review queue of unverified notes: count, oldest, reasons and stale flags. Read-only, with no review actions. */
-export function ReviewQueue({ workspace, count, now }: { workspace: string; count: number; now: number }) {
-  const { label, n } = useWebText();
+/** The queue's body: the digest and the unverified notes. Mounted only once the panel has been opened, so a folded queue reads nothing. */
+function ReviewQueueBody({ workspace, now }: { workspace: string; now: number }) {
+  const { label } = useWebText();
   const read = useRead('memory-notes-digest:' + workspace, signal => client.get('memoryNotesDigest', { query: { workspace }, signal }));
   const queue: NotesFilters = { ...NOTES_DEFAULT, state: 'unverified' };
-  return <Panel title={label('Notes queue')} extra={<Tone tone="warning">{n(count)}</Tone>} className="notes-queue">
-    <div className="web-panel-body">
-      <p className="web-muted">{label('Notes queue lead')}</p>
-      {read.value?.data && <QueueDigest digest={read.value.data} now={now} />}
-      <NotesPages key={workspace} workspace={workspace} filters={queue} now={now} />
-    </div>
-  </Panel>;
+  return <div className="web-panel-body">
+    <p className="web-muted">{label('Notes queue lead')}</p>
+    {read.value?.data && <QueueDigest digest={read.value.data} now={now} />}
+    <NotesPages key={workspace} workspace={workspace} filters={queue} now={now} />
+  </div>;
+}
+
+/**
+ * The review queue of unverified notes: the header carries the count and a chevron, and the body (oldest, reasons, stale flags,
+ * the notes) is folded away until opened, so a long queue does not push the notes list off screen. Read-only, with no review actions.
+ */
+export function ReviewQueue({ workspace, count, now, defaultOpen = false }: { workspace: string; count: number; now: number; defaultOpen?: boolean }) {
+  const { label, n } = useWebText();
+  return <CollapsiblePanel title={label('Notes queue')} extra={<Tone tone="warning">{n(count)}</Tone>} defaultOpen={defaultOpen} className="notes-queue">
+    <ReviewQueueBody workspace={workspace} now={now} />
+  </CollapsiblePanel>;
 }
 
 /** Counters and category chips; a chip filters the list below to that category. */

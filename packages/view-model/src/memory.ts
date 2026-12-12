@@ -1,5 +1,5 @@
 /** Framework-free Memory page model: workspace selection, state tones, progress parts, references and cost. */
-import type { MemoryEntry, MemoryProgress, MemoryState, Observation } from '../../domain/src/index.ts';
+import type { MemoryEntry, MemoryProgress, MemoryState, MemoryVacuum, MemoryVacuumRun, Observation } from '../../domain/src/index.ts';
 
 /** Tone of each lifecycle state, matching the shared status badges. */
 export function memoryTone(state: MemoryState): 'good' | 'active' | 'error' | 'neutral' {
@@ -85,4 +85,92 @@ export function memoryCodeKey(code: string | null | undefined): string {
     case 'invalid_query': return 'Memory code invalid_query';
     default: return 'Memory code unavailable';
   }
+}
+
+/** Run states of the notes cleanup scheduler that the page has a localized label for; any other word is shown as received. */
+export const MEMORY_VACUUM_STATES = ['starting', 'running', 'finished', 'refused', 'failed', 'skipped'] as const;
+
+/** Whether a cleanup run state is one the page has a localized label for. */
+export function knownVacuumState(state: string): state is (typeof MEMORY_VACUUM_STATES)[number] {
+  return (MEMORY_VACUUM_STATES as readonly string[]).includes(state);
+}
+
+/** Tone of a cleanup run state: finished is good, a start or run in progress is active, a failure is an error, the rest is neutral. */
+export function vacuumTone(state: string): 'good' | 'active' | 'error' | 'neutral' {
+  return state === 'finished' ? 'good' : state === 'running' || state === 'starting' ? 'active' : state === 'failed' ? 'error' : 'neutral';
+}
+
+/** Whether the scheduler reports a cleanup as starting or running; the card header then shows the in-progress badge. */
+export function vacuumInProgress(vacuum: Pick<MemoryVacuum, 'lastRun'> | null | undefined): boolean {
+  const state = vacuum?.lastRun?.state.trim().toLowerCase();
+  return state === 'starting' || state === 'running';
+}
+
+/** Wall time of a cleanup run in milliseconds; null unless both ends are known and in order, so a running or unknown run shows no length. */
+export function vacuumDuration(run: Pick<MemoryVacuumRun, 'startedAtMs' | 'finishedAtMs'>): number | null {
+  const { startedAtMs: start, finishedAtMs: end } = run;
+  return start !== null && end !== null && end >= start ? end - start : null;
+}
+
+/**
+ * Largest gap, in milliseconds, between the start (and between the finish) of a scheduler attempt and of the database record of the same batch.
+ * Live data shows 34 to 51 ms; anything near a second would already be a different pass, so the bound stays sub-second.
+ */
+export const VACUUM_EQUIVALENT_MS = 500;
+
+/** A cleanup run that may carry a stable identifier when the producer publishes one; no current producer does. */
+export type MemoryVacuumRunWithId = MemoryVacuumRun & { id?: string | null };
+
+/** Operation counts of a run as a name-sorted list without zero entries, so equal counts compare equal in any order. */
+function vacuumOperationCounts(run: MemoryVacuumRun): string[] {
+  return (run.byAction ?? []).filter(item => item.count > 0).map(item => item.action.toLowerCase() + '=' + item.count).sort();
+}
+
+/** Whether two moments are both unknown or both known and within the equivalence bound. */
+function nearMoment(a: number | null, b: number | null): boolean {
+  return a === null || b === null ? a === b : Math.abs(a - b) <= VACUUM_EQUIVALENT_MS;
+}
+
+/**
+ * Whether two cleanup runs describe the same completed batch, so the card shows it once instead of as attempt and completed.
+ * A shared identifier decides alone when both runs carry one. Otherwise the runs must both be `finished` (a running, refused,
+ * failed or skipped attempt is never merged), with the same model and counters, and start and finish within a sub-second bound:
+ * the scheduler and the database record the same pass a few milliseconds apart.
+ */
+export function sameVacuumRun(a: MemoryVacuumRun | null, b: MemoryVacuumRun | null): boolean {
+  if (a === null || b === null) return false;
+  const left = (a as MemoryVacuumRunWithId).id, right = (b as MemoryVacuumRunWithId).id;
+  if (typeof left === 'string' && left && typeof right === 'string' && right) return left === right;
+  const state = a.state.trim().toLowerCase();
+  if (state !== 'finished' || state !== b.state.trim().toLowerCase()) return false;
+  if (a.model !== b.model || a.actions !== b.actions || a.maxActions !== b.maxActions) return false;
+  if (a.startedAtMs === null || a.finishedAtMs === null || b.startedAtMs === null || b.finishedAtMs === null) return false;
+  if (!nearMoment(a.startedAtMs, b.startedAtMs) || !nearMoment(a.finishedAtMs, b.finishedAtMs)) return false;
+  const leftCounts = vacuumOperationCounts(a), rightCounts = vacuumOperationCounts(b);
+  return leftCounts.length === rightCounts.length && leftCounts.every((item, index) => item === rightCounts[index]);
+}
+
+/** The runs the cleanup card describes: the completed batch alone when the latest attempt is that same batch, otherwise attempt and completed apart. */
+export type MemoryVacuumSections = { kind: 'attempt' | 'completed'; run: MemoryVacuumRun }[];
+
+/** Splits the history into sections; equivalent runs yield only the completed one (the authoritative record), and both runs unknown yield none. */
+export function vacuumSections(vacuum: MemoryVacuum): MemoryVacuumSections {
+  const { lastRun, lastCompleted } = vacuum;
+  if (lastRun && lastCompleted && sameVacuumRun(lastRun, lastCompleted)) return [{ kind: 'completed', run: lastCompleted }];
+  return [...lastRun ? [{ kind: 'attempt' as const, run: lastRun }] : [], ...lastCompleted ? [{ kind: 'completed' as const, run: lastCompleted }] : []];
+}
+
+/**
+ * Operation names the resident is known to record, mapped to their localization key suffix. A name outside this list is
+ * shown exactly as recorded; the numbers are never regrouped.
+ */
+const VACUUM_OPERATIONS: Record<string, string> = {
+  merge: 'merge', merged: 'merge', update: 'update', updated: 'update', flag: 'flag', flagged: 'flag',
+  forget: 'forget', forgotten: 'forget', supersede: 'supersede', superseded: 'supersede',
+};
+
+/** Localization key of a recorded operation name, or null when the name should be shown as received. */
+export function vacuumOperationKey(action: string): string | null {
+  const name = action.toLowerCase();
+  return Object.hasOwn(VACUUM_OPERATIONS, name) ? 'Memory vacuum op ' + VACUUM_OPERATIONS[name] : null;
 }

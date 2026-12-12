@@ -522,7 +522,8 @@ main { padding: 31px 34px 21px; max-width: 1700px; margin: 0 auto; min-width: 0;
 .choice-trigger { min-height: 2.5rem; height: auto; padding-block: 0.5rem; white-space: normal; gap: 0.75rem; }
 .choice-trigger > span { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; text-overflow: clip; white-space: normal; word-break: normal; }
 .agent-row { cursor: pointer; }
-.agent-row:focus-within { background: var(--accent); }
+/* Keyboard focus only: a pointer click inside the row must not leave it highlighted. */
+.agent-row:has(:focus-visible) { background: var(--accent); }
 .agent-row .agent-name { background: transparent; }
 :is(.attention-row, .working-row, .result-row, .object-row, .project-row, button.member-row):focus-visible { background: var(--accent); }
 @media (hover: hover) {

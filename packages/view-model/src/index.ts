@@ -12,3 +12,4 @@ export * from './system.ts';
 export * from './tasks.ts';
 export * from './memory.ts';
 export * from './memory-notes.ts';
+export * from './memory-duplicates.ts';

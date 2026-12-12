@@ -91,6 +91,34 @@ export function canaryNotes(clockMs: number): NoteItem[] {
   ];
 }
 
+/**
+ * The canary documents as the resident lists them: rows of the same `note_list` page as the notes, category `document`, a
+ * document status (`draft`, `current`) in the status column. Hub projects them out of the notes list, so these rows exist
+ * only in resident-level fixtures; the long Markdown body is what a `show` of one would return, and no notes read may fetch it.
+ */
+export function canaryDocuments(clockMs: number): NoteItem[] {
+  const body = '# Canary document\n\n' + 'Long-form text that only the Documents view fetches.\n'.repeat(40);
+  const document = (id: number, state: string, title: string, updated: number, status: string, labels: string[]): NoteItem =>
+    ({ id: 'note-' + id, category: 'document', state, title, updated: ago(clockMs, updated), author: 'session …d0c haiku-5-5', labels, status, stale: null,
+      detail: detail(clockMs, updated + 5, updated, body, { authorKind: 'session', verified: false, fields: [{ name: 'doc_kind', value: 'plan' }, { name: 'summary', value: 'Canary document summary' }],
+        ...(state === 'unverified' ? { unverifiedReason: 'author unsure: not reviewed' } : {}) }) });
+  return [
+    document(210, 'active', 'Release checklist', 0, 'current', ['release']),
+    document(211, 'active', 'Operations runbook', 0, 'current', ['ops']),
+    document(212, 'unverified', 'Draft migration plan', 0, 'draft', ['migration']),
+    document(213, 'active', 'Ledger design notes', 3, 'draft', ['ledger']),
+    document(214, 'active', 'Onboarding guide', 10, 'current', ['docs']),
+    // The oldest unverified item of the mixed set is a document, ahead of every unverified note.
+    document(215, 'unverified', 'Retention policy draft', 30, 'draft', ['policy']),
+    document(216, 'superseded', 'Old release checklist', 12, 'current', ['release']),
+  ];
+}
+
+/** The canary notes and documents together, as one resident lists them. */
+export function canaryMixed(clockMs: number): NoteItem[] {
+  return [...canaryNotes(clockMs), ...canaryDocuments(clockMs)];
+}
+
 /** Counters the resident's `Notes:` status line would carry for `notes`. */
 export function notesSummary(notes: readonly NoteItem[]): MemoryNotesSummary {
   const live = notes.filter(item => item.state === 'active' || item.state === 'unverified');

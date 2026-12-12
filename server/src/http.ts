@@ -1,10 +1,14 @@
-/** v1 HTTP dispatch (read-only except the redeem, owner priority, plan price and Docker actions), request authority and release asset serving. */
+/**
+ * HTTP dispatch including private owner actions for Quota, Docker and Agent Memory,
+ * request authority and release asset serving.
+ */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import type { RunStatusRequest } from '../../terminal/src/run-status.ts';
-import { API_RESPONSES, API_VERSION, PLAN_HEADER, PLAN_HEADER_VALUE, PLAN_PATH, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
-  parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
+import { API_RESPONSES, API_VERSION, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH, PLAN_HEADER, PLAN_HEADER_VALUE, PLAN_PATH, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
+  duplicateCheckStartRequest, duplicateCheckStarted, parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
+import { readTranscripts } from './transcripts.ts';
 import { Cursors } from './cursor.ts';
 import { HubError, errorResponse, logSourceFailure } from './errors.ts';
 import { Events } from './events.ts';
@@ -12,7 +16,7 @@ import type { ObservationClient } from './observer.ts';
 import { held, incidents, overview, quota } from './observations.ts';
 import { pool, poolContent, poolHistory, poolRecord, pools, poolSection } from './pool.ts';
 import { ReadContext } from './projection.ts';
-import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProcesses, sessionProcessOutput, sessionResult, sessions } from './run.ts';
+import { initialTask, sessionDetail, sessionExport, sessionHistory, sessionProcesses, sessionProcessOutput, sessionResult, sessionSubagents, sessions } from './run.ts';
 import { shareReads } from './reads.ts';
 import { readModelSpeed } from './model-speed.ts';
 import { readTasks } from './tasks.ts';
@@ -23,6 +27,8 @@ import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
 import { PlanError, planErrorResponse, type PlanService } from './plan.ts';
 import { readMemory, type MemoryService } from './memory.ts';
+import { DuplicateStartError, duplicateStartErrorResponse } from './memory-duplicates.ts';
+import { MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, parseSettingsRequest, SettingsError, settingsErrorResponse } from './settings.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -31,7 +37,7 @@ const DOCKER_ACTION_PATH = '/api/v1/system/docker/action';
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
 const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system|memory'
-  + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes))?)?'
+  + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes|subagents))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
 const HASHED = /^\/assets\/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
@@ -75,6 +81,9 @@ async function staticAsset(url: URL, request: Request, webRoot: string): Promise
   return new Response(versioned ?? runtime.file(path), { headers });
 }
 
+/** The listener that accepted a request: the private Unix socket or the explicit loopback development port. */
+export type Transport = 'unix' | 'loopback';
+
 /** Server-owned host, release metadata and web asset path. */
 export interface HttpOptions {
   localHost: string;
@@ -87,7 +96,7 @@ export interface HttpOptions {
   priority?: PriorityService;
   /** Enables the owner plan price reads and writes, proxied to Agent Quota under the same checks as redeem. */
   plan?: PlanService;
-  /** Enables the read-only Agent Memory page; absent means its reads report an unavailable source. */
+  /** Enables the Agent Memory page and its guarded owner actions. */
   memory?: MemoryService;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
@@ -161,6 +170,42 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
   }
 
+  /**
+   * Starts one semantic duplicate check on the owner's explicit action, under the Docker action guard: an allowed `Origin`
+   * (see `managementOrigin`), a same-origin `Sec-Fetch-Site` when present, `X-Agent-Hub-Duplicates: 1`, JSON with exactly
+   * `{workspace, corpus}` and no query, within the shared mutation admission. Whether the workspace may run it is decided by
+   * Agent Memory (job opt-in, allowed socket UIDs, one active check); Hub never widens that or retries a start.
+   */
+  async function duplicateCheckStart(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
+    const origin = request.headers.get('origin');
+    if (origin && !managementOrigin(origin, host, transport)) throw new HubError('forbidden');
+    const body = await mutationBody(request, url, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, !!options.memory);
+    let input;
+    try { input = duplicateCheckStartRequest(body); } catch { throw new HubError('invalid_request'); }
+    if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+    return json(duplicateCheckStarted(await options.memory!.startCheck(input)), 202);
+  }
+
+  /** Proxies a revisioned settings action under the same request authority as a duplicate-check start. */
+  async function memorySettings(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
+    const origin = request.headers.get('origin');
+    if (origin && !managementOrigin(origin, host, transport)) throw new HubError('forbidden');
+    const input = parseSettingsRequest(await mutationBody(request, url, MEMORY_SETTINGS_HEADER, '1', !!options.memory));
+    if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+    return json(await options.memory!.settings(input));
+  }
+
+  /**
+   * Accepts a Memory management `Origin` whose host is the request `Host`, or exactly the configured public HTTPS origin with the
+   * local `Host` when the request arrived on the private Unix listener: the private gateway in front of it rewrites `Host` to the
+   * local name. The transport comes from `listen()`, never from a header, so a TCP (loopback) request with a local `Host` and
+   * the public `Origin` stays refused.
+   */
+  function managementOrigin(origin: string, host: string, transport: Transport | undefined): boolean {
+    if (transport === 'unix' && options.publicOrigin !== undefined && origin === options.publicOrigin && host === options.localHost) return true;
+    return new URL(origin).host === host;
+  }
+
   /** Reads the current rules or one audit page; `before` is the only accepted query. */
   async function priorityRead(url: URL): Promise<Response> {
     if (!options.priority) throw new HubError('unsupported_capability');
@@ -210,8 +255,11 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   }
 
-  /** Checks authority and input before any use of the observer. */
-  async function fetch(request: Request, disableIdleTimeout?: () => void): Promise<Response> {
+  /**
+   * Checks authority and input before any use of the observer. `transport` is the listener that accepted the request, set
+   * only by `listen()`; absent means no transport provenance.
+   */
+  async function fetch(request: Request, disableIdleTimeout?: () => void, transport?: Transport): Promise<Response> {
     const requestId = crypto.randomUUID();
     let admitted = false;
     try {
@@ -223,7 +271,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         throw new HubError('invalid_request');
       }
       const url = new URL(request.url);
-      if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH ? 'forbidden' : 'invalid_request');
+      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH;
+      if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH || memoryManagement ? 'forbidden' : 'invalid_request');
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
       if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
@@ -232,6 +281,15 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (request.method === 'POST' && (url.pathname === PLAN_PATH + '/set' || url.pathname === PLAN_PATH + '/clear')) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
         return await redeemAdmitted(() => planWrite(request, url, action));
+      }
+      if (memoryManagement) {
+        if (request.method !== 'POST') {
+          const response = errorResponse(new HubError('method_not_allowed'), requestId);
+          response.headers.set('Allow', 'POST');
+          return response;
+        }
+        return await redeemAdmitted(() => url.pathname === MEMORY_SETTINGS_PATH
+          ? memorySettings(request, url, host, transport) : duplicateCheckStart(request, url, host, transport));
       }
       if (url.pathname === DOCKER_ACTION_PATH) {
         if (request.method !== 'POST') {
@@ -262,6 +320,15 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         return json(diskTree.start(), 202);
       }
       if (request.method !== 'GET') throw new HubError('method_not_allowed');
+      if (url.pathname === '/api/memory/transcripts') {
+        if (transport !== 'unix' || !options.publicOrigin || request.headers.get('sec-fetch-site') !== 'same-origin') throw new HubError('forbidden');
+        if (finite >= FINITE_LIMIT) throw new HubError('saturated');
+        finite++;
+        admitted = true;
+        const response = Response.json(await readTranscripts(url.searchParams));
+        response.headers.set('Cache-Control', 'private, no-store');
+        return response;
+      }
       if (url.pathname === '/api/v1/system/disk-tree' || url.pathname === '/api/v1/system/docker') {
         if (shutdown.signal.aborted) throw new HubError('source_unavailable');
         if (finite >= FINITE_LIMIT) throw new HubError('saturated');
@@ -302,6 +369,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         case 'session': result = await sessionDetail(ctx, query); break;
         case 'sessionProcesses': result = await sessionProcesses(ctx, query); break;
         case 'sessionProcessOutput': result = await sessionProcessOutput(ctx, query); break;
+        case 'sessionSubagents': result = await sessionSubagents(ctx, query); break;
         case 'sessionHistory': result = await sessionHistory(ctx, query, position); break;
         case 'initialTask': result = await initialTask(ctx, query, position); break;
         case 'sessionResult': result = await sessionResult(ctx, query, position); break;
@@ -318,6 +386,13 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         case 'memory':
         case 'memorySearch':
         case 'memoryNotes':
+        case 'memoryDocuments':
+        case 'memoryDocument':
+        case 'memoryDocumentRevision':
+        case 'memoryDuplicates':
+        case 'memoryDuplicateGroups':
+        case 'memoryDuplicateCandidates':
+        case 'memoryDuplicateCheck':
         case 'memoryNotesDigest': result = await readMemory(options.memory, query); break;
         case 'quota': result = await quota(ctx); break;
         case 'system': result = await system(ctx, query, systemState); break;
@@ -329,7 +404,9 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (Buffer.byteLength(body) > RESPONSE_LIMIT) throw new HubError('invalid_projection');
       return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     } catch (error) {
-      return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId) : errorResponse(error, requestId);
+      return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId)
+        : error instanceof DuplicateStartError ? duplicateStartErrorResponse(error, requestId)
+          : error instanceof SettingsError ? settingsErrorResponse(error, requestId) : errorResponse(error, requestId);
     }
     finally { if (admitted) finite--; }
   }

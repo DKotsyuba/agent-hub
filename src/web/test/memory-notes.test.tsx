@@ -51,9 +51,17 @@ test('the same view reads in English', () => {
 
 test('the unverified queue is prominent with its count, the lead and the digest controls', () => {
   const html = render(<NotesView workspace={main} now={now} />);
-  assert.match(html, /<section class="panel notes-queue"/);
+  assert.match(html, /<section class="panel web-collapsible notes-queue" data-open="false"/);
   assert.match(text(html), /Непроверенное\s+4/);
-  assert.match(text(html), /Эти заметки ждут решения владельца/);
+  // Collapsed by default: header and count only, the lead and the notes are not mounted or read.
+  assert.doesNotMatch(text(html), /Эти заметки ждут решения владельца/);
+  assert.match(html, /<button type="button" class="web-collapsible-toggle" aria-expanded="false" aria-controls="[^"]+" aria-label="Развернуть раздел · Непроверенное">/);
+  assert.match(html, /<div id="[^"]+" class="web-collapsible-body" hidden=""><\/div>/);
+  const open = render(<ReviewQueue workspace="canary-main" count={4} now={now} defaultOpen />);
+  assert.match(open, /aria-expanded="true"[^>]*aria-label="Свернуть раздел · Непроверенное"/);
+  assert.match(text(open), /Эти заметки ждут решения владельца/);
+  assert.doesNotMatch(open, /web-collapsible-body" hidden/);
+  assert.match(text(render(<ReviewQueue workspace="canary-main" count={4} now={now} defaultOpen />, 'en')), /Unverified 4/);
   const quiet = render(<NotesView workspace={{ ...main, notes: { ...main.notes!, unverified: 0 } }} now={now} />);
   assert.doesNotMatch(quiet, /notes-queue/);
   const none = render(<NotesView workspace={{ ...main, notes: null }} now={now} />);
@@ -141,6 +149,27 @@ test('list pages show their total, a show-more control while a continuation exis
   assert.match(text(render(<NotesPageBody data={empty} code={undefined} filters={NOTES_DEFAULT} first now={now} more={() => {}} />)), /Заметок пока нет/);
 });
 
+test('documents have no chip, count or label in the notes view: they live in their own tab', () => {
+  // A summary that still lists the document category (a resident older than the Hub projection) must not grow a chip.
+  const withDocuments: MemoryWorkspace = { ...main, notes: { ...main.notes!, categories: [...main.notes!.categories, { name: 'document', count: 7 }] } };
+  for (const locale of ['ru', 'en'] as const) {
+    const html = render(<NotesView workspace={withDocuments} now={now} />, locale);
+    assert.doesNotMatch(html, /document|Документ|Document/);
+    assert.equal(html, render(<NotesView workspace={main} now={now} />, locale));
+  }
+});
+
+test('a page whose scan ended inside a run of documents still offers the next page, and an unknown total is not claimed', () => {
+  const skipped: MemoryNotesPage = { ...page(), items: [], total: 3, next: 'o100' };
+  const html = render(<NotesPageBody data={skipped} code={undefined} filters={NOTES_DEFAULT} first now={now} more={() => {}} />);
+  assert.match(html, /Показать ещё/);
+  assert.doesNotMatch(text(html), /Заметок пока нет|Заметок нет/);
+  assert.match(text(render(<NotesPageBody data={{ ...skipped, next: null }} code={undefined} filters={NOTES_DEFAULT} first now={now} more={() => {}} />)), /Заметок пока нет/);
+  const unknown = render(<NotesPageBody data={{ ...page(), total: null }} code={undefined} filters={NOTES_DEFAULT} first now={now} more={() => {}} />);
+  assert.doesNotMatch(text(unknown), /Найдено/);
+  assert.equal(unknown.match(/class="note"/g)?.length, 10);
+});
+
 test('an older resident gets a notice, not an empty list, and a failed read gets its own', () => {
   const unsupported = memoryNotesPage(fixtureMemoryNotes({ ...query, workspace: 'canary-old' }, 'populated', now).data);
   assert.equal(unsupported.support, 'unsupported');
@@ -179,7 +208,7 @@ test('the Memory tab strip switches between the index and the notes and keeps th
 });
 
 test('the review queue panel renders its header before the reads resolve and offers no review action', () => {
-  const html = render(<ReviewQueue workspace="canary-main" count={4} now={now} />);
+  const html = render(<ReviewQueue workspace="canary-main" count={4} now={now} defaultOpen />);
   assert.match(text(html), /Непроверенное 4/);
   assert.doesNotMatch(text(html), /Подтвердить|Отклонить|Удалить/);
 });

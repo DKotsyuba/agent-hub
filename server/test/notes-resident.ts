@@ -16,12 +16,21 @@ import type { NoteItem } from '../../packages/domain/src/index.ts';
 /** The fixture clock the canary notes are dated against. */
 export const CLOCK = 1_800_000_000_000;
 
-/** The resident's `Notes:` status line for a set of notes. */
+/**
+ * The resident's `Notes:` status line for a set of notes. Like the 0.8.18 resident it counts every live category,
+ * documents included, in `live` and in the category list; the open task counts come from the notes summary.
+ */
 export function notesLine(notes: readonly NoteItem[]): string {
   const summary = notesSummary(notes);
-  const per = summary.categories.map(item => item.name + ' ' + item.count).join(', ');
-  return 'Notes: ' + summary.live + ' live' + (per ? ' (' + per + ')' : '') + ' · ' + summary.unverified + ' unverified'
-    + (summary.oldest ? ' (oldest ' + summary.oldest + ')' : '') + ' · ' + summary.stale + ' stale · ' + summary.openTasks + ' open tasks' + (summary.backlogTasks ? ' · ' + summary.backlogTasks + ' backlog tasks' : '');
+  const live = notes.filter(item => item.state === 'active' || item.state === 'unverified');
+  const names = [...new Set(live.map(item => item.category))];
+  const per = names.map(name => ({ name, count: live.filter(item => item.category === name).length })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .map(item => item.name + ' ' + item.count).join(', ');
+  const unverified = live.filter(item => item.state === 'unverified');
+  const oldest = unverified.map(item => item.updated).sort()[0] ?? null;
+  const stale = live.filter(item => item.stale !== null).length;
+  return 'Notes: ' + live.length + ' live' + (per ? ' (' + per + ')' : '') + ' · ' + unverified.length + ' unverified'
+    + (oldest ? ' (oldest ' + oldest + ')' : '') + ' · ' + stale + ' stale · ' + summary.openTasks + ' open tasks' + (summary.backlogTasks ? ' · ' + summary.backlogTasks + ' backlog tasks' : '');
 }
 
 /** `show note-N` exactly as `agent_memory_core::notes::read::show` prints it. */
@@ -64,6 +73,8 @@ export interface NotesResidentOptions {
   workspaces?: string[];
   /** Refuse `note_list` with this safe error code. */
   refuse?: string;
+  /** Models a resident that predates documents: `note_list` with `category: "document"` is refused as an invalid category. */
+  withoutDocuments?: boolean;
 }
 
 /** The request handler: a reply object, or `'close'` to drop the connection. */
@@ -85,6 +96,7 @@ export function notesResident(options: NotesResidentOptions = {}) {
     if (method === 'note_list') {
       if (options.refuse) return { version: 1, error: options.refuse };
       const args = request.arguments ?? {};
+      if (options.withoutDocuments && args.category === 'document') return { version: 1, error: 'request_unavailable' };
       const state: string = args.state ?? 'active';
       const matching = notes.filter(item => (!args.category || item.category === args.category) && (state === 'all' || (state === 'stale' ? item.stale !== null : item.state === state))
         && (!args.label || item.labels.includes(args.label)) && (!args.status || item.status === args.status) && (!args.assignee || item.detail?.assignee === args.assignee))

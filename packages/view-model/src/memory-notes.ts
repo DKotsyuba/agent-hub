@@ -44,11 +44,11 @@ export function noteStatuses(category: string | null): readonly string[] {
 /** One category with its live count; categories the resident adds later follow the known ones in its order. */
 export type NoteCategoryCount = { name: string; count: number; known: boolean };
 
-/** Counters for every known category, zero when the resident lists none, then any unknown category it reports. */
+/** Counters for every known category, zero when the resident lists none, then any unknown category it reports. Documents have their own view and never count as a notes category. */
 export function noteCategoryCounts(summary: Pick<MemoryNotesSummary, 'categories'> | null | undefined): NoteCategoryCount[] {
   const reported = new Map((summary?.categories ?? []).map(item => [item.name, item.count]));
   const known = NOTE_CATEGORIES.map(name => ({ name: name as string, count: reported.get(name) ?? 0, known: true }));
-  const extra = [...reported].filter(([name]) => !(NOTE_CATEGORIES as readonly string[]).includes(name)).map(([name, count]) => ({ name, count, known: false }));
+  const extra = [...reported].filter(([name]) => name !== 'document' && !(NOTE_CATEGORIES as readonly string[]).includes(name)).map(([name, count]) => ({ name, count, known: false }));
   return [...known, ...extra];
 }
 

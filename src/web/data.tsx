@@ -1,7 +1,7 @@
 /** Shared browser read lifecycle and SSE invalidation for the visible route. */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { HubEvent, Observation, Topic } from '@agent-hub/domain';
-import { createHubClient, createPlanClient, createPriorityClient, createRedeemClient, HubHttpError } from './client';
+import { createDuplicatesClient, createHubClient, createPlanClient, createPriorityClient, createRedeemClient, HubHttpError } from './client';
 
 /** Uses same-origin requests and preserves the browser's finite-read error codes. */
 export const client = createHubClient({ fetch: async (input, options) => {
@@ -15,6 +15,9 @@ export const client = createHubClient({ fetch: async (input, options) => {
 
 /** Same-origin transport for the redeem action; fetch failures stay distinguishable from a server refusal. */
 export const redeemClient = createRedeemClient({ fetch: (input, options) => fetch(input, { ...options, cache: 'no-store' }) });
+
+/** Same-origin transport for the duplicates check read (with `canStart`) and its one guarded manual start. */
+export const duplicatesClient = createDuplicatesClient({ fetch: (input, options) => fetch(input, { ...options, cache: 'no-store' }) });
 
 /** Same-origin transport for the owner priority reads and writes. */
 export const priorityClient = createPriorityClient({ fetch: (input, options) => fetch(input, { ...options, cache: 'no-store' }) });

@@ -1,7 +1,7 @@
-/** Memory page: read-only status of each Agent Memory workspace and a compact search over its index. */
-import { useState, type FormEvent, type ReactNode } from 'react';
+/** Memory page for workspace status, search, documents, transcripts, and quota settings. */
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
-import type { MemoryEntry, MemoryHit, MemoryMember, MemoryWorkspace, Observation } from '@agent-hub/domain';
+import type { MemoryEntry, MemoryHit, MemoryMember, MemoryVacuumRun, MemoryWorkspace, Observation } from '@agent-hub/domain';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -9,23 +9,30 @@ import { Progress } from '../components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Panel } from '../components/hub-primitives';
 import {
-  knownMemoryPhase, memoryCodeKey, memoryNotice, memoryProgressParts, memoryTone, memoryUsd, selectMemoryWorkspace, shortRevision, splitMemoryReference,
+  knownMemoryPhase, knownVacuumState, memoryCodeKey, memoryNotice, memoryProgressParts, memoryTone, memoryUsd, selectMemoryWorkspace, shortRevision, splitMemoryReference,
+  vacuumDuration, vacuumInProgress, vacuumOperationKey, vacuumSections, vacuumTone,
 } from '../../packages/view-model/src/index';
 import { client, useRead } from './data';
 import { EmptyState } from './empty';
 import { bytes } from './format';
 import { Loading } from './loading';
+import { MemorySettings } from './memory-settings';
+import { MemoryTranscripts } from './memory-transcripts';
 import { NotesView } from './memory-notes';
+import { DuplicatesView } from './memory-duplicates';
 import { Facts, Link, ReadState, SegmentedFilter, relativeTime, useWebText } from './ui';
 
-/** The sections of one workspace: the index status or the agent notes. */
-export type MemoryView = 'index' | 'notes';
+/** Load the Markdown renderer only when the documents view is opened. */
+const DocumentsView = lazy(() => import('./memory-documents').then(module => ({ default: module.DocumentsView })));
+
+/** Sections of one workspace. */
+export type MemoryView = 'index' | 'notes' | 'documents' | 'duplicates' | 'transcripts' | 'settings';
 
 /** The page address of one workspace tab and section; the URL stays the only owner of the selection. */
-export const memoryHref = (name: string, view: MemoryView = 'index') => '/memory?workspace=' + encodeURIComponent(name) + (view === 'notes' ? '&view=notes' : '');
+export const memoryHref = (name: string, view: MemoryView = 'index') => '/memory?workspace=' + encodeURIComponent(name) + (view === 'index' ? '' : '&view=' + view);
 
-/** The section an address asks for; anything but `notes` is the index. */
-export const memoryView = (value: string | null): MemoryView => value === 'notes' ? 'notes' : 'index';
+/** The section an address asks for, defaulting to the index. */
+export const memoryView = (value: string | null): MemoryView => value === 'notes' || value === 'documents' || value === 'duplicates' || value === 'transcripts' || value === 'settings' ? value : 'index';
 
 /** Workspace status refreshes while the page is visible; a build in progress is the reason to look again soon. */
 const POLL_MS = 10_000;
@@ -126,6 +133,73 @@ function EmbeddingPanel({ workspace }: { workspace: MemoryWorkspace }) {
   </Panel>;
 }
 
+/** Clock time of a cleanup moment: how long ago (or from now) and the local date and time. */
+function useMoment(now: number) {
+  const { tag, datetime } = useWebText();
+  return (ms: number | null) => ms === null ? '—' : relativeTime(ms, now, tag) + ' · ' + datetime(new Date(ms).toISOString());
+}
+
+/** One cleanup run: its state, the model that actually ran, when, how long and the operations it recorded; unknown values are hidden or dashed. */
+function VacuumRun({ kind, run, now }: { kind: 'attempt' | 'completed'; run: MemoryVacuumRun; now: number }) {
+  const { label, n, duration } = useWebText();
+  const moment = useMoment(now);
+  const length = vacuumDuration(run);
+  const heading = label('Memory vacuum ' + kind);
+  const state = knownVacuumState(run.state) ? label('Memory vacuum state ' + run.state) : run.state;
+  const operations = run.byAction?.filter(item => item.count > 0) ?? [];
+  const budget = run.actions === null ? null : run.maxActions === null ? n(run.actions) : n(run.actions) + ' / ' + n(run.maxActions);
+  const rows: [string, ReactNode][] = [
+    ...run.model === null ? [] : [['Memory vacuum actual model', run.model] as [string, ReactNode]],
+    ['Memory vacuum started', moment(run.startedAtMs)],
+    ...length === null ? [] : [['Memory build took', duration(length)] as [string, ReactNode]],
+    ...budget === null ? [] : [['Memory vacuum operations', budget] as [string, ReactNode]],
+  ];
+  return <section className="memory-vacuum-run" aria-label={heading}>
+    <h3><span>{heading}</span><Badge variant="outline" className="web-status" data-tone={vacuumTone(run.state)}>{state}</Badge></h3>
+    <Facts rows={rows} />
+    {operations.length > 0 && <ul className="memory-kinds" aria-label={label('Memory vacuum by action')}>
+      {operations.map(item => {
+        const key = vacuumOperationKey(item.action);
+        return <li key={item.action}><span>{key ? label(key) : item.action}</span><strong>{n(item.count)}</strong></li>;
+      })}
+    </ul>}
+  </section>;
+}
+
+/**
+ * Notes cleanup: the configured chain and schedule, then the latest scheduler attempt and, when it differs, the latest
+ * completed batch. A resident that does not report it, a disabled cleanup and an empty history each read plainly; unknown
+ * numbers stay hidden and nothing is estimated.
+ */
+function VacuumPanel({ workspace, now }: { workspace: MemoryWorkspace; now: number }) {
+  const { label } = useWebText();
+  const moment = useMoment(now);
+  const vacuum = workspace.vacuum;
+  const sections = vacuum ? vacuumSections(vacuum) : [];
+  // The in-progress badge sits in the header so it stays visible whatever the details below say.
+  const extra = vacuum && (vacuumInProgress(vacuum) || !vacuum.enabled) ? <>
+    {vacuumInProgress(vacuum) && <Badge variant="outline" className="web-status" data-tone="active">{label('Memory vacuum in progress')}</Badge>}
+    {!vacuum.enabled && <Badge variant="outline" className="web-status" data-tone="neutral">{label('Memory vacuum off')}</Badge>}
+  </> : undefined;
+  return <Panel title={label('Memory vacuum')} extra={extra} className="memory-vacuum">
+    <div className="web-panel-body">
+      {!vacuum ? <p className="web-muted">{label('Memory vacuum unsupported')}</p> : <>
+        {!vacuum.enabled && <p className="web-muted">{label('Memory vacuum disabled')}</p>}
+        {(vacuum.models.length > 0 || vacuum.window !== null || vacuum.enabled && vacuum.nextAtMs !== null) && <dl className="web-facts">
+          {vacuum.models.length > 0 && <div><dt>{label(vacuum.models.length > 1 ? 'Memory vacuum chain' : 'Memory model')}</dt>
+            <dd><ol className="memory-vacuum-chain">{vacuum.models.map((model, index) => <li key={index}>{model}</li>)}</ol></dd></div>}
+          {vacuum.window !== null && <div><dt>{label('Memory vacuum window')}</dt><dd>{vacuum.window}</dd></div>}
+          {vacuum.enabled && vacuum.nextAtMs !== null && <div><dt>{label('Memory vacuum next')}</dt><dd>{moment(vacuum.nextAtMs)}</dd></div>}
+        </dl>}
+        {sections.length === 0
+          ? <p className="web-muted">{label('Memory vacuum no history')}</p>
+          : sections.map(section => <VacuumRun key={section.kind} kind={section.kind} run={section.run} now={now} />)}
+        {sections.length > 0 && !sections.some(section => section.kind !== 'attempt') && <p className="web-muted">{label('Memory vacuum no completed')}</p>}
+      </>}
+    </div>
+  </Panel>;
+}
+
 /** Latest fetch of one member: outcome, age and, for a failure, its reason. */
 function FetchLine({ member, now }: { member: MemoryMember; now: number }) {
   const { label, tag } = useWebText();
@@ -187,6 +261,7 @@ export function WorkspaceView({ workspace, now }: { workspace: MemoryWorkspace; 
     <StatusPanel workspace={workspace} />
     <BuildPanel workspace={workspace} now={now} />
     <EmbeddingPanel workspace={workspace} />
+    <VacuumPanel workspace={workspace} now={now} />
     <MembersPanel workspace={workspace} now={now} />
     <HealthPanel workspace={workspace} />
   </div>;
@@ -221,10 +296,10 @@ function SearchResults({ workspace, query }: { workspace: string; query: string 
 }
 
 /** Search box over one workspace; nothing is requested until a query is submitted. */
-export function MemorySearch({ workspace }: { workspace: string }) {
+export function MemorySearch({ workspace, initial = '' }: { workspace: string; initial?: string }) {
   const { label } = useWebText();
-  const [draft, setDraft] = useState('');
-  const [submitted, setSubmitted] = useState<{ workspace: string; query: string } | null>(null);
+  const [draft, setDraft] = useState(initial);
+  const [submitted, setSubmitted] = useState<{ workspace: string; query: string } | null>(initial ? { workspace, query: initial } : null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const query = draft.trim();
@@ -244,10 +319,10 @@ export function MemorySearch({ workspace }: { workspace: string }) {
 }
 
 /** Tab bar and the selected workspace; `select` moves to a workspace address without adding a history entry. */
-export function MemoryTabs({ entries, selected, select, now, view = 'index', selectView = () => {} }: {
-  entries: MemoryEntry[]; selected: string; select: (name: string) => void; now: number; view?: MemoryView; selectView?: (view: MemoryView) => void;
+export function MemoryTabs({ entries, selected, select, now, view = 'index', selectView = () => {}, query }: {
+  entries: MemoryEntry[]; selected: string; select: (name: string) => void; now: number; view?: MemoryView; selectView?: (view: MemoryView) => void; query?: URLSearchParams;
 }) {
-  const { label, n } = useWebText();
+  const { label, n, locale } = useWebText();
   const entry = entries.find(item => item.name === selected)!;
   return <Tabs value={selected} onValueChange={select} className="web-stats memory-tabs" activationMode="manual">
     <div className="web-stats-bar">
@@ -259,21 +334,32 @@ export function MemoryTabs({ entries, selected, select, now, view = 'index', sel
     </div>
     <TabsContent tabIndex={undefined} className="web-stats-tab" value={selected}>
       {entry.workspace && <SegmentedFilter label={label('Notes views')} value={view}
-        options={[['index', label('Notes view index')], ['notes', label('Notes') + (entry.workspace.notes?.unverified ? ' · ' + n(entry.workspace.notes.unverified) : '')]]}
+        options={[['index', label('Notes view index')], ['notes', label('Notes') + (entry.workspace.notes?.unverified ? ' · ' + n(entry.workspace.notes.unverified) : '')],
+          ['documents', label('Documents')], ['duplicates', label('Duplicates')], ['transcripts', locale === 'ru' ? 'Транскрипты' : 'Transcripts'],
+          ['settings', locale === 'ru' ? 'Настройки' : 'Settings']]}
         onChange={value => selectView(memoryView(value))} />}
-      {entry.workspace && view === 'notes'
+      {entry.workspace && view === 'settings'
+        ? <MemorySettings key={selected} workspace={selected} ru={locale === 'ru'} />
+        : entry.workspace && view === 'transcripts'
+        ? <MemoryTranscripts workspace={selected} ru={locale === 'ru'} />
+        : entry.workspace && view === 'notes'
         ? <NotesView key={selected} workspace={entry.workspace} now={now} />
+        : entry.workspace && view === 'duplicates'
+          ? <DuplicatesView key={selected} workspace={selected} now={now} />
+        : entry.workspace && view === 'documents'
+          ? <Suspense fallback={<Loading />}><DocumentsView key={selected} workspace={selected} query={query} /></Suspense>
         : entry.workspace
           ? <WorkspaceView workspace={entry.workspace} now={now} />
           : <Panel title={entry.name}><div className="web-panel-body"><p className="web-warning" role="status">{label(memoryCodeKey(entry.code))}</p></div></Panel>}
-      {entry.workspace?.build && view === 'index' && <MemorySearch workspace={selected} />}
+      {entry.workspace?.build && view === 'index' && <MemorySearch key={selected + ':' + (query?.get('q') ?? '')}
+        workspace={selected} initial={query?.get('q')?.trim().slice(0, 200)} />}
     </TabsContent>
   </Tabs>;
 }
 
 /** Reads the overview and renders its workspaces; a missing resident, a protocol mismatch or an empty list reads as a notice. */
-export function Memory({ workspace, view = 'index', select, selectView, now }: {
-  workspace: string | null; view?: MemoryView; select: (name: string) => void; selectView: (name: string, view: MemoryView) => void; now: number;
+export function Memory({ workspace, view = 'index', select, selectView, now, query }: {
+  workspace: string | null; view?: MemoryView; select: (name: string) => void; selectView: (name: string, view: MemoryView) => void; now: number; query?: URLSearchParams;
 }) {
   const { label } = useWebText();
   const read = useRead('memory', signal => client.get('memory', { signal }), undefined, POLL_MS);
@@ -285,7 +371,7 @@ export function Memory({ workspace, view = 'index', select, selectView, now }: {
       if (!data || selected === null) return <MemoryNotice observation={observations[0]} configured={data?.configured ?? false} />;
       return <>
         {observations[0]?.outcome === 'partial' && <p className="web-warning" role="status">{label('Memory partial')}</p>}
-        <MemoryTabs entries={entries} selected={selected} select={select} now={now} view={view} selectView={next => selectView(selected, next)} />
+        <MemoryTabs entries={entries} selected={selected} select={select} now={now} view={view} query={query} selectView={next => selectView(selected, next)} />
       </>;
     }}
   </ReadState>);

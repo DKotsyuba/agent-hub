@@ -29,6 +29,9 @@ pub enum Resource {
     /// Fenced tail of an observed process output source.
     #[serde(rename = "run.process_output")]
     RunProcessOutput,
+    /// Native subagent tree of one Run execution; Run builds before 0.39.6 answer incompatible.
+    #[serde(rename = "run.subagents")]
+    RunSubagents,
     /// A single current agent view from the Run integration read.
     #[serde(rename = "run.agent_integration")]
     RunAgentIntegration,
@@ -127,6 +130,7 @@ impl Resource {
             | Self::RunStatus
             | Self::RunProcesses
             | Self::RunProcessOutput
+            | Self::RunSubagents
             | Self::RunAgentIntegration
             | Self::RunTranscript
             | Self::RunTranscriptExact
@@ -163,6 +167,7 @@ impl Resource {
             Self::RunStatus => "status",
             Self::RunProcesses => "agent_processes",
             Self::RunProcessOutput => "agent_process_output",
+            Self::RunSubagents => "subagents",
             Self::RunAgentIntegration => "agent_integration",
             Self::RunTranscript => "transcript",
             Self::RunTranscriptExact => "transcript_exact",
@@ -283,6 +288,35 @@ impl ReadRequest {
                     .is_none_or(|value| value.as_u64().is_none_or(|revision| revision == 0))
             {
                 return Err(ReadError::invalid("pool_proof_params"));
+            }
+        }
+        if self.resource == Resource::RunSubagents {
+            let params = self
+                .params
+                .as_object()
+                .ok_or_else(|| ReadError::invalid("params_object"))?;
+            // Run owns agent and sequence validation; only the closed outer shape and bounds are checked.
+            if params.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "agent_id" | "sequence" | "include_history" | "include_hidden" | "limit"
+                )
+            }) || params
+                .get("agent_id")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+                || params.get("sequence").is_some_and(|n| {
+                    n.as_u64()
+                        .is_none_or(|n| !(1..=u64::from(u32::MAX)).contains(&n))
+                })
+                || ["include_history", "include_hidden"]
+                    .iter()
+                    .any(|key| params.get(*key).is_some_and(|value| !value.is_boolean()))
+                || params
+                    .get("limit")
+                    .is_some_and(|n| n.as_u64().is_none_or(|n| !(1..=256).contains(&n)))
+            {
+                return Err(ReadError::invalid("run_subagents_params"));
             }
         }
         if self.resource == Resource::RunInitialTask {

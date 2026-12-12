@@ -1,6 +1,6 @@
 /** Closed observations available to the terminal interface in this iteration. */
 export type Resource =
-  | 'run.identity' | 'run.agents' | 'run.status' | 'run.processes' | 'run.process_output' | 'run.agent_integration' | 'run.transcript' | 'run.transcript_exact' | 'run.answer' | 'run.answer_chunk'
+  | 'run.identity' | 'run.agents' | 'run.status' | 'run.processes' | 'run.process_output' | 'run.subagents' | 'run.agent_integration' | 'run.transcript' | 'run.transcript_exact' | 'run.answer' | 'run.answer_chunk'
   | 'run.models' | 'run.limits' | 'run.initial_task'
   | 'quota.status' | 'quota.snapshot' | 'quota.pace'
   | 'pool.identity' | 'pool.list' | 'pool.get' | 'pool.run_proof' | 'pool.inventory_snapshot' | 'pool.completion_get' | 'pool.enrollment_get'

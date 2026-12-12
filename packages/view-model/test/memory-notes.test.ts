@@ -61,3 +61,9 @@ test('a notes notice names an unsupported resident, a missing workspace or a pla
   assert.equal(notesNoticeKey(undefined, 'request_failed'), 'Notes unavailable');
   assert.equal(notesNoticeKey('ok', undefined), 'Notes unavailable');
 });
+
+test('a document category reported by the resident never becomes a notes category chip', () => {
+  const counts = noteCategoryCounts({ categories: [{ name: 'document', count: 9 }, { name: 'fact', count: 3 }, { name: 'lesson', count: 1 }] });
+  assert.deepEqual(counts.map(item => item.name), ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task', 'lesson']);
+  assert.equal(knownNoteCategory('document'), false);
+});

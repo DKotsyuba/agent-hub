@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { memoryOverview, memorySearch, type MemoryWorkspace, type Observation } from '@agent-hub/domain';
+import { memoryOverview, memorySearch, type MemoryVacuumRun, type MemoryWorkspace, type Observation } from '@agent-hub/domain';
 import { fixtureMemory, fixtureMemorySearch } from '../../../packages/client/fixtures/memory.ts';
 import { LocaleProvider } from '../../i18n';
 import { translations, english } from '../strings';
@@ -107,6 +107,90 @@ test('a search hit shows rank, role, the pinned reference parts and numbered lin
   assert.match(html, />актуально</);
   assert.match(text(html), /Settlement never writes a negative balance/);
   assert.deepEqual(fixtureMemorySearch({ route: 'memorySearch', workspace: 'w', q: 'nothing', k: 8 }, 'populated', now).observations[0].outcome, 'missing');
+});
+
+test('the cleanup card separates the refused attempt from the completed batch in Russian', () => {
+  const html = render(<WorkspaceView workspace={byName('canary-main')} now={now} />);
+  const plain = text(html);
+  for (const pattern of [/Очистка заметок/, /Цепочка моделей/, /canary-model-a/, /canary-model-b/, /Окно запуска/, /02:00–05:00/, /Следующий запуск/, /через 5 ч/,
+    /Последняя попытка/, /Отклонена/, /Последняя завершённая очистка/, /Завершена/, /Модель \(фактическая\)/, /Операций 14 \/ 60/, /Длительность 3 мин/,
+    /обновлено 7/, /помечено 4/, /объединено 3/]) assert.match(plain, pattern);
+  assert.match(html, /<section class="memory-vacuum-run" aria-label="Последняя попытка">/);
+  assert.match(html, /aria-label="Операции по видам"/);
+  assert.doesNotMatch(plain, /Сведений о завершённой очистке нет/);
+  assert.equal(plain.match(/Модель \(фактическая\)/g)?.length, 1);
+});
+
+test('the cleanup card reads in English, and each empty or older-resident state is plain', () => {
+  const plain = text(render(<WorkspaceView workspace={byName('canary-main')} now={now} />, 'en'));
+  for (const pattern of [/Note cleanup/, /Model chain/, /Next run/, /Last attempt/, /Refused/, /Last completed cleanup/, /Finished/, /Model \(actual\)/, /merged 3/, /flagged 4/, /updated 7/]) assert.match(plain, pattern);
+  assert.doesNotMatch(plain, /Очистка/);
+  const lab = text(render(<WorkspaceView workspace={byName('canary-lab')} now={now} />));
+  assert.match(lab, /Очистка заметок ещё не запускалась/);
+  assert.doesNotMatch(lab, /Следующий запуск|Последняя попытка|Операций/);
+  const old = render(<WorkspaceView workspace={byName('canary-old')} now={now} />);
+  assert.match(text(old), /Очистка заметок выключена в настройках[^]*Выключена|Выключена[^]*Очистка заметок выключена в настройках/);
+  assert.doesNotMatch(text(old), /Следующий запуск|Последняя попытка|Длительность 0/);
+  assert.match(text(old), /Операций 0 \/ 60/);
+  assert.match(text(old), /Последняя завершённая очистка/);
+  const legacy = text(render(<WorkspaceView workspace={byName('canary-legacy')} now={now} />));
+  assert.match(legacy, /не сообщает об очистке заметок/);
+  assert.doesNotMatch(legacy, /Последняя попытка|Цепочка|Операций/);
+});
+
+test('one batch that is both the latest attempt and the completed one is listed once, with unknown names shown as recorded', () => {
+  const batch = { state: 'finished', model: 'canary-model-a', startedAtMs: now - 60_000, finishedAtMs: now - 30_000, actions: 2, maxActions: null, byAction: [{ action: 'rebalanced', count: 2 }] };
+  const workspace: MemoryWorkspace = { ...byName('canary-main'), vacuum: { enabled: true, models: ['canary-model-a'], window: null, nextAtMs: null, lastRun: batch, lastCompleted: { ...batch } } };
+  const html = render(<WorkspaceView workspace={workspace} now={now} />);
+  assert.equal(html.match(/class="memory-vacuum-run"/g)?.length, 1);
+  const plain = text(html);
+  assert.match(plain, /Последняя завершённая очистка/);
+  assert.doesNotMatch(plain, /Последняя очистка/);
+  assert.match(plain, /Модель canary-model-a/);
+  assert.match(plain, /Операций 2(?! \/)/);
+  assert.match(plain, /rebalanced 2/);
+  assert.match(plain, /Длительность 30 с/);
+  assert.doesNotMatch(plain, /Следующий запуск|Окно запуска|Последняя попытка/);
+});
+
+test('the scheduler and database records of one pass, a few milliseconds apart, show only the completed cleanup', () => {
+  const byAction = [{ action: 'merged', count: 2 }, { action: 'updated', count: 1 }];
+  const completed = { state: 'finished', model: 'canary-model-a', startedAtMs: now - 60_000, finishedAtMs: now - 30_000, actions: 3, maxActions: 60, byAction };
+  const attempt = { ...completed, startedAtMs: completed.startedAtMs + 34, finishedAtMs: completed.finishedAtMs + 51, byAction: [...byAction].reverse() };
+  const workspace = (lastRun: MemoryVacuumRun): MemoryWorkspace => ({ ...byName('canary-main'), vacuum: { enabled: true, models: ['canary-model-a'], window: null, nextAtMs: null, lastRun, lastCompleted: completed } });
+  const merged = render(<WorkspaceView workspace={workspace(attempt)} now={now} />);
+  assert.equal(merged.match(/class="memory-vacuum-run"/g)?.length, 1);
+  assert.match(merged, /aria-label="Последняя завершённая очистка"/);
+  assert.doesNotMatch(text(merged), /Последняя попытка|Последняя очистка/);
+  // A nearby pass that differs in counters or status stays visible next to the completed one.
+  for (const different of [{ ...attempt, actions: 4 }, { ...attempt, state: 'failed' }, { ...attempt, state: 'running', finishedAtMs: null }, { ...attempt, startedAtMs: completed.startedAtMs + 5_000 }]) {
+    const html = render(<WorkspaceView workspace={workspace(different)} now={now} />);
+    assert.equal(html.match(/class="memory-vacuum-run"/g)?.length, 2);
+    assert.match(html, /aria-label="Последняя попытка"/);
+    assert.match(html, /aria-label="Последняя завершённая очистка"/);
+  }
+});
+
+test('a starting or running cleanup shows the in-progress badge in the card header, apart from the last completed batch', () => {
+  const completed = { state: 'finished', model: 'canary-model-a', startedAtMs: now - 90_000_000, finishedAtMs: now - 89_900_000, actions: 3, maxActions: 60, byAction: [{ action: 'merged', count: 3 }] };
+  const workspace = (lastRun: MemoryVacuumRun): MemoryWorkspace => ({ ...byName('canary-main'), vacuum: { enabled: true, models: ['canary-model-a'], window: null, nextAtMs: null, lastRun, lastCompleted: completed } });
+  for (const state of ['starting', 'running']) {
+    const html = render(<WorkspaceView workspace={workspace({ ...completed, state, startedAtMs: now - 5_000, finishedAtMs: null, actions: null })} now={now} />);
+    const header = /<section class="panel memory-vacuum">\s*<header[^>]*>[^]*?<\/header>/.exec(html)?.[0] ?? '';
+    assert.match(header, /Очистка заметок[^]*В процессе/, state);
+    assert.equal(html.match(/class="memory-vacuum-run"/g)?.length, 2, state + ': attempt and completed apart');
+    assert.match(html, /aria-label="Последняя попытка"/);
+    assert.match(html, /aria-label="Последняя завершённая очистка"/);
+    assert.match(text(render(<WorkspaceView workspace={workspace({ ...completed, state, finishedAtMs: null })} now={now} />, 'en')), /Note cleanup\s+In progress/);
+  }
+  const finished = render(<WorkspaceView workspace={workspace({ ...completed })} now={now} />);
+  assert.doesNotMatch(finished, /В процессе/);
+  assert.doesNotMatch(render(<WorkspaceView workspace={workspace({ ...completed, state: 'failed' })} now={now} />), /В процессе/);
+});
+
+test('the cleanup card spans the whole index grid', async () => {
+  const css = (await import('node:fs')).readFileSync(new URL('../web.css', import.meta.url), 'utf8');
+  assert.match(css, /\.memory-grid > :is\([^)]*\.memory-vacuum[^)]*\) \{ grid-column: 1 \/ -1; \}/);
 });
 
 test('every Memory string has a Russian and an English entry', () => {

@@ -15,7 +15,8 @@ The renderer normalizes source payloads with runtime shape checks into UI models
 | run.identity | Unix JSON-RPC ping + tools and advertised capabilities (finite discovery); unknown runtime build stays null |
 | run.agents | list_agents |
 | run.status | versioned status for one Pool-bound execution; selector, optional store fence and returned evidence are checked independently. Older brokers fall back to bounded inventory only when the method is unavailable. |
-| run.transcript | transcript |
+| run.transcript | transcript; an optional `subagent_id` selects one child's rows |
+| run.subagents | `subagents` (Run 0.39.6; closed shape `{agent_id, sequence?, include_history?, include_hidden?, limit?}`). A Run without the method answers `incompatible` (`run_method_unavailable`), which Hub shows as an older Run and never as an empty tree |
 | run.transcript_exact | `transcript_exact` v1 with a fixed store, execution reference and active history pin; used only when advertised by Run |
 | run.initial_task | `initial_task` v1 (read-only; capability `initial_task` from `capabilities` with `include_initial_task`, requested only when `tools` advertises the method): closed request shape `{version:1, mode strict/current, expected_store_id?, agent_id, sequence?, execution_ref?, pin_id?, offset?, max_bytes?, expected_sha256?, expected_total_bytes?}`; explicit nulls and unknown fields are refused before the source is contacted |
 | run.answer | answer metadata or verified inline result |

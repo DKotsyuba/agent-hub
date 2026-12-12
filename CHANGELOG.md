@@ -4,6 +4,136 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.34] - 2026-12-12
+
+### Added
+
+- Offer the full reader only for overflowing messages. Add explicit local semantic search for conversations.
+
+## [0.4.33] - 2026-12-12
+
+### Added
+
+- Open a complete transcript message in a full-screen reader. Refresh updated bodies for previously cached message IDs.
+
+## [0.4.32] - 2026-12-12
+
+### Added
+
+- Edit workspace note limits, inspect usage and enable timed migration windows in Memory settings.
+
+## [0.4.31] - 2026-12-12
+
+### Fixed
+
+- Keep all native observer routes available when Memory workspace discovery is enabled.
+- Scroll the transcript session list and message feed independently to the bottom of the available pane.
+
+## [0.4.30] - 2026-12-12
+
+### Added
+
+- Discover newly registered Memory projects when workspace discovery is enabled.
+- Refresh the visible conversation feed on focus, every 20 seconds and on demand.
+
+## [0.4.29] - 2026-12-12
+
+### Changed
+
+- Read transcripts newest first, automatically load older messages on scroll and search across archived chats.
+
+## [0.4.28] - 2026-12-11
+
+### Changed
+
+- Show workspace-scoped native chat titles and render transcript messages with the Documents Markdown renderer.
+
+## [0.4.27] - 2026-12-11
+
+### Added
+
+- Browse authorized agent transcripts from the Memory workspace.
+
+## [0.4.26] - 2026-12-11
+
+### Fixed
+
+- Show a running duplicate check when its active state prevents a second start.
+
+## [0.4.25] - 2026-12-11
+
+### Fixed
+
+- Accept the configured browser origin for manual duplicate checks through the local Unix gateway.
+
+## [0.4.24] - 2026-12-11
+
+### Changed
+
+- Condense cleanup history and make Memory groups, semantic details and the review queue collapsible.
+- Show running jobs and allow an authorized manual duplicate check.
+
+## [0.4.23] - 2026-12-11
+
+### Added
+
+- Show note cleanup models, recent runs and recorded operations on the Memory Index view.
+
+## [0.4.22] - 2026-12-11
+
+### Changed
+
+- Show a full-screen recovery view when Hub is unreachable and restore the current deep link after reconnecting.
+
+## [0.4.21] - 2026-12-11
+
+### Fixed
+
+- Keep document outline rows compact and render GitHub Flavored Markdown tables and footnotes.
+
+## [0.4.20] - 2026-12-11
+
+### Added
+
+- Session Subagents view for the tracked tree, per-agent usage and transcript.
+- Memory Duplicates view for summaries, matching groups and semantic check results.
+
+## [0.4.19] - 2026-12-11
+
+### Changed
+
+- Use segmented document filters and immediate label filtering. Add a left outline and active-section tracking to the reader.
+- Keep document records out of Notes listings and counters.
+
+### Fixed
+
+- Suppress tooltips during programmatic navigation and dialog focus restoration.
+
+## [0.4.18] - 2026-12-11
+
+### Changed
+
+- Present Memory documents as a compact list and reader with the shared empty-state cards.
+- Remove redundant focus highlights on selected tab and agent rows while retaining visible keyboard focus.
+
+## [0.4.17] - 2026-12-11
+
+### Fixed
+
+- Restore the shared selected underline on Memory workspace tabs while keeping focus backgrounds transparent.
+
+## [0.4.16] - 2026-12-11
+
+### Fixed
+
+- Memory workspace tabs keep a transparent background when focused and show keyboard focus with a dotted underline.
+
+## [0.4.15] - 2026-12-11
+
+### Added
+
+- Memory Documents view with filters, Markdown reading, linked sections, backlinks and revision history.
+
 ## [0.4.14] - 2026-12-10
 
 ### Added
@@ -655,3 +785,35 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 [0.1.2]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.1.2
 [0.1.1]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.1.1
 [0.1.0]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.1.0
+
+[0.4.15]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.15
+
+[0.4.16]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.16
+
+[0.4.17]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.17
+
+[0.4.18]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.18
+
+[0.4.19]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.19
+
+[0.4.20]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.20
+
+[0.4.21]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.21
+
+[0.4.22]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.22
+
+[0.4.23]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.23
+
+[0.4.24]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.24
+
+[0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
+
+[0.4.34]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.34
+[0.4.33]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.33
+[0.4.32]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.32
+[0.4.31]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.31
+[0.4.30]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.30
+[0.4.29]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.29
+[0.4.28]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.28
+[0.4.27]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.27
+[0.4.26]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.26

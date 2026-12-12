@@ -1,9 +1,11 @@
 /** Explicit fixture fetch transport. Serves the public v1 API without native observations. */
 import {
-  API_RESPONSES, API_VERSION, type ApiRequest, type Capabilities, type HubEvent,
+  API_RESPONSES, API_VERSION, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH,
+  duplicateCheckStarted, duplicateCheckStartRequest, type ApiRequest, type Capabilities, type HubEvent,
   matchesPoolState, type Observation, type Page, type RouteName, type Topic, parseApiRequest, textChunk,
 } from '../../domain/src/index.ts';
 import processFixtures from './run-processes-v1.json' with { type: 'json' };
+import { fixtureSubagentHistory, fixtureSubagents } from './subagents.ts';
 import metadata from '../../../package.json' with { type: 'json' };
 import { type FixtureCatalog, type FixtureScenario, loadCatalog } from './catalog.ts';
 import { fixtureModelSpeed } from './model-speed.ts';
@@ -11,6 +13,8 @@ import { fixtureTasks } from './tasks.ts';
 import { fixtureSystem } from './system.ts';
 import { fixtureMemory, fixtureMemorySearch } from './memory.ts';
 import { fixtureMemoryNotes, fixtureMemoryNotesDigest } from './memory-notes.ts';
+import { fixtureMemoryDocuments } from './memory-documents.ts';
+import { fixtureMemoryDuplicates } from './memory-duplicates.ts';
 import { fixtureCursor } from './paging.ts';
 import { FixtureError, errorResponse } from './response.ts';
 export { SCENARIOS, type FixtureScenario } from './catalog.ts';
@@ -20,7 +24,7 @@ const headers = { 'Cache-Control': 'no-store' };
 
 /** Supported source of each detail or list route. */
 const ROUTE_SOURCE = {
-  sessions: 'run', session: 'run', sessionProcesses: 'run', sessionProcessOutput: 'run', sessionHistory: 'run', initialTask: 'run', sessionResult: 'run', sessionExport: 'run',
+  sessions: 'run', session: 'run', sessionProcesses: 'run', sessionProcessOutput: 'run', sessionSubagents: 'run', sessionHistory: 'run', initialTask: 'run', sessionResult: 'run', sessionExport: 'run',
   pools: 'pool', pool: 'pool', poolSection: 'pool', poolHistory: 'pool', poolContent: 'pool', poolRecord: 'pool',
   quota: 'quota', incidents: 'bridge', held: 'bridge',
 } as const;
@@ -88,6 +92,12 @@ function required<T>(value: T | undefined | null): T {
   return value;
 }
 
+/** The check a synthetic start reports: accepted and starting, nothing recorded and nothing ever run. */
+const startingCheck = {
+  corpus: 'code' as const, status: 'starting' as const, startedAtMs: 0, finishedAtMs: null, models: [], pairs: 0, batches: 0, labelled: 0,
+  counts: [], precision: null, agents: [], refusals: [], error: null,
+};
+
 /** Creates an injectable fetch transport for the selected JSON scenario. */
 export function createFixtureFetch(scenario: FixtureScenario): typeof fetch {
   const catalog = loadCatalog(scenario);
@@ -97,6 +107,14 @@ export function createFixtureFetch(scenario: FixtureScenario): typeof fetch {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
     if (origin && origin !== url.origin) return errorResponse('invalid_request');
+    // The one synthetic write: a manual duplicates check start is accepted and changes nothing, so no job ever runs.
+    if (request.method === 'POST' && url.pathname === DUPLICATE_CHECK_START_PATH) {
+      if (request.headers.get(DUPLICATE_CHECK_START_HEADER) !== DUPLICATE_CHECK_START_HEADER_VALUE) return errorResponse('forbidden');
+      let started: { workspace: string; corpus: 'code' | 'docs' };
+      try { started = duplicateCheckStartRequest(await request.json()); } catch { return errorResponse('invalid_request'); }
+      const check = { ...startingCheck, corpus: started.corpus, startedAtMs: catalog.clockMs };
+      return Response.json(duplicateCheckStarted({ ...started, check }), { status: 202, headers });
+    }
     if (request.method !== 'GET') return errorResponse('method_not_allowed');
     let query: ApiRequest;
     try {
@@ -128,6 +146,12 @@ function handleFixture(catalog: FixtureCatalog, scenario: FixtureScenario, query
   if (route === 'memory') return Response.json(API_RESPONSES.memory(fixtureMemory(query, scenario, catalog.clockMs)), { headers });
   if (route === 'memoryNotes') return Response.json(API_RESPONSES.memoryNotes(fixtureMemoryNotes(query, scenario, catalog.clockMs)), { headers });
   if (route === 'memoryNotesDigest') return Response.json(API_RESPONSES.memoryNotesDigest(fixtureMemoryNotesDigest(query, scenario, catalog.clockMs)), { headers });
+  if (route === 'memoryDocuments' || route === 'memoryDocument' || route === 'memoryDocumentRevision') {
+    return Response.json(API_RESPONSES[route](fixtureMemoryDocuments(query, scenario, catalog.clockMs)), { headers });
+  }
+  if (route === 'memoryDuplicates' || route === 'memoryDuplicateGroups' || route === 'memoryDuplicateCandidates' || route === 'memoryDuplicateCheck') {
+    return Response.json(API_RESPONSES[route](fixtureMemoryDuplicates(query, scenario, catalog.clockMs)), { headers });
+  }
   if (route === 'memorySearch') return Response.json(API_RESPONSES.memorySearch(fixtureMemorySearch(query, scenario, catalog.clockMs)), { headers });
   if (route === 'system') return Response.json(API_RESPONSES.system(fixtureSystem(query, scenario, catalog.clockMs)), { headers });
 
@@ -208,8 +232,15 @@ function handleFixture(catalog: FixtureCatalog, scenario: FixtureScenario, query
       if (!source) throw new FixtureError('not_found');
       return json({ ...processFixtures.tail, kind: source.kind, source_id: source.source_id });
     }
+    case 'sessionSubagents': {
+      const row = selectedSession(query).detail.session;
+      if (row.sequence !== query.sequence) throw new FixtureError('stale_boundary');
+      // A session without a tree stands for a Run build older than 0.39.6.
+      return json(fixtureSubagents[row.id] ?? (() => { throw new FixtureError('unsupported_capability'); })());
+    }
     case 'sessionHistory': {
-      const history = selectedSession(query).history;
+      const selected = selectedSession(query);
+      const history = query.subagent ? required(fixtureSubagentHistory(query.subagent)) : selected.history;
       const { items, page } = paginator({ ...query, edge: query.edge ?? 'start' }, history.entries, history.coverage.boundary ?? 'history', history.format === 'legacy_raw');
       return json({ ...history, entries: items }, page);
     }

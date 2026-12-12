@@ -20,7 +20,8 @@ export const memoryNotesSummary = object({
   live: count, unverified: count,
   /** Date of the oldest unverified note, `YYYY-MM-DD`. */
   oldest: nullable(text),
-  stale: count, openTasks: nullable(count),
+  /** Stale live notes; null when documents hold stale rows that cannot be told apart from notes within a bounded read. */
+  stale: nullable(count), openTasks: nullable(count),
   /** Task notes in `backlog` (recorded wishes, not open work); null when the resident predates the count. */
   backlogTasks: nullable(count), pending: nullable(count),
   categories: array(object({ name: text, count })),
@@ -60,11 +61,13 @@ export type NoteItem = Decoded<typeof noteItem>;
 /** Whether the resident answers notes methods; an older one closes the connection while its status still reads. */
 export const noteSupport = oneOf('ok', 'unsupported');
 
-/** One page of notes for the requested filters. */
+/** One page of notes for the requested filters; documents belong to the Documents view and never appear here, in totals or in counters. */
 export const memoryNotesPage = object({
   workspace: resourceId,
   support: noteSupport,
-  state: text, category: nullable(text), total: count, items: array(noteItem),
+  state: text, category: nullable(text),
+  /** Notes matching the filters, documents excluded; null when the resident cannot separate them from documents, so no total is claimed. */
+  total: nullable(count), items: array(noteItem),
   /** Continuation for the next page, passed back as `after`; null on the last page. */
   next: nullable(text),
 });

@@ -65,18 +65,57 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
   `detail` null. `after` is the resident's `oN` continuation, passed back from `next`; it is not the Hub
   signed `cursor`. The workspace counters (live, unverified, oldest unverified, stale, open tasks, per category)
   come from the resident's `Notes:` status line and ride on the `notes` field of the overview.
+- The overview also carries the notes cleanup (vacuum) of a workspace as the optional `vacuum` field, read from
+  `result.data.vacuum` of the first `status` page only: `{enabled, models, window, nextAtMs, lastRun, lastCompleted}`,
+  where a run is `{state, model, startedAtMs, finishedAtMs, actions, maxActions, byAction}` (`byAction` is a list of
+  `{action, count}` in the names the resident recorded; counts are operations). Unknown values are `null`; the field
+  is absent for a resident that does not publish it. Agent ids, paths, error strings and prompts are never projected.
 - `GET /api/v1/memory/notes/digest?workspace=NAME` returns the resident's `review_digest` (unverified count,
   oldest date, latest vacuum batch, the three oldest items with their reasons). It is asked only when the
   unverified queue is not empty, because the resident answers it through its note writer: that call can close
   an expired vacuum batch and would create an empty notes store. `ack` is never sent, so no notice is recorded.
+- `GET /api/v1/memory/documents?workspace=NAME` lists documents, with optional `kind`, `status`, `label`,
+  `after=oN` and `limit` filters. `GET /api/v1/memory/documents/:id?workspace=NAME` returns the Markdown
+  and navigation metadata. Add `/revisions/:revision` to read one archived version.
+  The two body reads accept the resident's larger 256 KiB frame. All three routes are read-only.
+- `GET /api/v1/memory/duplicates?workspace=NAME[&history=1..100]` returns the resident's cached `duplicate_summary`
+  (exact, renamed and near group counts in total, across repositories and per repository, thresholds, freshness) with
+  its trend, newest first; `summary` is null before the first computation. `/duplicates/groups?workspace=NAME[&mode=exact|renamed|near][&cross=true][&after=C]`
+  pages the groups of one mode (`duplicates`), `/duplicates/candidates?workspace=NAME[&corpus=code|docs][&after=C]` the semantic
+  candidate pairs (`duplicate_candidates`, always `limit` 300) and `/duplicates/check?workspace=NAME[&label=L][&after=C]` the latest
+  semantic check with its labelled pairs (`duplicate_check`). `after` is the resident's opaque `OFFSET:KEY` continuation, passed
+  back from `next`. A resident without these methods answers `support: "unsupported"` like the notes routes.
+  `/duplicates/check` also returns `lastCompleted` (the resident's `last_completed`, the latest finished check in the same shape
+  as `check`, or null) and `canStart`, true only when the resident's `duplicate_check` data says `can_start: true`. A resident
+  that omits `can_start` (older releases) answers `canStart: false`, so its page stays read-only.
+- `POST /api/v1/memory/duplicates/check/start` with JSON `{"workspace","corpus"}` (`corpus` `code` or `docs`, no other field,
+  no query, at most 1 KiB) starts one semantic check on the user's explicit action and answers 202
+  `{workspace, corpus, check}` with the recorded check (usually `starting`); progress is read through `/duplicates/check`.
+  The guard is the Docker action's: an `Origin` equal to the configured public or loopback origin whose host is the request
+  `Host` or, only for a request accepted by the private Unix listener (provenance set by `listen()`, never by a header),
+  exactly the configured public HTTPS origin with the local `Host` that the private gateway rewrites it to; a loopback TCP
+  request with that pairing stays 403. Then `Sec-Fetch-Site: same-origin` when sent, `X-Agent-Hub-Duplicates: 1`, `Content-Type: application/json`, and the
+  shared mutation admission (429 `saturated`). Hub adds no login of its own; the trust boundary is the private Unix listener
+  behind the private Tailnet gateway, as for Docker. Before sending `duplicate_check_start {corpus}` Hub reads
+  `duplicate_check` again and sends the start only when it reports `can_start: true`; Agent Memory decides that from the
+  workspace opt-in (`[agents.jobs.semantic_check] enabled = true`), its allowed socket UIDs and whether a check is active.
+  The start is sent at most once and never resent. Refusals use the shared `{error}` shape: guard failures 403 `forbidden`
+  or 400 `invalid_request`, no Memory source 422 `unsupported_capability`, a workspace outside `memory.workspaces` 404,
+  a resident without `can_start` 422 `unsupported_capability`, `can_start: false` 409 `check_busy` (a check is active)
+  or 403 `check_not_startable`, a resident caller refusal 403 `forbidden`, the resident unreachable before sending 503
+  `source_unavailable` (nothing was sent), the resident's own refusals 409 `check_busy`, 403 `check_disabled`,
+  503 `check_unavailable`, 422 `check_no_candidates`, and a reply lost or unreadable after sending 502 `outcome_unknown`
+  (read the check before acting again). Only `source_unavailable` is marked retryable. Each attempt logs one
+  `memory_duplicate_check_start` JSON line (workspace, corpus, outcome); no caller identity or resident text is logged.
 - A resident older than 0.8.0 still answers `status` but closes the connection on the note methods; the notes
   route then answers `support: "unsupported"` with an `incompatible` observation instead of an error or an
   empty list.
-- All memory routes answer 200 with `data: null` and a `memory` observation (`unavailable`, `incompatible`,
+- All memory read routes answer 200 with `data: null` and a `memory` observation (`unavailable`, `incompatible`,
   `invalid`) when the resident socket is absent, refuses the caller or speaks another protocol version.
-  The server sends only `status`, `search`, `note_list`, `show` of a `note-N` reference and `review_digest`
-  without `ack`; `refresh`, `register`, `unregister` and every note write (add, update, supersede, forget,
-  merge, triage, review, undo, vacuum) are not reachable.
+  The server sends only `status`, `search`, `note_list`, `show` of a `note-N` reference, `review_digest`
+  without `ack`, the duplicate reads `duplicate_summary`, `duplicates`, `duplicate_candidates` and `duplicate_check`, and
+  `duplicate_check_start` from the guarded start POST above; `refresh`, `register`, `unregister` and every note write (add,
+  update, supersede, forget, merge, triage, review, undo, vacuum) are not reachable.
 - Configuration: the optional `memory` block of the connection file (`socket`, `server_uid`, `workspaces`).
   The default socket is `/run/agent-memory/memory.sock`; the socket and its directory must not be writable by
   others, and the socket owner must own its directory.
@@ -175,3 +214,15 @@ If a projector rejects a usable envelope, its first rejection emits the line
 for that read. Admission limits and subscriber cancellations do not count as
 native read failures. Logs carry a classified error, never producer diagnostics
 or payloads.
+
+
+### Memory transcripts and controls
+
+Opt in to `memory.discover_workspaces` to include workspaces registered at runtime.
+The server must be allowed to call `workspace_list`. Set up individual private
+browse client files under `/etc/agent-memory/hub` for conversation access.
+`GET /api/memory/transcripts` supports keyword search, optional `mode=semantic`
+with a nonempty query and descending order, and cursor pagination.
+`POST /api/memory/settings` accepts only same-origin requests via the private
+gateway with `X-Agent-Hub-Settings: 1`. Every mutation requires a current revision.
+A conflict preserves editor input until the user reloads the settings.
