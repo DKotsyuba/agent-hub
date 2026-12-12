@@ -38,6 +38,9 @@ pub(crate) struct MemoryConfig {
     pub server_uid: Option<u32>,
     /// Workspace names to show; required when the resident serves several projects.
     pub workspaces: Option<Vec<String>>,
+    /// The web server may discover registered Memory workspaces. Native routes stay fixed.
+    #[serde(default)]
+    pub discover_workspaces: bool,
 }
 
 /// Reviewed executable and observer configuration paths, never arbitrary argv.

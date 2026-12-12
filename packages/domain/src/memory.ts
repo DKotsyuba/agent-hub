@@ -54,6 +54,28 @@ export const memoryEmbedding = object({
 });
 export type MemoryEmbedding = Decoded<typeof memoryEmbedding>;
 
+/**
+ * One scheduler attempt or completed batch of the notes cleanup (vacuum). `state` is the resident's own word and may be
+ * one the page does not know; every other field is null when unknown. `actions` and `byAction` count operations, not
+ * bytes or unique notes, and `byAction` keeps the operation names exactly as the resident recorded them.
+ */
+export const memoryVacuumRun = object({
+  state: text, model: nullable(text), startedAtMs: nullable(count), finishedAtMs: nullable(count),
+  actions: nullable(count), maxActions: nullable(count),
+  byAction: nullable(array(object({ action: text, count }))),
+});
+export type MemoryVacuumRun = Decoded<typeof memoryVacuumRun>;
+
+/**
+ * Notes cleanup of one workspace: its configuration, the next scheduled time, the latest scheduler attempt (which may
+ * have been refused or skipped) and the latest completed real batch when the resident can tell it.
+ */
+export const memoryVacuum = object({
+  enabled: bool, models: array(text), window: nullable(text), nextAtMs: nullable(count),
+  lastRun: nullable(memoryVacuumRun), lastCompleted: nullable(memoryVacuumRun),
+});
+export type MemoryVacuum = Decoded<typeof memoryVacuum>;
+
 /** One workspace as the resident's status page describes it. */
 export const memoryWorkspace = object({
   name: text, state: memoryState,
@@ -66,6 +88,8 @@ export const memoryWorkspace = object({
   warnings: array(text), pool: nullable(memoryPool), embedding: nullable(memoryEmbedding),
   /** Counters of the resident's notes; null when its status page carries no notes line, absent from a Hub that predates them. */
   notes: optional(nullable(memoryNotesSummary)),
+  /** Notes cleanup read from the first status page's `data.vacuum`; absent when the resident does not publish it. */
+  vacuum: optional(memoryVacuum),
 });
 export type MemoryWorkspace = Decoded<typeof memoryWorkspace>;
 

@@ -233,7 +233,16 @@
           "idleMs": null,
           "failureKind": null,
           "failureText": null,
-          "answerAvailable": false
+          "answerAvailable": false,
+          "subagents": {
+            "total": 5,
+            "active": 2,
+            "orphaned": 1,
+            "maxDepth": 2,
+            "truncated": false,
+            "tracking": "codex_v1",
+            "usage": null
+          }
         },
         "lineage": null,
         "historyAttribution": "retained_lineage",

@@ -21,8 +21,8 @@ const OLDER_THRESHOLD = 120;
 const END_THRESHOLD = 64;
 
 /** Loads older pages on approach to the top and follows the live tail while the reader stays near it. */
-function History<T>({ topic, edge = 'tail', load, merge, render, identity, position = identity }: {
-  topic: Topic; edge?: Position['edge']; load: (position: Position, signal: AbortSignal) => Promise<FeedPage<T>>;
+function History<T>({ topic, edge = 'tail', load, merge, render, identity, position = identity, poke = 0 }: {
+  topic: Topic; edge?: Position['edge']; poke?: number; load: (position: Position, signal: AbortSignal) => Promise<FeedPage<T>>;
   merge: (previous: T[], incoming: T[], older: boolean) => T[];
   render: (item: T) => ReactNode; identity: (item: T) => string; position?: (item: T) => string;
 }) {
@@ -139,7 +139,7 @@ function History<T>({ topic, edge = 'tail', load, merge, render, identity, posit
 
     void readLive().catch(failure => { if (!signal.aborted) setLiveError(errorCode(failure)); });
     return () => controller.abort();
-  }, [visible, matched, refresh, retryLive]);
+  }, [visible, matched, refresh, retryLive, poke]);
 
   const olderCursor = current?.page.previous;
   useEffect(() => {
@@ -298,11 +298,14 @@ export function TranscriptEntry({ item }: { item: SessionHistory['entries'][numb
   </article>;
 }
 
-/** Session history opens at the retained tail and discloses unmatched results. */
-export function Transcript({ id, execution }: { id: string; execution?: string | null }) {
-  return <History<SessionHistory['entries'][number]> key={JSON.stringify([id, execution])} topic={`session:${id}:history`} identity={transcriptId}
-    merge={mergeTranscript} load={async (position, signal) => {
-      const { data, page, observations } = await client.get('sessionHistory', { params: { id }, query: { execution, ...position, limit: 12 }, signal });
+/**
+ * Session history opens at the retained tail and discloses unmatched results. With `subagent` it shows that child's
+ * rows instead of the root's; `poke` is a counter that rereads the live tail when the child's own row count changes.
+ */
+export function Transcript({ id, execution, subagent, poke }: { id: string; execution?: string | null; subagent?: string | null; poke?: number }) {
+  return <History<SessionHistory['entries'][number]> key={JSON.stringify([id, execution, subagent ?? null])} topic={`session:${id}:history`} identity={transcriptId}
+    poke={poke} merge={mergeTranscript} load={async (position, signal) => {
+      const { data, page, observations } = await client.get('sessionHistory', { params: { id }, query: { execution, subagent, ...position, limit: 12 }, signal });
       return { items: data.entries, page, observations, coverage: data.coverage };
     }} render={item => <TranscriptEntry item={item} />} />;
 }

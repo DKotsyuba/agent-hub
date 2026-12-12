@@ -41,3 +41,19 @@ test('the memory source carries its own observation and a null body for an unrea
   assert.equal(API_RESPONSES.memory(body).data, null);
   assert.equal(API_RESPONSES.memorySearch(body).observations[0].source, 'memory');
 });
+
+test('the cleanup block is optional, nullable per run and keeps operation names as received', () => {
+  const workspace = {
+    name: 'canary-main', state: 'ready', summary: 's', lastResult: null, failure: null, structured: true, progress: null,
+    build: null, members: [], fetch: null, warnings: [], pool: null, embedding: null,
+  };
+  const entry = (extra: object) => ({ configured: true, workspaces: [{ name: 'canary-main', code: null, workspace: { ...workspace, ...extra } }] });
+  assert.equal('vacuum' in (memoryOverview(entry({})).workspaces[0].workspace ?? {}), false);
+  const run = { state: 'finished', model: null, startedAtMs: 1, finishedAtMs: null, actions: 2, maxActions: null, byAction: [{ action: 'merged', count: 2 }], future: 1 };
+  const vacuum = { enabled: false, models: [], window: null, nextAtMs: null, lastRun: null, lastCompleted: run };
+  const decoded = memoryOverview(entry({ vacuum })).workspaces[0].workspace?.vacuum;
+  assert.deepEqual(decoded?.lastCompleted?.byAction, [{ action: 'merged', count: 2 }]);
+  assert.equal(decoded?.lastRun, null);
+  assert.throws(() => memoryOverview(entry({ vacuum: { ...vacuum, enabled: 'yes' } })), TypeError);
+  assert.throws(() => memoryOverview(entry({ vacuum: { ...vacuum, lastRun: { ...run, actions: -1 } } })), TypeError);
+});

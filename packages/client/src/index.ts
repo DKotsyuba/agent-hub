@@ -48,6 +48,7 @@ export function createHubClient(options: HubOptions = {}) {
     }
     if (route === 'sessionProcesses') url.searchParams.set('view', 'processes');
     if (route === 'sessionProcessOutput') url.searchParams.set('view', 'process_output');
+    if (route === 'sessionSubagents') url.searchParams.set('view', 'subagents');
     if (parseApiRequest(url)?.route !== route) throw new Error('Invalid Hub route.');
     const response = await send(url, { method: 'GET', signal: options.signal, headers: { Accept: accept }, redirect: 'error' });
     if (response.ok) return response;

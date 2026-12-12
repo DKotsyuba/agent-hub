@@ -5,10 +5,13 @@ import { modelSeries, modelStats, speedBucket, speedGrouping, speedWindow, stats
 import { taskGrouping, taskStats, taskWindow } from './tasks.ts';
 import { MEMORY_SEARCH, memoryOverview, memorySearch } from './memory.ts';
 import { NOTE_CATEGORIES, NOTE_LIMITS, NOTE_STATES, memoryNotesDigest, memoryNotesPage } from './memory-notes.ts';
+import { DUPLICATE_CORPORA, DUPLICATE_HISTORY, DUPLICATE_LABELS, DUPLICATE_MODES, duplicateCursor, memoryDuplicateCandidates, memoryDuplicateCheck, memoryDuplicateGroups, memoryDuplicates } from './memory-duplicates.ts';
+import { documentId, documentKinds, documentStatuses, memoryDocument, memoryDocumentRevision, memoryDocuments } from './memory-documents.ts';
 import { bridgeIncident, heldMessages, overview, quota } from './observations.ts';
 import { POOL_SECTIONS, poolContent, poolDetail, poolHistory, poolRecord, poolSection, pools } from './pools.ts';
 import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionHistory, sessionResult } from './sessions.ts';
 import { processBoundary, processId, processSourceId, sessionProcesses, sessionProcessOutput } from './processes.ts';
+import { sessionSubagents, subagentId } from './subagents.ts';
 import { SYSTEM_LIMITS, systemDirection, systemFilter, systemSnapshot, systemSort } from './system.ts';
 import { type Decoded, array, invalid, nullable, object, oneOf, text } from './schema.ts';
 
@@ -18,16 +21,19 @@ export const health = object({ ready: oneOf(true, false), apiVersion: oneOf(API_
 /** Process and release metadata. */
 export type Health = Decoded<typeof health>;
 
-/** Exact v1 paths. The two process views share the session path and are selected by its view query. */
+/** Exact v1 paths. The process and subagent views share the session path and are selected by its view query. */
 export const API_ROUTES = {
   health: '/health', overview: '/overview', sessions: '/sessions', session: '/sessions/:id',
-  sessionProcesses: '/sessions/:id', sessionProcessOutput: '/sessions/:id',
+  sessionProcesses: '/sessions/:id', sessionProcessOutput: '/sessions/:id', sessionSubagents: '/sessions/:id',
   sessionHistory: '/sessions/:id/history', initialTask: '/sessions/:id/initial-task',
   sessionResult: '/sessions/:id/result', sessionExport: '/sessions/:id/export',
   pools: '/pools', pool: '/pools/:id', poolSection: '/pools/:id/sections/:section',
   poolHistory: '/pools/:id/history', poolContent: '/pools/:id/content/:field',
   poolRecord: '/pools/:id/records/:record', modelSpeed: '/model-speed', modelSpeedSeries: '/model-speed/series', tasks: '/tasks',
   memory: '/memory', memorySearch: '/memory/search', memoryNotes: '/memory/notes', memoryNotesDigest: '/memory/notes/digest',
+  memoryDocuments: '/memory/documents', memoryDocument: '/memory/documents/:id', memoryDocumentRevision: '/memory/documents/:id/revisions/:revision',
+  memoryDuplicates: '/memory/duplicates', memoryDuplicateGroups: '/memory/duplicates/groups',
+  memoryDuplicateCandidates: '/memory/duplicates/candidates', memoryDuplicateCheck: '/memory/duplicates/check',
   quota: '/quota', system: '/system', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
 } as const;
 
@@ -37,13 +43,17 @@ export type RouteName = keyof typeof API_ROUTES;
 /** Successful JSON response validators. Events have their own decoder in events.ts. */
 export const API_RESPONSES = {
   health, overview: response(overview), sessions: pagedResponse(object({ items: array(session) })),
-  session: response(sessionDetail), sessionProcesses: response(sessionProcesses), sessionProcessOutput: response(sessionProcessOutput), sessionHistory: pagedResponse(sessionHistory),
+  session: response(sessionDetail), sessionProcesses: response(sessionProcesses), sessionProcessOutput: response(sessionProcessOutput), sessionSubagents: response(sessionSubagents), sessionHistory: pagedResponse(sessionHistory),
   initialTask: pagedResponse(initialTask), sessionResult: pagedResponse(sessionResult), sessionExport: pagedResponse(sessionExport),
   pools: pagedResponse(pools), pool: response(poolDetail), poolSection: pagedResponse(poolSection),
   poolHistory: pagedResponse(poolHistory), poolContent: pagedResponse(poolContent), poolRecord: pagedResponse(poolRecord),
   modelSpeed: response(nullable(modelStats)), modelSpeedSeries: response(nullable(modelSeries)), tasks: response(nullable(taskStats)),
   memory: response(nullable(memoryOverview)), memorySearch: response(nullable(memorySearch)),
   memoryNotes: response(nullable(memoryNotesPage)), memoryNotesDigest: response(nullable(memoryNotesDigest)),
+  memoryDocuments: response(nullable(memoryDocuments)), memoryDocument: response(nullable(memoryDocument)),
+  memoryDocumentRevision: response(nullable(memoryDocumentRevision)),
+  memoryDuplicates: response(nullable(memoryDuplicates)), memoryDuplicateGroups: response(nullable(memoryDuplicateGroups)),
+  memoryDuplicateCandidates: response(nullable(memoryDuplicateCandidates)), memoryDuplicateCheck: response(nullable(memoryDuplicateCheck)),
   quota: response(quota), system: response(nullable(systemSnapshot)),
   incidents: pagedResponse(object({ items: array(bridgeIncident) })), held: response(heldMessages),
 } as const;
@@ -143,13 +153,14 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
       project: project(), q: get('q', search) ?? '', ...period(), ...pagination(),
     });
     case 'session': {
-      const view = get('view', oneOf('processes', 'process_output'));
+      const view = get('view', oneOf('processes', 'process_output', 'subagents'));
       /** Preserves the execution sequence already displayed in the detail view. */
       const sequence = () => get('sequence', value => {
         const parsed = integer(value);
         return parsed >= 1 && parsed <= 0xffff_ffff ? parsed : invalid('sequence', 'positive u32');
       }) ?? invalid('sequence', 'execution sequence');
       if (view === 'processes') return done('sessionProcesses', { id: id(), execution: execution(), sequence: sequence() });
+      if (view === 'subagents') return done('sessionSubagents', { id: id(), execution: execution(), sequence: sequence() });
       if (view === 'process_output') {
         const lines = get('lines', integer) ?? 80;
         if (lines < 1 || lines > 200) invalid('lines', '1 to 200');
@@ -162,7 +173,7 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
       }
       return done(route, { id: id(), execution: execution() });
     }
-    case 'sessionHistory': return done(route, { id: id(), execution: execution(), ...history() });
+    case 'sessionHistory': return done(route, { id: id(), execution: execution(), subagent: get('subagent', subagentId), ...history() });
     case 'initialTask': return done(route, { id: id(), execution: execution(), ...cursor() });
     case 'sessionResult': return done(route, { id: id(), execution: execution(), ...cursor() });
     case 'sessionExport': return done(route, {
@@ -209,6 +220,42 @@ function readRouteRequest(route: RouteName, params: Map<string, string>, query: 
       });
     }
     case 'memoryNotesDigest': return done(route, { workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name') });
+    case 'memoryDocuments': {
+      const limit = get('limit', integer) ?? 20;
+      if (limit < 1 || limit > 20) invalid('limit', '1 to 20');
+      return done(route, {
+        workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'),
+        kind: get('kind', oneOf(...documentKinds)), status: get('status', oneOf(...documentStatuses)),
+        label: get('label', noteLabel), after: get('after', noteAfter), limit,
+      });
+    }
+    case 'memoryDocument': return done(route, {
+      workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'), id: documentId(param('id')),
+    });
+    case 'memoryDocumentRevision': {
+      const revision = integer(param('revision'));
+      if (revision === 0) invalid('revision', 'positive revision');
+      return done(route, { workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'),
+        id: documentId(param('id')), revision });
+    }
+    case 'memoryDuplicates': {
+      const history = get('history', integer) ?? DUPLICATE_HISTORY.default;
+      if (history < 1 || history > DUPLICATE_HISTORY.max) invalid('history', '1 to 100');
+      return done(route, { workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'), history });
+    }
+    case 'memoryDuplicateGroups': return done(route, {
+      workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'),
+      mode: get('mode', oneOf(...DUPLICATE_MODES)) ?? 'exact',
+      crossOnly: (get('cross', oneOf('true', 'false')) ?? 'false') === 'true', after: get('after', duplicateCursor),
+    });
+    case 'memoryDuplicateCandidates': return done(route, {
+      workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'),
+      corpus: get('corpus', oneOf(...DUPLICATE_CORPORA)) ?? 'code', after: get('after', duplicateCursor),
+    });
+    case 'memoryDuplicateCheck': return done(route, {
+      workspace: get('workspace', resourceId) ?? invalid('workspace', 'workspace name'),
+      label: get('label', oneOf(...DUPLICATE_LABELS)), after: get('after', duplicateCursor),
+    });
     case 'modelSpeedSeries': {
       const window = get('window', speedWindow) ?? '24h';
       const bucket = get('bucket', speedBucket) ?? (window === '24h' ? 'hour' : 'day');

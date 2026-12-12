@@ -9,7 +9,8 @@ import { EmptyState } from './empty';
 import { createPortal } from 'react-dom';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipProvider } from '../components/ui/tooltip';
+import { QuietTooltipTrigger, quietFocus, quietReturnFocus } from './quiet-focus';
 import { Loading } from './loading';
 import { Badge } from '../components/ui/badge';
 import { english, translations } from './strings';
@@ -40,7 +41,7 @@ export function Link({ href, onClick, children, ...props }: AnchorHTMLAttributes
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
-    if (event.currentTarget.dataset.focusKey) event.currentTarget.focus({ preventScroll: true });
+    if (event.currentTarget.dataset.focusKey) quietFocus(event.currentTarget, { preventScroll: true });
     go(href);
   }}>{children}</a>;
 }
@@ -181,13 +182,13 @@ export function InfoDialog({ title, children, health }: {
 }) {
   const { label } = useWebText();
   return <Dialog>
-    <TooltipProvider><Tooltip><TooltipTrigger asChild><DialogTrigger asChild>
+    <TooltipProvider><Tooltip><QuietTooltipTrigger asChild><DialogTrigger asChild>
       <Button className="web-info-trigger" type="button" variant="ghost" size="icon"
         aria-label={label('Information')} data-health={health}>
         <Info size={16} aria-hidden="true" />
       </Button>
-    </DialogTrigger></TooltipTrigger><TooltipContent>{label('Information')}{health && ' · ' + label('Source health')}</TooltipContent></Tooltip></TooltipProvider>
-    <DialogContent className="web-info-dialog" showCloseButton={false}>
+    </DialogTrigger></QuietTooltipTrigger><TooltipContent>{label('Information')}{health && ' · ' + label('Source health')}</TooltipContent></Tooltip></TooltipProvider>
+    <DialogContent className="web-info-dialog" showCloseButton={false} onCloseAutoFocus={quietReturnFocus}>
       <DialogTitle>{label('Information title').replace('{title}', () => title)}</DialogTitle>
       <DialogDescription className="sr-only">{label('Information')}</DialogDescription>
       <div className="web-info-body">{children}</div>

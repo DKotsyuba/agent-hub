@@ -88,7 +88,7 @@ async function checkedSocket(endpoint: QuotaEndpoint) {
 }
 
 /** Sends one NDJSON request and returns the single reply line. Quota replies once and closes. */
-export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeoutMs: number): Promise<unknown> {
+export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeoutMs: number, replyLimit = REPLY_LIMIT): Promise<unknown> {
   const before = await checkedSocket(endpoint);
   return new Promise((resolve, reject) => {
     let sent = false;
@@ -117,7 +117,7 @@ export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeou
     });
     socket.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > REPLY_LIMIT) { finish(new QuotaRedeemError('uncertain')); return; }
+      if (size > replyLimit) { finish(new QuotaRedeemError('uncertain')); return; }
       chunks.push(chunk);
       const all = Buffer.concat(chunks, size);
       const end = all.indexOf(10);

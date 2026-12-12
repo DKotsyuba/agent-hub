@@ -1,5 +1,5 @@
 /** Deterministic Agent Memory data for explicit fixture mode and render tests; every value is synthetic canary data. */
-import type { ApiRequest, MemoryOverview, MemorySearch, MemoryWorkspace, Observation } from '../../domain/src/index.ts';
+import type { ApiRequest, MemoryOverview, MemorySearch, MemoryVacuum, MemoryWorkspace, Observation } from '../../domain/src/index.ts';
 import type { FixtureScenario } from './catalog.ts';
 import { NOTES_WORKSPACE, canaryNotes, notesSummary } from './memory-notes.ts';
 
@@ -65,6 +65,27 @@ function legacy(): MemoryWorkspace {
   };
 }
 
+/** Synthetic cleanup states per workspace: a refused latest attempt over an older completed batch, no history, a disabled cleanup and an older resident. */
+function vacuum(name: string, clockMs: number): MemoryVacuum | undefined {
+  const hour = 3_600_000;
+  switch (name) {
+    case 'canary-main': return {
+      enabled: true, models: ['canary-model-a', 'canary-model-b'], window: '02:00–05:00', nextAtMs: clockMs + 5 * hour,
+      lastRun: { state: 'refused', model: null, startedAtMs: clockMs - 2 * hour, finishedAtMs: null, actions: null, maxActions: null, byAction: null },
+      lastCompleted: {
+        state: 'finished', model: 'canary-model-b', startedAtMs: clockMs - 26 * hour, finishedAtMs: clockMs - 26 * hour + 192_000, actions: 14, maxActions: 60,
+        byAction: [{ action: 'updated', count: 7 }, { action: 'flagged', count: 4 }, { action: 'merged', count: 3 }],
+      },
+    };
+    case 'canary-lab': return { enabled: true, models: ['canary-model-a'], window: null, nextAtMs: null, lastRun: null, lastCompleted: null };
+    case 'canary-old': return {
+      enabled: false, models: ['canary-model-a'], window: null, nextAtMs: null, lastRun: null,
+      lastCompleted: { state: 'finished', model: 'canary-model-a', startedAtMs: clockMs - 9 * 86_400_000, finishedAtMs: null, actions: 0, maxActions: 60, byAction: [] },
+    };
+    default: return undefined;
+  }
+}
+
 /** Answers the overview route: four lifecycle states, or an empty or unreachable resident per scenario. */
 export function fixtureMemory(_query: Overview, scenario: FixtureScenario, clockMs: number): { data: MemoryOverview | null; observations: Observation[] } {
   const observation = (outcome: Observation['outcome']): Observation[] => [{ source: 'memory', outcome, producerAtMs: null, observedAtMs: clockMs }];
@@ -72,7 +93,10 @@ export function fixtureMemory(_query: Overview, scenario: FixtureScenario, clock
   if (scenario === 'incompatible') return { data: null, observations: observation('incompatible') };
   if (scenario === 'empty') return { data: { configured: false, workspaces: [] }, observations: observation('missing') };
   const workspaces = [ready(clockMs), building(), failed(clockMs), legacy()]
-    .map(workspace => ({ ...workspace, notes: workspace.name === NOTES_WORKSPACE ? notesSummary(canaryNotes(clockMs)) : null }));
+    .map(workspace => ({
+      ...workspace, notes: workspace.name === NOTES_WORKSPACE ? notesSummary(canaryNotes(clockMs)) : null,
+      ...vacuum(workspace.name, clockMs) ? { vacuum: vacuum(workspace.name, clockMs) } : {},
+    }));
   return { data: { configured: true, workspaces: workspaces.map(workspace => ({ name: workspace.name, code: null, workspace })) }, observations: observation('ok') };
 }
 

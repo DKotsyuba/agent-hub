@@ -3,7 +3,8 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip';
+import { Tooltip, TooltipContent } from '../components/ui/tooltip';
+import { QuietTooltipTrigger } from './quiet-focus';
 import { Input } from '../components/ui/input';
 import { Choice } from '../components/hub-primitives';
 import { client, usePagedRead } from './data';
@@ -46,7 +47,7 @@ export function Row({ id, target, selected, title, hint, status, heldMessages, c
     ? <Link href={target} data-focus-key={id} aria-current={selected ? 'page' : undefined} className="web-record">{content}</Link>
     : <div className="web-record" data-focus-key={id}>{content}</div>;
   return <Tooltip>
-    <TooltipTrigger asChild>{record}</TooltipTrigger>
+    <QuietTooltipTrigger asChild>{record}</QuietTooltipTrigger>
     {detail && <TooltipContent className="web-held-tooltip">{detail}</TooltipContent>}
   </Tooltip>;
 }

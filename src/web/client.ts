@@ -7,3 +7,5 @@ export type { PriorityAuditEntry, PriorityList, PriorityRule, PriorityWrite, Pri
 export type { ReadOptions } from '../../packages/client/src/index';
 export { createPlanClient } from '../../packages/client/src/plan';
 export type { PlanAuditEntry, PlanList, PlanObject, PlanWrite, PlanWriteResult } from '../../packages/client/src/plan';
+export { createDuplicatesClient } from '../../packages/client/src/duplicates';
+export type { DuplicateCheckView } from '../../packages/client/src/duplicates';

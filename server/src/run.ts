@@ -1,5 +1,6 @@
 /** Run inventory, transcript windows and proof-checked content. */
 import { runProcesses, runProcessOutput } from '../../packages/domain/src/processes.ts';
+import { projectSubagents, projectSubagentSummary, runSubagents, SUBAGENT_LIMIT } from '../../packages/domain/src/subagents.ts';
 import { session, type Capabilities, type Session, type SessionHistory } from '@agent-hub/domain';
 import { activeStatus, answerText, collectPages, integer, object, runAgent, runPage, sha256, supportsChunks, text, transcriptPage, type RunAgent, type TranscriptBlock } from '../../src/live/protocol.ts';
 import { groupTranscript } from '../../terminal/src/transcript.ts';
@@ -60,6 +61,7 @@ export function sessionRow(agent: RunAgent): Session {
     createdAtMs: ms(agent.raw.created_at), finishedAtMs: ms(agent.finished), observedAtMs: ms(agent.observed),
     progressAtMs: ms(agent.progress), elapsedMs: ms(agent.elapsed), silenceMs: ms(agent.silence), lastAction: text(agent.raw.last_action),
     failureKind: text(agent.raw.failure_kind), failureText: text(agent.raw.failure_text), answerAvailable: agent.answerAvailable,
+    subagents: projectSubagentSummary(agent.raw.subagents),
   });
 }
 
@@ -249,12 +251,13 @@ function fragment(block: TranscriptBlock) {
 /** Preserves separate backward and live resume positions within the retained transcript. */
 export async function sessionHistory(ctx: ReadContext, query: Input<'sessionHistory'>, position: Position | null) {
   const result = await selected(ctx, query);
-  const fence = digest([result.evidence?.storeId, result.execution, result.agent.sequence, result.agent.raw.created_at]);
+  const fence = digest([result.evidence?.storeId, result.execution, result.agent.sequence, result.agent.raw.created_at, query.subagent]);
   if (position && position.fence !== fence) throw new HubError('stale_boundary');
   const older = (position?.direction ?? query.direction) === 'older' || !position && query.edge === 'tail' && query.direction !== 'newer';
   const at = position ? Number(position.at) : 0;
   const limit = Math.min(query.limit, 100);
-  const base = { agent_id: query.id };
+  // A child's rows come from the same read with the native subagent selector; absent means the root rows only.
+  const base = { agent_id: query.id, ...(query.subagent ? { subagent_id: query.subagent } : {}) };
   let envelope = await ctx.read('run.transcript', { ...base, view: 'blocks',
     ...(older ? { tail_blocks: limit, ...(position ? { before_cursor: at } : {}) } : { cursor: at, limit }) });
   const legacy = envelope.error?.code === 'run_blocks_unsupported';
@@ -291,7 +294,7 @@ export async function sessionHistory(ctx: ReadContext, query: Input<'sessionHist
     return { source, next, resume, expectedResume, first };
   });
   const after = await selected(ctx, query);
-  if (digest([after.evidence?.storeId, after.execution, after.agent.sequence, after.agent.raw.created_at]) !== fence) throw new HubError('stale_boundary');
+  if (digest([after.evidence?.storeId, after.execution, after.agent.sequence, after.agent.raw.created_at, query.subagent]) !== fence) throw new HubError('stale_boundary');
   const grouped = groupTranscript(source.blocks);
   const entries = grouped.entries.map(entry => ({
     head: fragment(entry.head), calls: entry.calls.map(fragment), results: entry.results.map(fragment),
@@ -459,4 +462,21 @@ export async function sessionProcessOutput(ctx: ReadContext, query: Input<'sessi
   if (processBoundary(value) !== query.boundary || value.process_id !== query.process || value.source_id !== query.source) throw new HubError('stale_boundary');
   const { process_id, source_id, kind, availability, text, reason, truncated } = value;
   return { data: { process_id, source_id, kind, availability, text, reason, truncated }, observations: [observed(envelope, value.sampled_at_ms)] };
+}
+
+/**
+ * Reads the native subagent tree of the selected execution. Run answers an unknown method with `unsupported_capability`
+ * (builds before 0.39.6), which the viewer shows as an older Run rather than as an empty tree.
+ */
+export async function sessionSubagents(ctx: ReadContext, query: Input<'sessionSubagents'>) {
+  const result = await selected(ctx, query);
+  if (result.agent.sequence !== query.sequence) throw new HubError('stale_boundary');
+  const envelope = await ctx.read('run.subagents', { agent_id: query.id, sequence: result.agent.sequence, limit: SUBAGENT_LIMIT });
+  const value = ctx.project(envelope, runSubagents);
+  if (value.agent_id !== query.id || value.sequence !== result.agent.sequence) throw new HubError('stale_boundary');
+  const after = await selected(ctx, query);
+  if (after.execution !== result.execution || after.agent.sequence !== result.agent.sequence) throw new HubError('stale_boundary');
+  const data = projectSubagents(value);
+  // Only a tracked tree that is not shortened is the complete list of children; an untracked one says nothing.
+  return { data, observations: [observed(envelope, null, coverage('execution', data.tracking !== 'unavailable' && !data.truncated, 'snapshot'))] };
 }

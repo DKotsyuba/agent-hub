@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 import type { PoolMember } from '@agent-hub/domain';
 import { TooltipProvider } from '../../components/ui/tooltip';
 import { LocaleProvider } from '../../i18n';
@@ -26,9 +27,20 @@ const working: PoolMember = {
   lineage: null,
 };
 
+/** Render Russian strings independently of the preceding test file's locale. */
+function renderRussian(tree: ReactNode) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => 'ru' }, configurable: true });
+  try { return renderToStaticMarkup(tree); }
+  finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+}
+
 /** Renders one member row inside the required locale provider and returns its markup. */
 function markup(item: PoolMember, now: number) {
-  return renderToStaticMarkup(<LocaleProvider><TooltipProvider><Member item={item} now={now} /></TooltipProvider></LocaleProvider>);
+  return renderRussian(<LocaleProvider><TooltipProvider><Member item={item} now={now} /></TooltipProvider></LocaleProvider>);
 }
 
 test('a working member renders exactly its Sessions row: status, title, model and folder, footer and transcript link', () => {
@@ -63,7 +75,7 @@ test('waiting rows share the warning badge while active rows and old source rows
   assert.match(markup({ ...working, run, heldMessages }, now), expected);
   assert.doesNotMatch(markup({ ...working, run }, now), /недоставлено/);
   assert.doesNotMatch(markup({ ...working, heldMessages }, now), /недоставлено/);
-  assert.match(renderToStaticMarkup(<LocaleProvider><TooltipProvider>
+  assert.match(renderRussian(<LocaleProvider><TooltipProvider>
     <SessionCard row={{ ...run, heldMessages }} now={now} />
   </TooltipProvider></LocaleProvider>), expected);
 });

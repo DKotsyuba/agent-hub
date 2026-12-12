@@ -33,6 +33,11 @@ test('notes decoders accept a resident that omits optional detail and ignore add
   assert.throws(() => API_RESPONSES.memoryNotes({ data: { workspace: 'w', support: 'maybe', state: 'active', category: null, total: 0, items: [], next: null }, observations: [] }), TypeError);
   assert.throws(() => API_RESPONSES.memoryNotes({ data: { workspace: 'w', support: 'ok', state: 'active', category: null, total: -1, items: [], next: null }, observations: [] }), TypeError);
   assert.equal(API_RESPONSES.memoryNotesDigest({ data: null, observations: [] }).data, null);
+  // A total the resident could not separate from documents is null, never a guessed number.
+  const unknown = API_RESPONSES.memoryNotes({ data: { workspace: 'w', support: 'ok', state: 'active', category: null, total: null, items: [], next: 'o20' }, observations: [] });
+  assert.deepEqual([unknown.data?.total, unknown.data?.next], [null, 'o20']);
+  // The notes filter has no document category: documents are read through the documents routes only.
+  assert.throws(() => query('/memory/notes?workspace=w&category=document'), TypeError);
 });
 
 test('a workspace status carries optional notes counters and still decodes without them', () => {

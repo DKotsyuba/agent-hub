@@ -8,7 +8,9 @@ import { Button } from '../components/ui/button';
 import { Choice } from '../components/hub-primitives';
 import { client, errorCode, LiveContext, usePagedRead, useRead } from './data';
 import { readPoolContent, readPoolExport, readPoolRecord, readSessionText } from './content';
+import { activeStatus } from '../live/protocol';
 import { SessionProcesses } from './SessionProcesses';
+import { SessionSubagents } from './SessionSubagents';
 import { Discussion, Transcript } from './history';
 import { memberTitle, mergeChat, sessionModel, poolTitle, sessionTitle } from './model';
 import { Row, SessionCard } from './lists';
@@ -101,17 +103,23 @@ function InitialTaskProof({ id, execution, capabilities }: { id: string; executi
 }
 
 /** Tab selection is rendered through the shell's shareable detail navigation. */
-type DetailTabs = (tabs: string[], content: ReactNode) => ReactNode;
+/** `badges` counts the live items of a tab, shown beside its name. */
+type DetailTabs = (tabs: string[], content: ReactNode, badges?: Record<string, number>) => ReactNode;
 
 /** The shell supplies actions and focus while details supply source-reported metadata. */
 export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean; info?: ReactNode }) => ReactNode;
 
 /** Detail tabs of a session, in bar order. */
-const SESSION_TABS = ['history', 'result', 'details', 'processes'];
+const SESSION_TABS = ['history', 'result', 'details', 'processes', 'subagents'];
+
+/** Counts the running children Run reported for the tab badge; no summary means no badge. */
+function badges(row: SessionDetail['session']): Record<string, number> | undefined {
+  return row.subagents?.active ? { subagents: row.subagents.active } : undefined;
+}
 
 /** Sessions display one selected execution, independent lineage evidence, and its retained transcript. */
-export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
-  id: string; execution: string | null; tab: string; tabs: DetailTabs; heading: DetailHeading; now: number;
+export function SessionDetails({ id, execution, tab, tabs, heading, now, subagent = null }: {
+  id: string; execution: string | null; tab: string; tabs: DetailTabs; heading: DetailHeading; now: number; subagent?: string | null;
 }) {
   const { label, clock, duration } = useWebText();
   const read = useRead(id + ':' + execution, signal => client.get('session', { params: { id }, query: { execution }, signal }), `session:${id}:detail`);
@@ -132,6 +140,9 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
     const row = loaded?.data.session;
     return <>
       {tab === 'processes' && (!loaded || !row ? <Loading /> : row.sequence === null ? <p>{label('unsupported_capability')}</p> : <SessionProcesses id={id} execution={execution ?? row.execution} sequence={row.sequence} />)}
+      {tab === 'subagents' && (!loaded || !row ? <Loading /> : row.sequence === null ? <p>{label('unsupported_capability')}</p>
+        : <SessionSubagents id={id} execution={execution ?? row.execution} sequence={row.sequence} selected={subagent}
+          live={activeStatus(row.status) || (row.subagents?.active ?? 0) > 0} />)}
       {tab === 'history' && <Transcript id={id} execution={execution} />}
       {tab === 'result' && (!loaded ? <Loading /> : loaded.capabilities?.verifiedResult === 'supported' ? <SessionText id={id} execution={execution} initial={false} evidence={[{ title: 'Details', topic: `session:${id}:detail`, items: loaded.observations }]} />
         : <p className="web-warning">{label('unsupported_capability')}</p>)}
@@ -154,7 +165,7 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now }: {
   };
   return <>{heading(session && sessionTitle(session), session && <SessionStatus row={session} now={now} />,
     session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true, info })}
-    <ReadState read={read} pending={tabs(SESSION_TABS, body(null))}>{loaded => tabs(SESSION_TABS, body(loaded))}</ReadState></>;
+    <ReadState read={read} pending={tabs(SESSION_TABS, body(null))}>{loaded => tabs(SESSION_TABS, body(loaded), badges(loaded.data.session))}</ReadState></>;
 }
 
 /** A member row leads with what the linked Run agent is doing, then its role, task and times. */

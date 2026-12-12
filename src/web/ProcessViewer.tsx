@@ -14,7 +14,7 @@ import type { ProcessRow, ProcessSnapshot, ProcessTail } from '../../packages/do
 import type { ProcessRead, Subscribe } from './process-poll';
 
 /** Starts one subscription only while this panel is mounted and the page is visible. */
-function useVisibleProcessRead<T>(subscribe: Subscribe<T>): ProcessRead<T> | null {
+export function useVisibleProcessRead<T>(subscribe: Subscribe<T>): ProcessRead<T> | null {
   const [result, setResult] = useState<ProcessRead<T> | null>(null);
   useEffect(() => {
     let stop: (() => void) | null = null;

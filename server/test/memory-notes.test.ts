@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { API_RESPONSES } from '@agent-hub/domain';
-import { canaryNotes } from '../../packages/client/fixtures/memory-notes.ts';
+import { canaryDocuments, canaryMixed, canaryNotes } from '../../packages/client/fixtures/memory-notes.ts';
 import { createHttp } from '../src/http.ts';
 import { createMemoryService, parseMemoryStatus, parseNotesLine } from '../src/memory.ts';
-import { parseNoteShow } from '../src/memory-notes.ts';
+import type { MemoryNotesPage, NoteItem } from '@agent-hub/domain';
+import { dropDocuments, parseNoteShow } from '../src/memory-notes.ts';
 import type { NativeResponse, ObservationClient } from '../src/observer.ts';
 import { CLOCK, notesLine, notesResident, renderShow, serveResident } from './notes-resident.ts';
 
@@ -88,7 +89,9 @@ test('a notes page lists filtered notes with their detail and sends only read me
     assert.ok(stale.items.length >= 4 && stale.items.every(item => item.stale !== null));
     assert.deepEqual(new Set(fake.requests.map(request => request.method)), new Set(['note_list', 'show']));
     assert.ok(fake.requests.every(request => request.version === 1 && request.selection.workspace === 'canary-main'));
-    assert.deepEqual(fake.requests[0].arguments, { state: 'active', limit: 10 });
+    // The first read counts the matching documents; the page read follows with the caller's own size.
+    assert.deepEqual(fake.requests[0].arguments, { state: 'active', category: 'document', limit: 1 });
+    assert.deepEqual(fake.requests[1].arguments, { state: 'active', limit: 10 });
     assert.equal(fake.requests.filter(request => request.method === 'note_list' && request.cursor === 'o10').length, 1);
   } finally { await fake.close(); }
 });
@@ -157,4 +160,218 @@ test('notes routes validate their query and decode through the shared response s
       assert.equal((await route(service, bad)).status, 400, bad);
     }
   } finally { await fake.close(); }
+});
+
+/** The default notes query of these tests; every field is overridable. */
+type NotesArgs = Parameters<ReturnType<typeof createMemoryService>['notes']>[0];
+const base: NotesArgs = { route: 'memoryNotes', workspace: 'canary-main', category: null, state: 'active', label: null, status: null, assignee: null, after: null, limit: 10 };
+
+/** A plain active fact listed `updated` (a date) with an id, cloned from a canary note so it has a readable detail. */
+const plain = (id: number, updated: string): NoteItem => ({ ...find('note-90'), id: 'note-' + id, title: 'Plain fact ' + id, updated });
+/** A document row cloned from the canary documents. */
+const document = (id: number, updated: string, state = 'active'): NoteItem => ({ ...canaryDocuments(CLOCK)[0], id: 'note-' + id, title: 'Document ' + id, updated, state });
+
+/** Walks every page of one query through the service, with a bound against a loop that does not end. */
+async function walk(service: ReturnType<typeof createMemoryService>, query: Partial<NotesArgs> = {}): Promise<MemoryNotesPage[]> {
+  const pages: MemoryNotesPage[] = [];
+  let after: string | null = null;
+  for (let turn = 0; turn < 60; turn++) {
+    const page: MemoryNotesPage = await service.notes({ ...base, ...query, after });
+    pages.push(page);
+    if (!page.next) return pages;
+    after = page.next;
+  }
+  throw new Error('the pages did not end');
+}
+
+/** Serves a note set through a fake resident and hands the service plus the recorded requests to `check`. */
+async function withResident(notes: NoteItem[], check: (service: ReturnType<typeof createMemoryService>, requests: Record<string, any>[]) => Promise<void>, options: { withoutDocuments?: boolean } = {}) {
+  const fake = await serveResident(notesResident({ notes, ...options }));
+  try { await check(createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main'] })), fake.requests); } finally { await fake.close(); }
+}
+
+test('mixed documents and notes: the list never shows a document, in any page size, and its total counts notes only', async () => {
+  const mixed = canaryMixed(CLOCK);
+  const documentIds = new Set(mixed.filter(item => item.category === 'document').map(item => item.id));
+  await withResident(mixed, async (service, requests) => {
+    for (const [state, expected] of [['active', 14], ['unverified', 4], ['superseded', 1]] as const) {
+      for (const limit of [1, 3, 5, 10, 20]) {
+        const pages = await walk(service, { state, limit });
+        const ids = pages.flatMap(page => page.items.map(item => item.id));
+        assert.equal(new Set(ids).size, ids.length, state + ' ' + limit + ' repeats a note');
+        assert.equal(ids.length, expected, state + ' ' + limit);
+        assert.ok(ids.every(id => !documentIds.has(id)), state + ' ' + limit + ' lists a document');
+        assert.ok(pages.every(page => page.total === expected), state + ' ' + limit + ' total');
+        // Every page but the last is full: a document gap never shortens a page that has a successor.
+        assert.ok(pages.slice(0, -1).every(page => page.items.length === limit), state + ' ' + limit + ' short page');
+        assert.ok(pages.every(page => page.items.length > 0 || pages.length === 1));
+      }
+    }
+    // Documents are never fetched: no `show` names one, and no note body of the long documents is read.
+    const shown = requests.filter(request => request.method === 'show').map(request => request.arguments.reference);
+    assert.ok(shown.length > 0 && shown.every(id => !documentIds.has(id)));
+    assert.deepEqual(new Set(requests.map(request => request.method)), new Set(['note_list', 'show']));
+    // An explicit note category is the resident's own filter: no document read is added for it.
+    const before = requests.length;
+    const gotchas = await service.notes({ ...base, category: 'gotcha' });
+    assert.deepEqual([gotchas.total, gotchas.items.map(item => item.id)], [2, ['note-57', 'note-31']]);
+    assert.equal(requests.slice(before).some(request => request.arguments?.category === 'document'), false);
+    // Every document count is a one-row read.
+    assert.ok(requests.filter(request => request.arguments?.category === 'document').every(request => request.arguments.limit === 1));
+  });
+});
+
+test('a page that begins with documents is filled from the notes behind them and continues exactly after its last row', async () => {
+  // The newest rows are documents; all notes are older.
+  const notes = [...Array.from({ length: 12 }, (_, index) => document(500 + index, '2026-12-01')), ...Array.from({ length: 25 }, (_, index) => plain(600 + index, '2026-11-' + String(10 + index % 10).padStart(2, '0')))];
+  await withResident(notes, async (service, requests) => {
+    const first = await service.notes({ ...base, limit: 10 });
+    assert.equal(first.items.length, 10);
+    assert.equal(first.total, 25);
+    assert.ok(first.items.every(item => item.category === 'fact'));
+    const pages = await walk(service, { limit: 10 });
+    assert.deepEqual(pages.map(page => page.items.length), [10, 10, 5]);
+    assert.equal(new Set(pages.flatMap(page => page.items.map(item => item.id))).size, 25);
+    assert.equal(pages.at(-1)!.next, null);
+    // The first read asked for room for the documents too and the walk never exceeded the bounded scan.
+    const lists = requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document');
+    assert.equal(lists[0].arguments.limit, 20);
+    assert.ok(lists.length <= pages.length * 5 + 1);
+    assert.ok(lists.every(request => request.arguments.limit <= 20));
+  });
+});
+
+test('a notes page that is only documents continues past them instead of coming back empty while notes remain', async () => {
+  // 130 newest rows are documents: more than the bounded scan of one page can skip.
+  const notes = [...Array.from({ length: 130 }, (_, index) => document(1000 + index, '2026-12-05')), plain(5, '2026-11-02'), plain(6, '2026-11-01'), plain(7, '2026-10-30')];
+  await withResident(notes, async (service, requests) => {
+    const first = await service.notes({ ...base, limit: 10 });
+    assert.equal(first.total, 3);
+    // The scan stops at its read budget: a short page that still points at the rows it did not read.
+    assert.deepEqual([first.items.length, first.next], [0, 'o100']);
+    assert.ok(requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document').length <= 5);
+    const second = await service.notes({ ...base, limit: 10, after: first.next });
+    assert.deepEqual([second.items.map(item => item.id), second.next, second.total], [['note-5', 'note-6', 'note-7'], null, 3]);
+    assert.equal(requests.some(request => request.method === 'show' && /^note-1\d{3}$/.test(request.arguments.reference)), false);
+    // A workspace that holds nothing but documents lists no notes at all and says so with a total of zero.
+    const only = notes.slice(0, 130);
+    await withResident(only, async other => {
+      const page = await other.notes({ ...base });
+      assert.deepEqual([page.items, page.total, page.support], [[], 0, 'ok']);
+      assert.equal(page.next === null || (await other.notes({ ...base, after: page.next })).items.length === 0, true);
+    });
+  });
+});
+
+test('documents at the end of the listing never leave a Show more control behind the last note', async () => {
+  const notes = [...Array.from({ length: 10 }, (_, index) => plain(700 + index, '2026-12-0' + (1 + index % 9))), ...Array.from({ length: 4 }, (_, index) => document(800 + index, '2026-01-0' + (1 + index)))];
+  await withResident(notes, async service => {
+    const page = await service.notes({ ...base, limit: 10 });
+    assert.deepEqual([page.items.length, page.next, page.total], [10, null, 10]);
+    // With a smaller page the continuation is exact: the second page is the last and ends cleanly.
+    const small = await walk(service, { limit: 4 });
+    assert.deepEqual(small.map(item => [item.items.length, item.next === null]), [[4, false], [4, false], [2, true]]);
+  });
+});
+
+test('the unverified queue and its digest leave documents out: count, sample, oldest date and the cause text', async () => {
+  const mixed = canaryMixed(CLOCK);
+  await withResident(mixed, async (service, requests) => {
+    const digest = await service.digest('canary-main');
+    // Four unverified notes plus two unverified documents are in the resident's queue.
+    assert.equal(digest.unverified, 4);
+    assert.ok(digest.sample.length > 0 && digest.sample.every(sample => sample.category !== 'document'));
+    // The oldest unverified item is a document, so the resident's oldest date is not a note's and is withheld.
+    assert.equal(digest.oldestAt, null);
+    assert.equal(digest.why, null);
+    assert.equal(requests.some(request => request.method === 'review_digest' && request.arguments.ack !== undefined), false);
+  });
+  // With no document ahead of the notes the resident's oldest date is kept.
+  await withResident([...canaryNotes(CLOCK), ...canaryDocuments(CLOCK).filter(item => item.id === 'note-212')], async service => {
+    const digest = await service.digest('canary-main');
+    assert.equal(digest.unverified, 4);
+    assert.match(digest.oldestAt ?? '', /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(digest.why, null);
+  });
+  // Documents alone make no queue: the digest is not even requested.
+  await withResident(canaryDocuments(CLOCK), async (service, requests) => {
+    assert.deepEqual([(await service.digest('canary-main')).unverified, requests.some(request => request.method === 'review_digest')], [0, false]);
+  });
+});
+
+test('the workspace notes counters, including the unverified badge, count notes only', async () => {
+  await withResident(canaryMixed(CLOCK), async (service, requests) => {
+    const notes = (await service.overview()).workspaces[0].workspace?.notes;
+    assert.ok(notes);
+    const plainSummary = parseNotesLine(notesLine(canary))!;
+    assert.deepEqual([notes.live, notes.unverified, notes.stale, notes.openTasks, notes.backlogTasks], [plainSummary.live, plainSummary.unverified, plainSummary.stale, plainSummary.openTasks, plainSummary.backlogTasks]);
+    assert.equal(notes.categories.some(item => item.name === 'document'), false);
+    assert.deepEqual(notes.categories, plainSummary.categories);
+    assert.equal(notes.oldest, null);
+    // Only the unverified document count and the stale documents were read besides status.
+    assert.deepEqual(requests.filter(request => request.method === 'note_list').map(request => [request.arguments.state, request.arguments.category, request.arguments.limit]),
+      [['unverified', 'document', 1], ['stale', 'document', 20]]);
+  });
+  await withResident(canaryDocuments(CLOCK), async service => {
+    const notes = (await service.overview()).workspaces[0].workspace?.notes;
+    assert.deepEqual([notes?.live, notes?.unverified, notes?.categories], [0, 0, []]);
+  });
+  // A workspace without documents makes no extra read.
+  await withResident(canary, async (service, requests) => {
+    assert.equal((await service.overview()).workspaces[0].workspace?.notes?.unverified, 4);
+    assert.equal(requests.every(request => request.method === 'status'), true);
+  });
+});
+
+test('the stale counter subtracts only live stale documents, never a stale superseded one, and is withheld when it cannot be exact', async () => {
+  const staleDocument = (id: number, state: string): NoteItem => ({ ...document(id, '2026-12-01', state), stale: 'lines-changed' });
+  const expected = parseNotesLine(notesLine(canary))!.stale!;
+  assert.ok(expected > 0);
+  // A stale superseded document is outside the resident's stale count; a stale active one is inside it.
+  await withResident([...canary, staleDocument(900, 'superseded'), staleDocument(901, 'active'), staleDocument(902, 'superseded')], async service => {
+    assert.equal((await service.overview()).workspaces[0].workspace?.notes?.stale, expected);
+  });
+  await withResident([...canary, staleDocument(900, 'superseded')], async service => {
+    assert.equal((await service.overview()).workspaces[0].workspace?.notes?.stale, expected);
+  });
+  // More stale documents than the bounded read covers: the figure is withheld, not guessed.
+  await withResident([...canary, document(899, '2026-12-01'), ...Array.from({ length: 61 }, (_, index) => staleDocument(1000 + index, 'superseded'))], async service => {
+    const notes = (await service.overview()).workspaces[0].workspace?.notes;
+    assert.deepEqual([notes?.stale, notes?.unverified, notes?.live], [null, 4, parseNotesLine(notesLine(canary))!.live]);
+  });
+});
+
+test('a resident that predates documents keeps its totals and cursors, with no document count claimed from it', async () => {
+  await withResident(canary, async (service, requests) => {
+    const pages = await walk(service, { limit: 10 });
+    assert.deepEqual(pages.map(page => [page.items.length, page.total, page.next]), [[10, 14, 'o10'], [4, 14, null]]);
+    // The probe is refused as an unknown category, so the first read keeps the caller's page size.
+    assert.equal(requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document')[0].arguments.limit, 10);
+  }, { withoutDocuments: true });
+  // Rows of a document that slipped through such a resident still never reach the list, and the total is then not claimed.
+  await withResident(canaryMixed(CLOCK), async service => {
+    const page = await service.notes({ ...base, limit: 20 });
+    assert.ok(page.items.every(item => item.category !== 'document'));
+    assert.equal(page.total, null);
+    assert.equal(API_RESPONSES.memoryNotes({ data: page, observations: [{ source: 'memory', outcome: 'ok', producerAtMs: null, observedAtMs: 0 }] }).data?.total, null);
+  }, { withoutDocuments: true });
+});
+
+test('dropDocuments keeps unreadable counts, clears the oldest date a document may hold and never goes below zero', () => {
+  const summary = { live: 10, unverified: 3, oldest: '2026-12-01', stale: 2, openTasks: 1, backlogTasks: 0, pending: null, categories: [{ name: 'document', count: 4 }, { name: 'fact', count: 6 }] };
+  assert.deepEqual(dropDocuments(summary, { live: 4, unverified: 0, stale: 0 }), { ...summary, live: 6, categories: [{ name: 'fact', count: 6 }] });
+  assert.deepEqual(dropDocuments(summary, { live: 4, unverified: 1, stale: 1 }), { ...summary, live: 6, unverified: 2, stale: 1, oldest: null, categories: [{ name: 'fact', count: 6 }] });
+  assert.deepEqual(dropDocuments(summary, { live: 4, unverified: null, stale: null }), { ...summary, live: 6, stale: null, categories: [{ name: 'fact', count: 6 }] });
+  assert.deepEqual(dropDocuments(summary, { live: 40, unverified: 9, stale: 9 }), { ...summary, live: 0, unverified: 0, stale: 0, oldest: null, categories: [{ name: 'fact', count: 6 }] });
+});
+
+test('the HTTP notes route hides documents and its response decodes through the shared schema', async () => {
+  await withResident(canaryMixed(CLOCK), async service => {
+    const { status, body } = await route(service, '/api/v1/memory/notes?workspace=canary-main&limit=20');
+    assert.equal(status, 200);
+    const page = API_RESPONSES.memoryNotes(body).data!;
+    assert.deepEqual([page.total, page.items.length, page.next], [14, 14, null]);
+    assert.ok(page.items.every(item => item.category !== 'document'));
+    assert.equal((await route(service, '/api/v1/memory/notes?workspace=canary-main&category=document')).status, 400);
+  });
 });

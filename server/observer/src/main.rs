@@ -185,6 +185,7 @@ async fn observe(
             | Resource::RunStatus
             | Resource::RunProcesses
             | Resource::RunProcessOutput
+            | Resource::RunSubagents
             | Resource::RunAgentIntegration
             | Resource::RunTranscript
             | Resource::RunTranscriptExact
@@ -644,7 +645,7 @@ mod tests {
         assert_eq!(empty.broker_uid, Some(1003));
         // The Memory page's settings share this file: they must load, and stay unrouted here.
         let memory = parse(
-            json!({"schema_version":1,"memory":{"socket":"/run/agent-memory/memory.sock","server_uid":1003,"workspaces":["agent-mcp"]}}),
+            json!({"schema_version":1,"memory":{"socket":"/run/agent-memory/memory.sock","server_uid":1003,"workspaces":["agent-mcp"],"discover_workspaces":true}}),
         );
         assert_eq!(
             Connections::resolve(home, Some(memory)).unwrap().broker_uid,
@@ -653,6 +654,12 @@ mod tests {
         assert!(
             serde_json::from_value::<config::FileConfig>(
                 json!({"schema_version":1,"memory":{"path":"/x"}})
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<config::FileConfig>(
+                json!({"schema_version":1,"memory":{"discover_workspaces":"true"}})
             )
             .is_err()
         );
@@ -828,5 +835,42 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    /// The subagent tree is one fixed Run method with a closed, bounded request shape.
+    #[test]
+    fn run_subagents_is_a_closed_read() {
+        let tree = |params: Value| ReadRequest {
+            resource: Resource::RunSubagents,
+            params,
+        };
+        let request = tree(json!({"agent_id":"ag-1","sequence":2,"limit":256}));
+        request.validate().expect("latest bounded tree");
+        assert_eq!(request.resource.method(), "subagents");
+        assert_eq!(request.resource.source(), "run");
+        assert_eq!(request.resource.kind(), None);
+        tree(json!({"agent_id":"ag-1","include_history":true,"include_hidden":false}))
+            .validate()
+            .expect("optional flags");
+        for invalid in [
+            json!({}),
+            json!({"agent_id":""}),
+            json!({"agent_id":"ag-1","sequence":0}),
+            json!({"agent_id":"ag-1","limit":257}),
+            json!({"agent_id":"ag-1","include_hidden":"yes"}),
+            json!({"agent_id":"ag-1","subagent_id":"sa-1"}),
+        ] {
+            assert_eq!(
+                tree(invalid).validate().expect_err("closed shape").code,
+                "run_subagents_params"
+            );
+        }
+        assert_eq!(
+            tree(json!({"agent_id":"ag-1","method":"spawn"}))
+                .validate()
+                .expect_err("renderer authority")
+                .code,
+            "authority_denied"
+        );
     }
 }

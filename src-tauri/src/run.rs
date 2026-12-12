@@ -28,6 +28,7 @@ pub(crate) async fn call(
             | "tools"
             | "list_agents"
             | "status"
+            | "subagents"
             | "agent_integration"
             | "transcript"
             | "transcript_exact"

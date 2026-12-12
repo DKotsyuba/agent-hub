@@ -5,7 +5,7 @@
  * `ack`, nothing else. A resident older than 0.8.0 closes the connection on the unknown note methods while its
  * status still reads; that combination is reported as `unsupported`, never as an empty list.
  */
-import type { MemoryNotesDigest, MemoryNotesPage, NoteAnchor, NoteDetail, NoteItem } from '@agent-hub/domain';
+import type { MemoryNotesDigest, MemoryNotesPage, MemoryNotesSummary, NoteAnchor, NoteDetail, NoteItem } from '@agent-hub/domain';
 import { block, clean, code, record, str, whole } from './memory-text.ts';
 
 /** A note body is at most 4000 bytes in the resident; fields, anchors and excerpts are bounded here. */
@@ -97,19 +97,51 @@ export function parseNoteShow(page: string): NoteDetail | null {
   return detail;
 }
 
+/** The resident's category of long-form documents; Hub lists them only in the Documents view, never as notes. */
+export const DOCUMENT_CATEGORY = 'document';
+
+/** Projects one `note_list` row; null when it carries no usable `note-N` id. */
+export function parseNoteRow(raw: unknown): NoteItem | null {
+  const row = record(raw);
+  const id = str(row.id);
+  if (!id || !/^note-\d+$/.test(id)) return null;
+  const labels = Array.isArray(row.labels) ? row.labels.filter((label): label is string => typeof label === 'string').slice(0, 12).map(label => clean(label, 40)) : [];
+  return {
+    id, category: str(row.category) ?? 'unknown', state: str(row.state) ?? 'active', title: str(row.title) ?? '', updated: str(row.updated) ?? '',
+    author: str(row.author) ?? '', labels, status: str(row.status), stale: str(row.stale), detail: null,
+  };
+}
+
+/** The raw rows of one `note_list` page, at most the resident's page maximum. */
+export function noteRows(data: Record<string, unknown>): unknown[] {
+  return Array.isArray(data.items) ? data.items.slice(0, 20) : [];
+}
+
+/** Whether a raw `note_list` row is a document, which the notes list never shows. */
+export function isDocumentRow(raw: unknown): boolean {
+  return record(raw).category === DOCUMENT_CATEGORY;
+}
+
 /** Projects the structured `data` of one `note_list` page; the resident's refusal arrives as `data.error`. */
 export function parseNoteList(workspace: string, query: { state: string; category: string | null }, data: Record<string, unknown>): MemoryNotesPage {
-  const items: NoteItem[] = (Array.isArray(data.items) ? data.items : []).slice(0, 20).flatMap(raw => {
-    const row = record(raw);
-    const id = str(row.id);
-    if (!id || !/^note-\d+$/.test(id)) return [];
-    const labels = Array.isArray(row.labels) ? row.labels.filter((label): label is string => typeof label === 'string').slice(0, 12).map(label => clean(label, 40)) : [];
-    return [{
-      id, category: str(row.category) ?? 'unknown', state: str(row.state) ?? 'active', title: str(row.title) ?? '', updated: str(row.updated) ?? '',
-      author: str(row.author) ?? '', labels, status: str(row.status), stale: str(row.stale), detail: null,
-    }];
-  });
+  const items = noteRows(data).flatMap(raw => { const item = parseNoteRow(raw); return item ? [item] : []; });
   return { workspace, support: 'ok', state: query.state, category: query.category, total: whole(data.total) ?? items.length, items, next: str(data.cursor) };
+}
+
+/**
+ * The notes counters without documents. `documents` carries their live count from the category list and, when it could be
+ * read, how many of them are unverified or stale (stale: live ones only); an unreadable unverified count leaves the resident's number, an unreadable stale count withholds it. The oldest
+ * unverified date is dropped when a document may hold it.
+ */
+export function dropDocuments(summary: MemoryNotesSummary, documents: { live: number; unverified: number | null; stale: number | null }): MemoryNotesSummary {
+  const minus = (value: number | null, removed: number | null) => value === null || removed === null ? value : Math.max(0, value - removed);
+  const unverified = minus(summary.unverified, documents.unverified) ?? 0;
+  return {
+    // A stale count that could not be taken exactly is not guessed: the stale figure is withheld.
+    ...summary, live: minus(summary.live, documents.live) ?? 0, unverified, stale: documents.stale === null ? null : minus(summary.stale, documents.stale),
+    oldest: unverified === 0 || (documents.unverified ?? 0) > 0 ? null : summary.oldest,
+    categories: summary.categories.filter(item => item.name !== DOCUMENT_CATEGORY),
+  };
 }
 
 /** Projects the `review_digest` data; the notice text and its delivery decision stay in the resident. */
