@@ -4,6 +4,95 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.46] - 2026-12-13
+
+### Fixed
+
+- Identify previous Markdown migration failures caused by an older section limit and show when the scan can be retried.
+
+## [0.4.45] - 2026-12-13
+
+### Added
+
+- Show completed and total Markdown sections and model jobs, with a resident estimate when available. Show proposed writes, duplicates and review counts separately and display exact row ranges in paged evidence. Warn when the plan reaches the ordinary live-note limit.
+
+### Fixed
+
+- Continue refreshing long migrations while the Index is visible.
+
+## [0.4.44] - 2026-12-12
+
+### Added
+
+- Show the client, account, and latest known model on transcript session cards when the native metadata is available.
+- Show context usage beside the Run session ID, including sessions without subagents.
+- Download the open document or archived revision as its original Markdown.
+
+### Changed
+
+- Move Markdown migration to a compact card on the Memory Index next to note cleanup. Review the migration plan without narrowing the document reader.
+
+### Fixed
+
+- Keep the session ID and context usage readable on narrow screens and clear old context when switching sessions.
+- Keep transcript tools available while omitting empty assistant cards and empty tool argument previews.
+
+## [0.4.43] - 2026-12-12
+
+### Fixed
+
+- Show safe failure details, file and section counts and quota warnings for Markdown migration.
+
+## [0.4.42] - 2026-12-12
+
+### Changed
+
+- Show Start migration directly in Memory Documents and read the shared CLI plan on entry. Only explicit actions can start analysis or import.
+
+## [0.4.41] - 2026-12-12
+
+### Added
+
+- Preview Markdown migration in Memory Documents and confirm the exact eligible note batch without deleting source files.
+
+## [0.4.40] - 2026-12-12
+
+### Changed
+
+- Start a combined semantic duplicate scan from one control and show independent code and document statistics.
+- Keep the session list width stable while switching between transcripts with and without subagents.
+
+
+## [0.4.39] - 2026-12-12
+
+### Added
+
+- Show research dependency warnings and experiment notes in Memory.
+
+## [0.4.38] - 2026-12-12
+
+### Added
+
+- Move root context usage to a compact expandable header on all session tabs.
+
+## [0.4.37] - 2026-12-12
+
+### Added
+
+- Show reported context usage, remaining tokens and compaction history for sessions and subagents.
+
+## [0.4.36] - 2026-12-12
+
+### Changed
+
+- Show the standard empty state for unconfigured and empty transcript archives while preserving retryable errors.
+
+## [0.4.35] - 2026-12-12
+
+### Changed
+
+- Separate primary chats and verified native subagents, Run workers and Pool chats. Reclaim the conversation width for chats without children.
+
 ## [0.4.34] - 2026-12-12
 
 ### Added
@@ -808,6 +897,18 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.46]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.46
+[0.4.45]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.45
+[0.4.44]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.44
+[0.4.43]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.43
+[0.4.42]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.42
+[0.4.41]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.41
+[0.4.40]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.40
+[0.4.39]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.39
+[0.4.38]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.38
+[0.4.37]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.37
+[0.4.36]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.36
+[0.4.35]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.35
 [0.4.34]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.34
 [0.4.33]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.33
 [0.4.32]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.32

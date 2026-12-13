@@ -16,7 +16,7 @@ const envelope = (over: Record<string, unknown> = {}) => {
   for (const [key, value] of Object.entries(over)) if (value === undefined) delete data[key];
   return { data, observations: fixture.observations };
 };
-const started = (corpus: 'code' | 'docs' = 'code', status = 'starting') => ({ workspace: 'canary-main', corpus, check: { ...(read().data as { check: object }).check, corpus, status, finishedAtMs: null } });
+const started = (corpus: 'code' | 'docs' | 'all' = 'code', status = 'starting') => ({ workspace: 'canary-main', corpus, check: { ...(read().data as { check: object }).check, corpus, status, finishedAtMs: null } });
 
 test('the check read keeps canStart and lastCompleted, and a Hub that omits them reads as read-only', () => {
   const fromGateway = decodeDuplicateCheckRead(envelope());
@@ -66,6 +66,22 @@ test('start sends one same-origin POST with the proof header and returns the acc
   assert.equal((calls[0].init.headers as Record<string, string>)[DUPLICATE_CHECK_START_HEADER], DUPLICATE_CHECK_START_HEADER_VALUE);
   assert.equal(DUPLICATE_CHECK_START_HEADER, 'X-Agent-Hub-Duplicates');
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), { workspace: 'canary-main', corpus: 'docs' });
+});
+
+test('combined support is optional on reads and a combined start uses one POST', async () => {
+  const metadata = { supportsCombined: true, completedByCorpus: { code: null, docs: null } };
+  const empty = decodeDuplicateCheckRead(envelope({ ...metadata, check: null, lastCompleted: null, total: 0, results: [] }));
+  assert.equal(empty.data?.supportsCombined, true);
+  assert.deepEqual(empty.data?.completedByCorpus, metadata.completedByCorpus);
+  assert.equal(decodeDuplicateCheckRead(envelope({ supportsCombined: undefined })).data?.supportsCombined, undefined);
+  assert.throws(() => decodeDuplicateCheckRead(envelope({ ...metadata, completedByCorpus: { code: null } })), TypeError);
+  const bodies: unknown[] = [];
+  const client = createDuplicatesClient({ baseUrl: base, fetch: async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json(started('all'), { status: 202 });
+  } });
+  assert.equal((await client.start('canary-main', 'all')).check.corpus, 'all');
+  assert.deepEqual(bodies, [{ workspace: 'canary-main', corpus: 'all' }]);
 });
 
 test('an accepted reply that does not decode is an unknown outcome for the caller, not a refusal', async () => {

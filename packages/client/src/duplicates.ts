@@ -1,6 +1,6 @@
 /**
  * Browser-safe client for the Memory duplicates semantic check: the read that carries the authorization-gated `canStart` flag
- * and the latest completed check, and the single guarded POST that starts one check after an explicit user action.
+ * and the latest completed check with optional combined support and per-corpus history, and the single guarded POST that starts one check after an explicit user action.
  *
  * The shared decoder requires `canStart` and `lastCompleted`. A Hub that predates them omits both, so the read normalizes a
  * missing `canStart` to false and a missing `lastCompleted` to null before the shared validation (read-only, never startable);
@@ -10,11 +10,11 @@ import {
   API_PREFIX, API_RESPONSES, API_ROUTES, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH,
   apiError, duplicateCheckStarted, parseApiRequest,
 } from '../../domain/src/index.ts';
-import type { ApiResponse, DuplicateCheckStarted, DuplicateCorpus, MemoryDuplicateCheck } from '../../domain/src/index.ts';
+import type { ApiResponse, DuplicateCheckStarted, DuplicateCheckCorpus, MemoryDuplicateCheck } from '../../domain/src/index.ts';
 import { HubHttpError } from './index.ts';
 import type { HubOptions } from './index.ts';
 
-/** The check read of the page: the shared type, which now carries `canStart` and `lastCompleted`. */
+/** The check read of the page: the shared view with start eligibility and optional combined-check metadata. */
 export type DuplicateCheckView = MemoryDuplicateCheck;
 
 /** A check read in the shared response envelope. */
@@ -55,7 +55,7 @@ export function createDuplicatesClient(options: HubOptions = {}) {
   }
 
   return {
-    /** Reads the latest check with `canStart` and `lastCompleted`; transport failures read as `network_unavailable`. */
+    /** Reads the latest check, start eligibility and available history; transport failures read as `network_unavailable`. */
     async check(query: DuplicateCheckQuery, signal?: AbortSignal): Promise<DuplicateCheckRead> {
       const url = new URL(API_PREFIX + API_ROUTES.memoryDuplicateCheck, base);
       url.searchParams.set('workspace', query.workspace);
@@ -72,11 +72,11 @@ export function createDuplicatesClient(options: HubOptions = {}) {
       return decodeDuplicateCheckRead(await response.json());
     },
     /**
-     * Starts one check of a corpus in a workspace and returns the accepted 202 `{workspace, corpus, check}`. The request is
+     * Starts one check covering a single corpus or both in a workspace and returns the accepted 202 `{workspace, corpus, check}`. The request is
      * same-origin, carries the proof header and is sent once. A transport failure, or an accepted reply that does not decode,
      * is left to the caller as a non-HTTP error: the check may or may not have started.
      */
-    async start(workspace: string, corpus: DuplicateCorpus, signal?: AbortSignal): Promise<DuplicateCheckStarted> {
+    async start(workspace: string, corpus: DuplicateCheckCorpus, signal?: AbortSignal): Promise<DuplicateCheckStarted> {
       const response = await send(new URL(DUPLICATE_CHECK_START_PATH, base), {
         method: 'POST', signal, redirect: 'error', credentials: 'same-origin',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json', [DUPLICATE_CHECK_START_HEADER]: DUPLICATE_CHECK_START_HEADER_VALUE },

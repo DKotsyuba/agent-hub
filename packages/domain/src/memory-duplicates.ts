@@ -5,7 +5,7 @@
  * check (`duplicate_check_start`) through {@link DUPLICATE_CHECK_START_PATH}, offered only while the resident reports `can_start`.
  */
 import { API_PREFIX, resourceId } from './common.ts';
-import { array, bool, count, invalid, matching, nullable, number, object, oneOf, text, type Decoded } from './schema.ts';
+import { array, bool, count, invalid, matching, nullable, number, object, oneOf, optional, text, type Decoded } from './schema.ts';
 
 /** How far two blocks may differ: identical, identical up to names and literals, or whole functions that differ in a few lines. */
 export const DUPLICATE_MODES = ['exact', 'renamed', 'near'] as const;
@@ -16,6 +16,11 @@ export type DuplicateMode = (typeof DUPLICATE_MODES)[number];
 export const DUPLICATE_CORPORA = ['code', 'docs'] as const;
 /** One semantic corpus. */
 export type DuplicateCorpus = (typeof DUPLICATE_CORPORA)[number];
+
+/** A semantic check can cover one corpus or both in a single job. */
+export const duplicateCheckCorpus = oneOf(...DUPLICATE_CORPORA, 'all');
+/** The corpus scope of a check or start request. */
+export type DuplicateCheckCorpus = Decoded<typeof duplicateCheckCorpus>;
 
 /**
  * The resident's check rubric. `same_logic_rewrite` and `near_copy` are real unification candidates; the other three are
@@ -125,7 +130,7 @@ export type DuplicateCheckAgent = Decoded<typeof duplicateCheckAgent>;
 
 /** The latest semantic check: when, with which models, how many pairs are labelled and the label counts. Times are epoch milliseconds. */
 export const duplicateCheck = object({
-  corpus: oneOf(...DUPLICATE_CORPORA), status: duplicateCheckStatus, startedAtMs: nullable(count), finishedAtMs: nullable(count),
+  corpus: duplicateCheckCorpus, status: duplicateCheckStatus, startedAtMs: nullable(count), finishedAtMs: nullable(count),
   models: array(text), pairs: count, batches: count, labelled: count,
   counts: array(object({ label: text, count })),
   /** Share of labelled pairs that are `same_logic_rewrite` or `near_copy`, 0 to 1; null before any label. */
@@ -134,21 +139,24 @@ export const duplicateCheck = object({
 });
 export type DuplicateCheck = Decoded<typeof duplicateCheck>;
 
-/** One labelled pair with the judge's confidence (1 to 3) and its reason. */
+/** One labelled pair with the judge's confidence (1 to 3), its reason and its source corpus when reported. */
 export const duplicateResult = object({
   rank: count, similarity: number, crossRepo: bool, a: duplicateSide, b: duplicateSide,
-  label: text, confidence: nullable(count), reason: text,
+  corpus: optional(oneOf(...DUPLICATE_CORPORA)), label: text, confidence: nullable(count), reason: text,
 });
 export type DuplicateResult = Decoded<typeof duplicateResult>;
 
 /**
  * The latest check and one page of its labelled pairs; `check` is null before the first check. `lastCompleted` is the latest
- * finished check (`done` or `failed`), null when none finished or the resident does not report it. `canStart` mirrors the
+ * successful check (`done`), null when none finished or the resident does not report it. `canStart` mirrors the
  * resident's `can_start` (job opted in, socket caller allowed, nothing active) and is false whenever the resident omits it, so an
- * older resident stays read-only.
+ * older resident stays read-only. Combined checks use corpus `all` in both check aliases. When the resident reports
+ * per-corpus history, `completedByCorpus` holds the newest successful check for each corpus, including single-corpus jobs.
  */
 export const memoryDuplicateCheck = object({
   workspace: resourceId, support: duplicateSupport, check: nullable(duplicateCheck), lastCompleted: nullable(duplicateCheck), canStart: bool,
+  supportsCombined: optional(bool),
+  completedByCorpus: optional(object({ code: nullable(duplicateCheck), docs: nullable(duplicateCheck) })),
   total: count, results: array(duplicateResult), next: nullable(duplicateCursor),
 });
 export type MemoryDuplicateCheck = Decoded<typeof memoryDuplicateCheck>;
@@ -160,19 +168,19 @@ export const DUPLICATE_CHECK_START_PATH = `${API_PREFIX}/memory/duplicates/check
 export const DUPLICATE_CHECK_START_HEADER = 'X-Agent-Hub-Duplicates';
 export const DUPLICATE_CHECK_START_HEADER_VALUE = '1';
 
-/** A validated start request: exactly the workspace and the corpus, no pair limit (the resident's default applies). */
-export interface DuplicateCheckStartRequest { workspace: string; corpus: DuplicateCorpus }
+/** A validated start request: exactly the workspace and a single or combined corpus, no pair limit (the resident's default applies). */
+export interface DuplicateCheckStartRequest { workspace: string; corpus: DuplicateCheckCorpus }
 
 /** Parses the start body `{workspace, corpus}`; any other field, a missing field or an unknown corpus is refused. */
 export function duplicateCheckStartRequest(value: unknown): DuplicateCheckStartRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid('$', 'object');
   const fields = value as Record<string, unknown>;
   for (const key of Object.keys(fields)) if (key !== 'workspace' && key !== 'corpus') invalid('$.' + key, 'no such field');
-  return { workspace: resourceId(fields.workspace, '$.workspace'), corpus: oneOf(...DUPLICATE_CORPORA)(fields.corpus, '$.corpus') };
+  return { workspace: resourceId(fields.workspace, '$.workspace'), corpus: duplicateCheckCorpus(fields.corpus, '$.corpus') };
 }
 
 /** Accepted start (HTTP 202): the check the resident recorded, usually `starting`. Progress is read through the check route. */
-export const duplicateCheckStarted = object({ workspace: resourceId, corpus: oneOf(...DUPLICATE_CORPORA), check: duplicateCheck });
+export const duplicateCheckStarted = object({ workspace: resourceId, corpus: duplicateCheckCorpus, check: duplicateCheck });
 export type DuplicateCheckStarted = Decoded<typeof duplicateCheckStarted>;
 
 /**

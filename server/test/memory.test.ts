@@ -161,15 +161,20 @@ const resident = (request: Record<string, any>) => {
   return { version: 1, error: 'invalid_workspace' };
 };
 
-test('document HTTP reads retain list filters, revisions and Markdown frames larger than 64 KiB', async () => {
-  const markdown = '\n'.repeat(60 * 1024);
+test('document HTTP reads preserve the full original UTF-8 Markdown and reject incomplete or mismatched detail frames', async () => {
+  const markdown = '<!-- исходник 🌍 -->\r\n' + '\n'.repeat(60 * 1024) + '\n**tail**  \n';
+  let cursor: string | null = null;
+  let archiveRevision = 1;
+  const warning = { issue: 12, possible: false, target: 'dataset:v7', reason: 'Missing rows',
+    trace: [{ source: 'note-201@2', kind: 'source', target: 'dataset:v7' }] };
+  const archivedWarning = { ...warning, possible: true, trace: [{ ...warning.trace[0], source: 'note-201@1' }] };
   const item = { id: 'note-201', title: 'Release checklist', kind: 'plan', status: 'current',
-    summary: 'Service checks', labels: ['release'], revision: 2, updated_at: 1000 };
+    summary: 'Service checks', labels: ['release'], revision: 2, updated_at: 1000, dependency_warnings: [warning] };
   const fake = await fakeResident(request => {
     const data = request.method === 'document_list' ? { items: [item], total: 2, cursor: 'o2' }
       : request.method === 'document_get' ? { ...item, markdown, outline: [], backlinks: [], revisions: [] }
-      : { id: item.id, revision: 1, title: item.title, markdown };
-    return { version: 1, result: { text: 'Documents', cursor: null, data } };
+      : { id: item.id, revision: archiveRevision, title: item.title, markdown, dependency_warnings: [archivedWarning] };
+    return { version: 1, result: { text: 'Documents', cursor, data } };
   });
   try {
     const memory = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: [] }));
@@ -180,15 +185,32 @@ test('document HTTP reads retain list filters, revisions and Markdown frames lar
     };
     const list = API_RESPONSES.memoryDocuments(await get('?workspace=canary-main&label=release&kind=plan&status=current&after=o1'));
     assert.equal(list.data?.cursor, 'o2');
+    assert.deepEqual(list.data?.items[0].dependency_warnings, [warning]);
     const current = API_RESPONSES.memoryDocument(await get('/note-201?workspace=canary-main'));
     assert.equal(current.data?.markdown, markdown);
+    assert.deepEqual(current.data?.dependency_warnings, [warning]);
     const archive = API_RESPONSES.memoryDocumentRevision(await get('/note-201/revisions/1?workspace=canary-main'));
     assert.equal(archive.data?.markdown, markdown);
+    assert.deepEqual(archive.data?.dependency_warnings, [archivedWarning]);
     assert.deepEqual(fake.requests.map(request => [request.method, request.arguments, request.cursor]), [
       ['document_list', { limit: 20, kind: 'plan', status: 'current', label: 'release' }, 'o1'],
       ['document_get', { id: 'note-201' }, undefined],
       ['document_revision', { id: 'note-201', revision: 1 }, undefined],
     ]);
+    const currentPath = '/note-201?workspace=canary-main';
+    const archivePath = '/note-201/revisions/1?workspace=canary-main';
+    cursor = 'unexpected-continuation';
+    const partial = API_RESPONSES.memoryDocument(await get(currentPath));
+    const partialArchive = API_RESPONSES.memoryDocumentRevision(await get(archivePath));
+    for (const result of [partial, partialArchive]) {
+      assert.equal(result.data, null);
+      assert.equal(result.observations[0].outcome, 'invalid');
+    }
+    cursor = null;
+    archiveRevision = 2;
+    const mismatched = API_RESPONSES.memoryDocumentRevision(await get(archivePath));
+    assert.equal(mismatched.data, null);
+    assert.equal(mismatched.observations[0].outcome, 'invalid');
   } finally { await fake.close(); }
 });
 

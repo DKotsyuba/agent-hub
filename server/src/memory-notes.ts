@@ -5,7 +5,7 @@
  * `ack`, nothing else. A resident older than 0.8.0 closes the connection on the unknown note methods while its
  * status still reads; that combination is reported as `unsupported`, never as an empty list.
  */
-import type { MemoryNotesDigest, MemoryNotesPage, MemoryNotesSummary, NoteAnchor, NoteDetail, NoteItem } from '@agent-hub/domain';
+import { dependencyWarning, type MemoryNotesDigest, type MemoryNotesPage, type MemoryNotesSummary, type NoteAnchor, type NoteDetail, type NoteItem } from '@agent-hub/domain';
 import { block, clean, code, record, str, whole } from './memory-text.ts';
 
 /** A note body is at most 4000 bytes in the resident; fields, anchors and excerpts are bounded here. */
@@ -21,6 +21,8 @@ export const SHOW_CONCURRENCY = 5;
 const FIELD_NAMES = ['source_hint', 'status', 'decided_by', 'decided_at', 'rationale', 'alternatives', 'strength', 'severity', 'symptom', 'trigger',
   'workaround', 'command', 'verified_at', 'verified_by', 'prereqs', 'priority', 'assignee', 'parent'];
 const FIELD_LINE = new RegExp('^(' + FIELD_NAMES.join('|') + '): ?(.*)$');
+// Experiment fields are recognized only in experiment headers to preserve other note categories.
+const EXPERIMENT_FIELD_LINE = /^(subject|hypothesis|code_version|dataset_id|dataset_version|period_start|period_end|methodology|parameters|metrics|limitations|verdict|market_regime|cost_model): ?(.*)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** One-line history entries the resident prints after the links. */
@@ -31,7 +33,7 @@ function day(value: string | undefined): string | null {
   return value !== undefined && DATE.test(value) ? value : null;
 }
 
-/** Projects the text of `show note-N`; returns null when the page is not a note page. */
+/** Projects the text and category fields of `show note-N`; returns null when the page is not a note page. */
 export function parseNoteShow(page: string): NoteDetail | null {
   const lines = page.split('\n');
   const head = /^note-(\d+) · ([^·]+) · ([^·]+) · rev (\d+)/.exec(lines[0] ?? '');
@@ -54,7 +56,7 @@ export function parseNoteShow(page: string): NoteDetail | null {
     if (line.startsWith('unverified: ')) { detail.unverifiedReason = clean(line.slice(12)); open = null; continue; }
     const stale = /^STALE (\S+)(?: since (\d{4}-\d{2}-\d{2}))?(?:;|$)/.exec(line);
     if (stale) { detail.staleReason = clean(stale[1], 80); detail.staleSince = stale[2] ?? null; open = null; continue; }
-    const field = FIELD_LINE.exec(line);
+    const field = FIELD_LINE.exec(line) ?? (head[2].trim() === 'experiment' ? EXPERIMENT_FIELD_LINE.exec(line) : null);
     if (field) { open = { name: field[1], value: [field[2]] }; fields.push(open); continue; }
     open?.value.push(line);
   }
@@ -100,13 +102,21 @@ export function parseNoteShow(page: string): NoteDetail | null {
 /** The resident's category of long-form documents; Hub lists them only in the Documents view, never as notes. */
 export const DOCUMENT_CATEGORY = 'document';
 
-/** Projects one `note_list` row; null when it carries no usable `note-N` id. */
+/** Projects a `note_list` row, keeping valid warnings and their traces. Returns null without a usable `note-N` id. */
 export function parseNoteRow(raw: unknown): NoteItem | null {
   const row = record(raw);
   const id = str(row.id);
   if (!id || !/^note-\d+$/.test(id)) return null;
   const labels = Array.isArray(row.labels) ? row.labels.filter((label): label is string => typeof label === 'string').slice(0, 12).map(label => clean(label, 40)) : [];
+  const warnings = Array.isArray(row.dependency_warnings) ? row.dependency_warnings.flatMap(rawWarning => {
+    try { return [dependencyWarning(rawWarning)]; }
+    catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      return [];
+    }
+  }) : undefined;
   return {
+    ...(warnings === undefined ? {} : { dependency_warnings: warnings }),
     id, category: str(row.category) ?? 'unknown', state: str(row.state) ?? 'active', title: str(row.title) ?? '', updated: str(row.updated) ?? '',
     author: str(row.author) ?? '', labels, status: str(row.status), stale: str(row.stale), detail: null,
   };

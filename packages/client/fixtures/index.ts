@@ -110,7 +110,7 @@ export function createFixtureFetch(scenario: FixtureScenario): typeof fetch {
     // The one synthetic write: a manual duplicates check start is accepted and changes nothing, so no job ever runs.
     if (request.method === 'POST' && url.pathname === DUPLICATE_CHECK_START_PATH) {
       if (request.headers.get(DUPLICATE_CHECK_START_HEADER) !== DUPLICATE_CHECK_START_HEADER_VALUE) return errorResponse('forbidden');
-      let started: { workspace: string; corpus: 'code' | 'docs' };
+      let started: ReturnType<typeof duplicateCheckStartRequest>;
       try { started = duplicateCheckStartRequest(await request.json()); } catch { return errorResponse('invalid_request'); }
       const check = { ...startingCheck, corpus: started.corpus, startedAtMs: catalog.clockMs };
       return Response.json(duplicateCheckStarted({ ...started, check }), { status: 202, headers });

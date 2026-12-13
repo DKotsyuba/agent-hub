@@ -10,7 +10,8 @@ import { client, errorCode, LiveContext, usePagedRead, useRead } from './data';
 import { readPoolContent, readPoolExport, readPoolRecord, readSessionText } from './content';
 import { activeStatus } from '../live/protocol';
 import { SessionProcesses } from './SessionProcesses';
-import { SessionSubagents } from './SessionSubagents';
+import { SessionContextMeter } from './SessionContext';
+import { SessionSubagents, useSessionSubagents } from './SessionSubagents';
 import { Discussion, Transcript } from './history';
 import { memberTitle, mergeChat, sessionModel, poolTitle, sessionTitle } from './model';
 import { Row, SessionCard } from './lists';
@@ -107,7 +108,7 @@ function InitialTaskProof({ id, execution, capabilities }: { id: string; executi
 type DetailTabs = (tabs: string[], content: ReactNode, badges?: Record<string, number>) => ReactNode;
 
 /** The shell supplies actions and focus while details supply source-reported metadata. */
-export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean; info?: ReactNode }) => ReactNode;
+export type DetailHeading = (name?: string, status?: ReactNode, model?: string, options?: { statusFirst?: boolean; info?: ReactNode; context?: ReactNode }) => ReactNode;
 
 /** Detail tabs of a session, in bar order. */
 const SESSION_TABS = ['history', 'result', 'details', 'processes', 'subagents'];
@@ -125,6 +126,13 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now, subagen
   const read = useRead(id + ':' + execution, signal => client.get('session', { params: { id }, query: { execution }, signal }), `session:${id}:detail`);
   const detail = read.value;
   const session = detail?.data.session;
+  const selectedExecution = execution ?? session?.execution ?? null;
+  const sessionContext = session?.context;
+  const treeSequence = tab === 'subagents' || sessionContext == null ? session?.sequence ?? null : null;
+  const subagents = useSessionSubagents(id, selectedExecution, treeSequence,
+    !!session && (activeStatus(session.status) || (session.subagents?.active ?? 0) > 0));
+  const treeContext = subagents && 'value' in subagents ? subagents.value.context : null;
+  const context = <SessionContextMeter context={sessionContext} fallback={treeContext} />;
   const info = detail && (tab === 'details' || tab === 'result' && detail.capabilities?.verifiedResult !== 'supported')
     ? <SourceInfo heading={session && sessionTitle(session) || label('Session detail')} items={detail.observations} topic={`session:${id}:detail`} title="Details">
       {tab === 'details' && <>
@@ -141,8 +149,7 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now, subagen
     return <>
       {tab === 'processes' && (!loaded || !row ? <Loading /> : row.sequence === null ? <p>{label('unsupported_capability')}</p> : <SessionProcesses id={id} execution={execution ?? row.execution} sequence={row.sequence} />)}
       {tab === 'subagents' && (!loaded || !row ? <Loading /> : row.sequence === null ? <p>{label('unsupported_capability')}</p>
-        : <SessionSubagents id={id} execution={execution ?? row.execution} sequence={row.sequence} selected={subagent}
-          live={activeStatus(row.status) || (row.subagents?.active ?? 0) > 0} />)}
+        : <SessionSubagents id={id} execution={selectedExecution} selected={subagent} read={subagents} />)}
       {tab === 'history' && <Transcript id={id} execution={execution} />}
       {tab === 'result' && (!loaded ? <Loading /> : loaded.capabilities?.verifiedResult === 'supported' ? <SessionText id={id} execution={execution} initial={false} evidence={[{ title: 'Details', topic: `session:${id}:detail`, items: loaded.observations }]} />
         : <p className="web-warning">{label('unsupported_capability')}</p>)}
@@ -164,7 +171,7 @@ export function SessionDetails({ id, execution, tab, tabs, heading, now, subagen
     </>;
   };
   return <>{heading(session && sessionTitle(session), session && <SessionStatus row={session} now={now} />,
-    session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true, info })}
+    session && [sessionModel(session.model, session.effort), session.runtime].filter(Boolean).join(' · '), { statusFirst: true, info, context })}
     <ReadState read={read} pending={tabs(SESSION_TABS, body(null))}>{loaded => tabs(SESSION_TABS, body(loaded), badges(loaded.data.session))}</ReadState></>;
 }
 

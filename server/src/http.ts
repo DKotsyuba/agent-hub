@@ -28,6 +28,7 @@ import { PriorityError, priorityErrorResponse, type PriorityService } from './pr
 import { PlanError, planErrorResponse, type PlanService } from './plan.ts';
 import { readMemory, type MemoryService } from './memory.ts';
 import { DuplicateStartError, duplicateStartErrorResponse } from './memory-duplicates.ts';
+import { MEMORY_MIGRATION_PATH, MigrationError, migrationErrorResponse, parseMigrationAction, parseMigrationQuery } from './memory-migration.ts';
 import { MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, parseSettingsRequest, SettingsError, settingsErrorResponse } from './settings.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
@@ -170,6 +171,13 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
   }
 
+  /** Applies the private Memory mutation authority and duplicate-action header before parsing the bounded body. */
+  async function duplicateActionBody(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<unknown> {
+    const origin = request.headers.get('origin');
+    if (origin && !managementOrigin(origin, host, transport)) throw new HubError('forbidden');
+    return mutationBody(request, url, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, !!options.memory);
+  }
+
   /**
    * Starts one semantic duplicate check on the owner's explicit action, under the Docker action guard: an allowed `Origin`
    * (see `managementOrigin`), a same-origin `Sec-Fetch-Site` when present, `X-Agent-Hub-Duplicates: 1`, JSON with exactly
@@ -177,13 +185,21 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
    * Agent Memory (job opt-in, allowed socket UIDs, one active check); Hub never widens that or retries a start.
    */
   async function duplicateCheckStart(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
-    const origin = request.headers.get('origin');
-    if (origin && !managementOrigin(origin, host, transport)) throw new HubError('forbidden');
-    const body = await mutationBody(request, url, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, !!options.memory);
+    const body = await duplicateActionBody(request, url, host, transport);
     let input;
     try { input = duplicateCheckStartRequest(body); } catch { throw new HubError('invalid_request'); }
     if (shutdown.signal.aborted) throw new HubError('source_unavailable');
     return json(duplicateCheckStarted(await options.memory!.startCheck(input)), 202);
+  }
+
+  /** Reads a migration preview or dispatches one explicit scan or apply through the duplicate action guard. */
+  async function memoryMigration(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
+    const input = request.method === 'GET'
+      ? parseMigrationQuery(url.searchParams)
+      : parseMigrationAction(await duplicateActionBody(request, url, host, transport));
+    if (!options.memory) throw new HubError('unsupported_capability');
+    if (shutdown.signal.aborted) throw new HubError('source_unavailable');
+    return json(await options.memory.migration(input, shutdown.signal));
   }
 
   /** Proxies a revisioned settings action under the same request authority as a duplicate-check start. */
@@ -243,7 +259,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return json(redeemRecord(await options.redeem.status(id)));
   }
 
-  /** Counts redeem work against the finite-read limit so a flood cannot queue unbounded Quota sockets. */
+  /** Admits one private route operation against the shared finite-work limit. */
   async function redeemAdmitted(run: () => Promise<Response>): Promise<Response> {
     if (finite >= FINITE_LIMIT) throw new HubError('saturated');
     finite++;
@@ -271,7 +287,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         throw new HubError('invalid_request');
       }
       const url = new URL(request.url);
-      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH;
+      const migration = url.pathname === MEMORY_MIGRATION_PATH;
+      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH || migration;
       if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH || memoryManagement ? 'forbidden' : 'invalid_request');
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
       if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
@@ -283,9 +300,12 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         return await redeemAdmitted(() => planWrite(request, url, action));
       }
       if (memoryManagement) {
+        if (migration && (request.method === 'GET' || request.method === 'POST')) {
+          return await redeemAdmitted(() => memoryMigration(request, url, host, transport));
+        }
         if (request.method !== 'POST') {
           const response = errorResponse(new HubError('method_not_allowed'), requestId);
-          response.headers.set('Allow', 'POST');
+          response.headers.set('Allow', migration ? 'GET, POST' : 'POST');
           return response;
         }
         return await redeemAdmitted(() => url.pathname === MEMORY_SETTINGS_PATH
@@ -406,6 +426,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     } catch (error) {
       return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId)
         : error instanceof DuplicateStartError ? duplicateStartErrorResponse(error, requestId)
+          : error instanceof MigrationError ? migrationErrorResponse(error, requestId)
           : error instanceof SettingsError ? settingsErrorResponse(error, requestId) : errorResponse(error, requestId);
     }
     finally { if (admitted) finite--; }

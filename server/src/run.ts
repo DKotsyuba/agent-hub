@@ -1,6 +1,6 @@
 /** Run inventory, transcript windows and proof-checked content. */
 import { runProcesses, runProcessOutput } from '../../packages/domain/src/processes.ts';
-import { projectSubagents, projectSubagentSummary, runSubagents, SUBAGENT_LIMIT } from '../../packages/domain/src/subagents.ts';
+import { projectRootContext, projectSubagents, projectSubagentSummary, runSubagents, SUBAGENT_LIMIT } from '../../packages/domain/src/subagents.ts';
 import { session, type Capabilities, type Session, type SessionHistory } from '@agent-hub/domain';
 import { activeStatus, answerText, collectPages, integer, object, runAgent, runPage, sha256, supportsChunks, text, transcriptPage, type RunAgent, type TranscriptBlock } from '../../src/live/protocol.ts';
 import { groupTranscript } from '../../terminal/src/transcript.ts';
@@ -62,6 +62,7 @@ export function sessionRow(agent: RunAgent): Session {
     progressAtMs: ms(agent.progress), elapsedMs: ms(agent.elapsed), silenceMs: ms(agent.silence), lastAction: text(agent.raw.last_action),
     failureKind: text(agent.raw.failure_kind), failureText: text(agent.raw.failure_text), answerAvailable: agent.answerAvailable,
     subagents: projectSubagentSummary(agent.raw.subagents),
+    context: projectRootContext(agent.raw.context),
   });
 }
 
@@ -465,17 +466,21 @@ export async function sessionProcessOutput(ctx: ReadContext, query: Input<'sessi
 }
 
 /**
- * Reads the native subagent tree of the selected execution. Run answers an unknown method with `unsupported_capability`
+ * Reads the native subagent tree and context history of the selected execution. An unknown method gives `unsupported_capability`
  * (builds before 0.39.6), which the viewer shows as an older Run rather than as an empty tree.
  */
 export async function sessionSubagents(ctx: ReadContext, query: Input<'sessionSubagents'>) {
   const result = await selected(ctx, query);
   if (result.agent.sequence !== query.sequence) throw new HubError('stale_boundary');
-  const envelope = await ctx.read('run.subagents', { agent_id: query.id, sequence: result.agent.sequence, limit: SUBAGENT_LIMIT });
+  const envelope = await ctx.read('run.subagents', {
+    agent_id: query.id, sequence: result.agent.sequence, include_history: true, limit: SUBAGENT_LIMIT,
+  });
   const value = ctx.project(envelope, runSubagents);
   if (value.agent_id !== query.id || value.sequence !== result.agent.sequence) throw new HubError('stale_boundary');
   const after = await selected(ctx, query);
-  if (after.execution !== result.execution || after.agent.sequence !== result.agent.sequence) throw new HubError('stale_boundary');
+  if (after.execution !== result.execution || after.agent.sequence !== result.agent.sequence ||
+      after.evidence?.storeId !== result.evidence?.storeId ||
+      after.evidence?.selected?.executionRef !== result.evidence?.selected?.executionRef) throw new HubError('stale_boundary');
   const data = projectSubagents(value);
   // Only a tracked tree that is not shortened is the complete list of children; an untracked one says nothing.
   return { data, observations: [observed(envelope, null, coverage('execution', data.tracking !== 'unavailable' && !data.truncated, 'snapshot'))] };

@@ -2,13 +2,14 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowLeft, ChevronDown, Tag, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Download, Tag, X } from 'lucide-react';
 import { documentKinds, documentStatuses, type ApiResponse } from '@agent-hub/domain';
 import { Panel } from '../components/hub-primitives';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { client, useRead } from './data';
+import { DependencyWarningDetails } from './memory-dependency-warnings';
 import { EmptyState } from './empty';
 import { Link, ReadState, SegmentedFilter, useWebText } from './ui';
 
@@ -98,13 +99,53 @@ export function DocumentBody({ workspace, markdown, outline = [], section }: {
   </article>;
 }
 
-/** Read one archived version, preserving the link back to the current document. */
+type MarkdownSnapshot = Pick<Document, 'id' | 'revision' | 'markdown'>;
+
+/** Save the source of the rendered revision with a filename derived from its validated ID and revision. */
+function DocumentDownload({ snapshot }: { snapshot: MarkdownSnapshot }) {
+  const { label } = useWebText();
+  const [failed, setFailed] = useState(false);
+
+  /** Create the file on the user's click and release the object URL after the browser can consume it. */
+  function download() {
+    setFailed(false);
+    const anchor = document.createElement('a');
+    let url: string | undefined;
+    try {
+      url = URL.createObjectURL(new Blob([snapshot.markdown], { type: 'text/markdown;charset=utf-8' }));
+      anchor.href = url;
+      anchor.download = snapshot.id + '-rev' + snapshot.revision + '.md';
+      anchor.hidden = true;
+      document.body.append(anchor);
+      anchor.click();
+    } catch {
+      setFailed(true);
+    } finally {
+      anchor.remove();
+      const objectUrl = url;
+      if (objectUrl) window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+  }
+
+  return <>
+    <Button type="button" variant="outline" size="sm" onClick={download}>
+      <Download aria-hidden="true" />{label('Download .md')}
+    </Button>
+    {failed && <span className="web-muted" role="alert">{label('Document download failed')}</span>}
+  </>;
+}
+
+/** Read one archived version and its own dependency warnings. */
 function ArchivedDocument({ workspace, id, revision }: { workspace: string; id: string; revision: number }) {
   const { label } = useWebText();
   const read = useRead(JSON.stringify(['document-revision', workspace, id, revision]), signal =>
     client.get('memoryDocumentRevision', { params: { id, revision: String(revision) }, query: { workspace }, signal }));
   return <ReadState read={read}>{({ data }) => data ? <>
-    <h3 className="memory-document-archived-title">{data.title}</h3>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="memory-document-archived-title">{data.title}</h3>
+      <DocumentDownload key={JSON.stringify([workspace, data.id, data.revision])} snapshot={data} />
+    </div>
+    <DependencyWarningDetails warnings={data.dependency_warnings} />
     <DocumentBody workspace={workspace} markdown={data.markdown} />
   </> : <p role="status">{label('Document unavailable')}</p>}</ReadState>;
 }
@@ -238,7 +279,10 @@ export function DocumentArticle({ workspace, data, section, revision, archive }:
   const { active, select } = useActiveSection(data.outline, section, outlined);
   return <div className="memory-document-page">
     <header className="memory-document-header">
-      <BackLink workspace={workspace} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BackLink workspace={workspace} />
+        {!revision && <DocumentDownload key={JSON.stringify([workspace, id, data.revision])} snapshot={data} />}
+      </div>
       <h2>{data.title}</h2>
       <DocumentMeta data={data} />
       {data.summary && <p className="memory-document-lede">{data.summary}</p>}
@@ -269,7 +313,10 @@ export function DocumentArticle({ workspace, data, section, revision, archive }:
           <p className="memory-document-notice" role="status">{label('Archived version notice').replace('{revision}', String(revision))}
             {' '}<Link href={documentHref(workspace, id)}>{label('Current version')}</Link></p>
           {archive}
-        </> : <DocumentBody workspace={workspace} markdown={data.markdown} outline={data.outline} section={section} />}
+        </> : <>
+          <DependencyWarningDetails warnings={data.dependency_warnings} />
+          <DocumentBody workspace={workspace} markdown={data.markdown} outline={data.outline} section={section} />
+        </>}
       </div>
     </div>
   </div>;
@@ -291,7 +338,7 @@ function DocumentDetail({ workspace, id, section, revision }: { workspace: strin
   </section>;
 }
 
-/** One list row: title and status first, then the summary and a quiet metadata line. */
+/** One list row: title and status first, then the summary, metadata and a separate warnings disclosure. */
 export function DocumentRow({ workspace, item }: { workspace: string; item: DocumentItem }) {
   const { label, clock } = useWebText();
   return <li><Link href={documentHref(workspace, item.id)} className="memory-document-row">
@@ -305,7 +352,7 @@ export function DocumentRow({ workspace, item }: { workspace: string; item: Docu
       {item.labels.map(tag => <span key={tag} className="memory-document-label">{tag}</span>)}
       <span className="memory-document-updated">{clock(item.updated_at)}</span>
     </span>
-  </Link></li>;
+  </Link><DependencyWarningDetails warnings={item.dependency_warnings} /></li>;
 }
 
 /** The list, or the matching state: documents unsupported by the resident, unavailable, absent, or filtered away. */

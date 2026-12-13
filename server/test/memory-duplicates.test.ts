@@ -190,15 +190,15 @@ const wireCheck = (status: string, corpus = 'code') => ({ id: 7, corpus, status,
   precision: status === 'done' ? 0.333 : null, agents: [{ agent_id: 'ag-canary', batch: 1, pairs: 12, model: 'canary/model-a', status, error: null }], refusals: [], error: null });
 
 /**
- * A resident that publishes `can_start` (the agreed contract) and answers `duplicate_check_start` with `start`. It never runs
- * anything: the start reply is a recorded, synthetic page.
+ * A synthetic resident that can advertise combined support and start eligibility, and can return a canned start reply.
  */
-function startResident(options: { canStart?: boolean | 'absent'; active?: string | null; start?: unknown } = {}) {
+function startResident(options: { canStart?: boolean | 'absent'; active?: string | null; supportsCombined?: boolean; start?: unknown } = {}) {
   return (request: Record<string, any>): unknown => {
     const page = (data: unknown) => ({ version: 1, result: { text: 'x\n', cursor: null, data } });
     if (request.method === 'duplicate_check') {
       return page({ workspace: 'canary-main', total: 0, results: [], check: options.active ? wireCheck(options.active) : null, last_completed: wireCheck('done'),
-        ...(options.canStart === 'absent' ? {} : { can_start: options.canStart ?? true }) });
+        ...(options.canStart === 'absent' ? {} : { can_start: options.canStart ?? true }),
+        ...(options.supportsCombined === undefined ? {} : { supports_combined: options.supportsCombined }) });
     }
     if (request.method === 'duplicate_check_start') return options.start ?? page({ check: wireCheck('starting', request.arguments.corpus) });
     return { version: 1, error: 'unsupported_method' };
@@ -244,6 +244,55 @@ test('an explicit guarded POST starts one check after a fresh can_start read', a
       ['duplicate_check', {}, { workspace: 'canary-main' }],
       ['duplicate_check_start', { corpus: 'docs' }, { workspace: 'canary-main' }],
     ]);
+  } finally { await fake.close(); }
+});
+
+test('combined history, aliases and result corpus are projected from the read without starting a job', async () => {
+  const aggregate = wireCheck('done', 'all');
+  const emptyCode = { ...wireCheck('done'), pairs: 0, batches: 0, labelled: 0, counts: {}, precision: null, agents: [] };
+  const fake = await serveResident(() => ({ version: 1, result: { text: '', cursor: null, data: {
+    supports_combined: true, can_start: true, check: aggregate, last_completed: aggregate,
+    completed_by_corpus: { code: emptyCode, docs: wireCheck('done', 'docs') },
+    results: [{ rank: 1, corpus: 'docs', similarity: 0.9, a: side('a'), b: side('b'), label: 'near_copy' }],
+  } } }));
+  try {
+    const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main'] }));
+    const { data } = API_RESPONSES.memoryDuplicateCheck((await route(service, '/api/v1/memory/duplicates/check?workspace=canary-main')).body);
+    assert.deepEqual([data?.supportsCombined, data?.check?.corpus, data?.lastCompleted?.corpus], [true, 'all', 'all']);
+    assert.deepEqual([data?.completedByCorpus?.code?.status, data?.completedByCorpus?.code?.pairs, data?.completedByCorpus?.docs?.corpus], ['done', 0, 'docs']);
+    assert.equal(data?.results[0]?.corpus, 'docs');
+    assert.deepEqual(methods(fake), ['duplicate_check']);
+  } finally { await fake.close(); }
+});
+
+test('one combined start requires fresh resident support even before the first check', async () => {
+  for (const supportsCombined of [undefined, false, true]) {
+    const fake = await serveResident(startResident(supportsCombined === undefined ? {} : { supportsCombined }));
+    try {
+      const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main'] }));
+      const { status, body } = await route(service, START, startInit({ workspace: 'canary-main', corpus: 'all' }));
+      if (supportsCombined) {
+        assert.equal(status, 202);
+        assert.equal(duplicateCheckStarted(body).check.corpus, 'all');
+        assert.deepEqual(methods(fake), ['duplicate_check', 'duplicate_check_start']);
+        assert.deepEqual(fake.requests[1].arguments, { corpus: 'all' });
+      } else {
+        assert.deepEqual([status, body.error.code], [422, 'unsupported_capability']);
+        assert.deepEqual(methods(fake), ['duplicate_check']);
+      }
+    } finally { await fake.close(); }
+  }
+});
+
+test('a combined start with no candidates returns the resident refusal without resending', async () => {
+  const fake = await serveResident(startResident({ supportsCombined: true, start: {
+    version: 1, result: { text: '', cursor: null, data: { error: 'no_candidates' } },
+  } }));
+  try {
+    const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main'] }));
+    const { status, body } = await route(service, START, startInit({ workspace: 'canary-main', corpus: 'all' }));
+    assert.deepEqual([status, body.error.code, body.error.retryable], [422, 'check_no_candidates', false]);
+    assert.deepEqual(methods(fake), ['duplicate_check', 'duplicate_check_start']);
   } finally { await fake.close(); }
 });
 

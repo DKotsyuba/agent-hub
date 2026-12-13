@@ -7,7 +7,8 @@
  * `memory.workspaces` list when the resident is unavailable or predates the method), for notes `note_list`, `show` of a
  * `note-N` reference and `review_digest` without `ack`, and for duplicates `duplicate_summary`, `duplicates`,
  * `duplicate_candidates` and `duplicate_check`. The guarded owner routes send `duplicate_check_start` after a fresh
- * `duplicate_check` read reported `can_start: true`, and `workspace_settings` only for an explicitly eligible workspace. Never
+ * `duplicate_check` read reported `can_start: true`. The `workspace_settings` and `markdown_migration` methods require an
+ * explicitly eligible workspace. Migration status is read-only and an apply must match the resident's current plan. Never
  * `refresh`, `register`, `unregister` or any note write. Documents share the resident's note listing but belong to the
  * Documents view: the notes list, its totals, the status counters and the review digest leave them out (see `scanNotes`).
  * The reply is projected into typed DTOs here. A resident older
@@ -23,6 +24,7 @@ import { LINE_LIMIT, clean, code, finite, record, str, whole } from './memory-te
 import { DOCUMENT_CATEGORY, SHOW_CONCURRENCY, dropDocuments, isDocumentRow, mapLimited, noteRows, parseDigest, parseNoteRow, parseNoteShow } from './memory-notes.ts';
 import { exchange, QuotaRedeemError, type QuotaEndpoint } from './redeem.ts';
 import { DuplicateStartError, parseDuplicateCandidates, parseDuplicateCheck, parseDuplicateGroups, parseDuplicateStart, parseDuplicateSummary, unsupportedDuplicates } from './memory-duplicates.ts';
+import { MIGRATION_REPLY_LIMIT, MigrationError, parseMigrationPage, type MigrationArguments, type MigrationPage, type MigrationRequest } from './memory-migration.ts';
 import { parseSettingsSnapshot, settingsRefusal, type SettingsRequest } from './settings.ts';
 
 /** The resident answers within its own read deadline; one status page is small. */
@@ -358,13 +360,14 @@ export class MemoryError extends Error {
 /** One resident page: its text, a continuation and the structured `data` of the notes methods (empty for the others). */
 export interface Reply { text: string; cursor: string | null; data: Record<string, unknown> }
 
-/** Unwraps `{version:1, result|error}`; an unknown version is incompatible, not unavailable. */
-function unwrap(reply: unknown): Reply {
+/** Unwraps the versioned envelope. Structured methods with their own pagination can require an unpaged result. */
+function unwrap(reply: unknown, unpaged = false): Reply {
   const fields = record(reply);
   if (fields.version !== 1) throw new MemoryError('incompatible');
+  if (unpaged && 'error' in fields && (typeof fields.error !== 'string' || 'result' in fields)) throw new MemoryError('invalid');
   if (typeof fields.error === 'string') throw new MemoryError(/^[a-z][a-z0-9_]{0,63}$/.test(fields.error) ? fields.error : 'request_unavailable');
   const result = record(fields.result);
-  if (typeof result.text !== 'string') throw new MemoryError('invalid');
+  if (typeof result.text !== 'string' || unpaged && result.cursor !== undefined && result.cursor !== null) throw new MemoryError('invalid');
   return { text: result.text, cursor: typeof result.cursor === 'string' ? result.cursor : null, data: record(result.data) };
 }
 
@@ -435,10 +438,10 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     try { return { socket: config.socket, uid: (await lstat(config.socket)).uid }; } catch { throw new HubError('source_unavailable'); }
   }
 
-  /** One bounded exchange; transport trouble is a retryable unavailable source. */
-  async function call(config: MemoryConfig, request: Record<string, unknown>, replyLimit?: number): Promise<Reply> {
+  /** One bounded exchange with optional rejection of continuation frames; transport trouble is a retryable unavailable source. */
+  async function call(config: MemoryConfig, request: Record<string, unknown>, replyLimit?: number, unpaged = false): Promise<Reply> {
     const owner = await endpoint(config);
-    try { return unwrap(await exchange(owner, { version: 1, ...request }, timeoutMs, replyLimit)); }
+    try { return unwrap(await exchange(owner, { version: 1, ...request }, timeoutMs, replyLimit), unpaged); }
     catch (error) {
       if (error instanceof QuotaRedeemError) throw new HubError('source_unavailable');
       throw error;
@@ -549,6 +552,34 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     if (config.discoverWorkspaces !== true) return configured.length === 0;
     const { names, discovered } = await workspacesOf(config);
     return (!discovered && names.length === 0) || names.includes(workspace);
+  }
+
+  /** Management routes require a static allowlist entry or a fresh match from opt-in discovery. */
+  async function explicitlyAllowedWorkspace(config: MemoryConfig, workspace: string): Promise<boolean> {
+    return isName(workspace) && (mergeWorkspaces(config.workspaces, []).includes(workspace)
+      || (await workspacesOf(config)).names.includes(workspace));
+  }
+
+  /** Sends one migration action and projects its reply. A lost or invalid mutation reply may hide a completed action. */
+  async function migrationPage(owner: QuotaEndpoint, workspace: string, args: MigrationArguments): Promise<MigrationPage> {
+    const mutating = args.action !== 'status';
+    const request = { version: 1, method: 'markdown_migration', selection: { workspace }, arguments: args };
+    try {
+      const raw = await exchange(owner, request, mutating ? startTimeoutMs : timeoutMs, MIGRATION_REPLY_LIMIT);
+      const page = parseMigrationPage(workspace, args.action === 'status' ? args.offset : 0, unwrap(raw, true).data);
+      if (args.action === 'apply' && page.plan !== null && page.plan !== args.plan) throw new MigrationError('outcome_unknown');
+      return page;
+    } catch (error) {
+      if (error instanceof QuotaRedeemError) {
+        if (mutating && error.failure === 'uncertain') throw new MigrationError('outcome_unknown');
+        throw new HubError(error.failure === 'forbidden' ? 'forbidden' : 'source_unavailable');
+      }
+      if (error instanceof MemoryError && error.code === 'stale_plan') throw new MigrationError('stale_boundary');
+      const malformed = error instanceof MemoryError && (error.code === 'invalid' || error.code === 'incompatible')
+        || error instanceof HubError && error.code === 'invalid_projection';
+      if (mutating && malformed) throw new MigrationError('outcome_unknown');
+      throw error instanceof MigrationError ? error : memoryManagementError(error);
+    }
   }
 
   return {
@@ -662,11 +693,16 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         refused(reply.data);
         return memoryDocuments(reply.data);
       }
+      // Both resident detail methods return the entire source in one frame.
       const reply = query.route === 'memoryDocument'
-        ? await call(config, { selection, method: 'document_get', arguments: { id: query.id } }, DOCUMENT_REPLY_LIMIT)
-        : await call(config, { selection, method: 'document_revision', arguments: { id: query.id, revision: query.revision } }, DOCUMENT_REPLY_LIMIT);
+        ? await call(config, { selection, method: 'document_get', arguments: { id: query.id } }, DOCUMENT_REPLY_LIMIT, true)
+        : await call(config, { selection, method: 'document_revision', arguments: { id: query.id, revision: query.revision } }, DOCUMENT_REPLY_LIMIT, true);
       refused(reply.data);
-      return query.route === 'memoryDocument' ? memoryDocument(reply.data) : memoryDocumentRevision(reply.data);
+      const document = query.route === 'memoryDocument' ? memoryDocument(reply.data) : memoryDocumentRevision(reply.data);
+      if (document.id !== query.id || query.route === 'memoryDocumentRevision' && document.revision !== query.revision) {
+        throw new MemoryError('invalid');
+      }
+      return document;
     },
 
     /**
@@ -719,7 +755,8 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     /**
      * Starts one semantic check on an explicit owner POST; the HTTP layer has already applied the mutation guard. A fresh
      * `duplicate_check` read must report `can_start: true` first, so a resident that predates the flag (or reports false) never
-     * receives `duplicate_check_start`. The start is sent once: a reply lost after sending is `outcome_unknown`, never a retry.
+     * receives `duplicate_check_start`. A combined start also requires `supports_combined: true` on that read. The start is
+     * sent once. A reply lost after sending is `outcome_unknown`.
      * Every refusal keeps a safe code; the resident's message and agent ids never leave the server.
      */
     async startCheck(input: DuplicateCheckStartRequest): Promise<DuplicateCheckStarted> {
@@ -733,7 +770,9 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         refused(current.data);
       } catch (error) { throw memoryManagementError(error); }
       const view = parseDuplicateCheck(input.workspace, current.data, null);
-      if (typeof current.data.can_start !== 'boolean') throw new HubError('unsupported_capability');
+      if (typeof current.data.can_start !== 'boolean' || (input.corpus === 'all' && view.supportsCombined !== true)) {
+        throw new HubError('unsupported_capability');
+      }
       if (!view.canStart) {
         const active = view.check?.status === 'starting' || view.check?.status === 'running';
         audit(input, active ? 'check_busy' : 'check_not_startable');
@@ -767,14 +806,29 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       }
     },
 
+    /**
+     * Reads status or runs one explicitly requested action. Recheck the plan with the same trusted endpoint before apply.
+     * The resident still owns the atomic stale-plan check because its state can change between the two requests.
+     */
+    async migration({ workspace, ...args }: MigrationRequest, signal: AbortSignal): Promise<MigrationPage> {
+      const config = await resolve();
+      if (!config) throw new HubError('source_unavailable');
+      if (!await explicitlyAllowedWorkspace(config, workspace)) throw new HubError('not_found');
+      const owner = await endpoint(config);
+      if (signal.aborted) throw new HubError('source_unavailable');
+      if (args.action === 'apply') {
+        const current = await migrationPage(owner, workspace, { action: 'status', offset: 0 });
+        if (current.state !== 'ready' || !current.can_apply || current.plan !== args.plan) throw new MigrationError('stale_boundary');
+        if (signal.aborted) throw new HubError('source_unavailable');
+      }
+      return migrationPage(owner, workspace, args);
+    },
+
     /** Sends one settings action after a static allowlist match or a fresh opt-in discovery match. */
     async settings({ workspace, ...args }: SettingsRequest) {
       const config = await resolve();
       if (!config) throw new HubError('source_unavailable');
-      const configured = mergeWorkspaces(config.workspaces, []);
-      if (!isName(workspace) || (!configured.includes(workspace) && !(await workspacesOf(config)).names.includes(workspace))) {
-        throw new HubError('not_found');
-      }
+      if (!await explicitlyAllowedWorkspace(config, workspace)) throw new HubError('not_found');
 
       try {
         const reply = await call(config, { method: 'workspace_settings', selection: { workspace }, arguments: args });

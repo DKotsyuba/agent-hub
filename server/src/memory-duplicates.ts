@@ -10,7 +10,7 @@
  * before it leaves the server.
  */
 import {
-  DUPLICATE_CHECK_START_ERROR_STATUS, type DuplicateCheckStartErrorCode, type DuplicateCheckStarted, DUPLICATE_COPIES_SHOWN, DUPLICATE_CORPORA, DUPLICATE_MODES, type DuplicateCheck, type DuplicateCorpus, type DuplicateCopy, type DuplicateCounts,
+  DUPLICATE_CHECK_START_ERROR_STATUS, type DuplicateCheckStartErrorCode, type DuplicateCheckStarted, DUPLICATE_COPIES_SHOWN, DUPLICATE_CORPORA, DUPLICATE_MODES, type DuplicateCheck, type DuplicateCheckCorpus, type DuplicateCorpus, type DuplicateCopy, type DuplicateCounts,
   type DuplicateGroup, type DuplicateMode, type DuplicatePair, type DuplicateResult, type DuplicateSide, type DuplicateSummary, type DuplicateTrendPoint,
   type MemoryDuplicateCandidates, type MemoryDuplicateCheck, type MemoryDuplicateGroups, type MemoryDuplicates,
 } from '@agent-hub/domain';
@@ -134,10 +134,10 @@ export function parseDuplicateCandidates(workspace: string, corpus: DuplicateCor
   };
 }
 
-/** Projects one `duplicate_check` view; null when it carries no usable corpus or status. */
+/** Projects a single-corpus or aggregate check view, or null when the corpus or status is unreadable. */
 export function checkOf(raw: unknown): DuplicateCheck | null {
   const fields = record(raw);
-  const corpus = corpusOf(fields.corpus);
+  const corpus = fields.corpus === 'all' ? fields.corpus : corpusOf(fields.corpus);
   const status = fields.status;
   if (!corpus || (status !== 'starting' && status !== 'running' && status !== 'done' && status !== 'failed')) return null;
   const rubric = ['same_logic_rewrite', 'near_copy', 'template_fork', 'wrapper_or_stub', 'same_topic_only'];
@@ -159,14 +159,15 @@ export function checkOf(raw: unknown): DuplicateCheck | null {
   };
 }
 
-/** Projects one labelled pair; null when its pair or label is unreadable. */
+/** Projects one labelled pair with its source corpus when supplied, or null when its pair or label is unreadable. */
 function resultOf(raw: unknown): DuplicateResult | null {
   const fields = record(raw);
   const pair = pairOf(fields);
   const label = str(fields.label);
   if (!pair || !label) return null;
   const confidence = whole(fields.confidence);
-  return { ...pair, label: clean(label, 40), confidence: confidence !== null && confidence >= 1 && confidence <= 3 ? confidence : null, reason: clean(typeof fields.reason === 'string' ? fields.reason : '', REASON_LIMIT) };
+  const corpus = corpusOf(fields.corpus);
+  return { ...pair, ...(corpus ? { corpus } : {}), label: clean(label, 40), confidence: confidence !== null && confidence >= 1 && confidence <= 3 ? confidence : null, reason: clean(typeof fields.reason === 'string' ? fields.reason : '', REASON_LIMIT) };
 }
 
 /** An optional check view: null when absent, a protocol error when present but unreadable. */
@@ -177,15 +178,30 @@ function optionalCheck(raw: unknown, field: string): DuplicateCheck | null {
   return check;
 }
 
+/** Projects a successful per-corpus history entry, requiring an explicit null when none exists. */
+function completedCheck(raw: unknown, corpus: DuplicateCorpus): DuplicateCheck | null {
+  if (raw === null) return null;
+  const check = checkOf(raw);
+  if (check?.status !== 'done' || check.corpus !== corpus) throw new TypeError('completed check for ' + corpus);
+  return check;
+}
+
 /**
  * Projects `duplicate_check` data; `check` is null before the first check, `lastCompleted` null when no check finished or the
- * resident predates the field, and `canStart` true only for the resident's literal `can_start: true`.
+ * resident predates the field, and `canStart` true only for the resident's literal `can_start: true`. Combined support and
+ * successful per-corpus history are included when advertised.
  */
 export function parseDuplicateCheck(workspace: string, data: Record<string, unknown>, cursor: string | null): MemoryDuplicateCheck {
   const check = optionalCheck(data.check, 'duplicate check');
   const lastCompleted = optionalCheck(data.last_completed, 'last completed check');
   const results = (Array.isArray(data.results) ? data.results : []).slice(0, ROWS).flatMap(raw => { const result = resultOf(raw); return result ? [result] : []; });
-  return { workspace, support: 'ok', check, lastCompleted, canStart: data.can_start === true, total: whole(data.total) ?? results.length, results, next: cursor };
+  const view: MemoryDuplicateCheck = { workspace, support: 'ok', check, lastCompleted, canStart: data.can_start === true, total: whole(data.total) ?? results.length, results, next: cursor };
+  if (typeof data.supports_combined === 'boolean') view.supportsCombined = data.supports_combined;
+  if (data.completed_by_corpus !== undefined) {
+    const history = record(data.completed_by_corpus);
+    view.completedByCorpus = { code: completedCheck(history.code, 'code'), docs: completedCheck(history.docs, 'docs') };
+  }
+  return view;
 }
 
 /** A page of a workspace whose resident predates the duplicate methods. */
@@ -217,11 +233,11 @@ const START_REFUSALS: Record<string, DuplicateCheckStartErrorCode> = {
 /**
  * Projects a `duplicate_check_start` reply that the resident answered with a page: the recorded check, or the refusal as a
  * {@link DuplicateStartError}. A refusal code this release does not know still means "not started"; a success page whose
- * check is unreadable may have started one, so it is an unknown outcome.
+ * check is unreadable or is not combined after an `all` request may have started a job, so it is an unknown outcome.
  */
-export function parseDuplicateStart(workspace: string, corpus: DuplicateCorpus, data: Record<string, unknown>): DuplicateCheckStarted {
+export function parseDuplicateStart(workspace: string, corpus: DuplicateCheckCorpus, data: Record<string, unknown>): DuplicateCheckStarted {
   if (data.error !== undefined && data.error !== null) throw new DuplicateStartError(typeof data.error === 'string' ? START_REFUSALS[data.error] ?? 'check_not_startable' : 'check_not_startable');
   const check = checkOf(data.check);
-  if (check === null) throw new DuplicateStartError('outcome_unknown');
+  if (check === null || (corpus === 'all' && check.corpus !== 'all')) throw new DuplicateStartError('outcome_unknown');
   return { workspace, corpus: check.corpus, check };
 }

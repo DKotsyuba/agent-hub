@@ -221,3 +221,22 @@ test('every Notes string has a Russian and an English entry and both catalogs in
     assert.ok(keys.length > 0, key);
   }
 });
+
+test('experiment warning badges coexist with note state and traces stay readable when the body is unavailable', () => {
+  const item = {
+    ...row('note-31'), id: 'note-81', category: 'experiment', state: 'unverified', detail: null,
+    dependency_warnings: [
+      { issue: 23, possible: true, target: 'dataset:v3', reason: 'Version may be affected', trace: [] },
+      { issue: 24, possible: false, target: 'dataset:v2', reason: 'Missing rows',
+        trace: [{ source: 'note-81@2', kind: 'source', target: 'dataset:v2' }] },
+    ],
+  };
+  const en = render(<NoteRow item={item} now={now} showCategory />, 'en');
+  assert.match(text(en), /experiment.*Unverified.*Confirmed dependency issue.*Possible dependency issue/i);
+  assert.match(en, /<\/summary>.*aria-label="Dependency warnings".*Missing rows/);
+  assert.match(text(en), /note-81@2 · source → dataset:v2/);
+  const ru = render(<NoteRow item={item} now={now} showCategory />);
+  assert.match(ru, /Подтверждённая проблема с зависимостью/);
+  assert.match(ru, /Возможная проблема с зависимостью/);
+  assert.match(ru, /aria-label="Цепочка зависимостей"/);
+});

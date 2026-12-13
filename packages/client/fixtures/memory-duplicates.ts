@@ -156,7 +156,7 @@ function checkPage(query: Extract<Query, { route: 'memoryDuplicateCheck' }>, sce
   const all = results().filter(result => query.label === null || result.label === query.label);
   const offset = offsetOf(query.after);
   const end = offset + PAGE;
-  return { workspace: query.workspace, support: 'ok', check: check(clockMs), lastCompleted: check(clockMs), canStart: true, total: all.length, results: all.slice(offset, end), next: end < all.length ? cursor(end) : null };
+  return { workspace: query.workspace, support: 'ok', check: check(clockMs), lastCompleted: check(clockMs), supportsCombined: true, completedByCorpus: { code: check(clockMs), docs: null }, canStart: true, total: all.length, results: all.slice(offset, end), next: end < all.length ? cursor(end) : null };
 }
 
 /** Answers the four duplicate routes: a populated workspace, an empty one still building, an older resident and the usual source scenarios. */

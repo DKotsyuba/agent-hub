@@ -375,3 +375,27 @@ test('the HTTP notes route hides documents and its response decodes through the 
     assert.equal((await route(service, '/api/v1/memory/notes?workspace=canary-main&category=document')).status, 400);
   });
 });
+
+test('experiment notes retain state, fields and dependency traces through the HTTP list', async () => {
+  const base = find('note-31');
+  const item: NoteItem = {
+    ...base, category: 'experiment',
+    dependency_warnings: [{ issue: 19, possible: true, target: 'dataset:v3', reason: 'Possible missing rows',
+      trace: [{ source: 'note-32@2', kind: 'source', target: 'dataset:v3' }] }],
+    detail: { ...base.detail!, fields: [
+      { name: 'metrics', value: '{"returns":{"source":"note-31","value":2}}' },
+      { name: 'subject', value: 'Sample run' },
+    ] },
+  };
+  const fake = await serveResident(notesResident({ notes: [item] }));
+  try {
+    const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: [] }));
+    const response = await route(service, '/api/v1/memory/notes?workspace=canary-main&category=experiment');
+    assert.equal(response.status, 200);
+    const decoded = API_RESPONSES.memoryNotes(response.body).data?.items[0];
+    assert.equal(decoded?.state, item.state);
+    assert.deepEqual(decoded?.dependency_warnings, item.dependency_warnings);
+    assert.deepEqual(decoded?.detail?.fields, item.detail?.fields);
+    assert.deepEqual(fake.requests.map(request => request.method), ['note_list', 'show']);
+  } finally { await fake.close(); }
+});

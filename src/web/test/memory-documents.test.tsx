@@ -100,6 +100,16 @@ function longDocument(count = 12) {
   return { ...base, title: 'Operations handbook', markdown, outline };
 }
 
+test('the download action is localized and the current source action is absent in archive view', () => {
+  const props = { workspace: 'canary-main', data: detail('note-202') };
+  const current = render(<DocumentArticle {...props} />, 'en');
+  assert.match(current, /<button[^>]*type="button"[^>]*>.*Download \.md<\/button>/);
+  assert.match(render(<DocumentArticle {...props} />), /Скачать \.md/);
+  const archive = render(<DocumentArticle {...props} revision={1} archive={<p>Archived body</p>} />, 'en');
+  assert.doesNotMatch(archive, /Download \.md/);
+  assert.match(archive, /Archived body/);
+});
+
 test('the reader starts with the back link and the title once, with no standalone Document heading', () => {
   const html = render(<DocumentArticle workspace="canary-main" data={detail('note-202')} />);
   const back = html.indexOf('memory-document-back');
@@ -199,4 +209,20 @@ test('tab selection keeps only the solid underline: no dotted underline and no f
   assert.match(css, /\.web-stats-tabs a \{ --focus-fill: transparent; \}/);
   assert.match(css, /\.web-stats-tabs a:not\(\[data-state=active\]\):focus-visible::after \{[^}]*height: 2px/);
   assert.doesNotMatch(css, /\.web-stats-tabs a\[data-state=active\]:focus-visible/);
+});
+
+test('dependency details sit beside the row link and current warnings do not carry into archived revisions', () => {
+  const data = {
+    ...detail('note-201'),
+    dependency_warnings: [{ issue: 17, possible: false, target: 'dataset:v7', reason: 'Missing rows',
+      trace: [{ source: 'note-201@2', kind: 'source', target: 'dataset:v7' }] }],
+  };
+  const row = render(<DocumentRow workspace="canary-main" item={data} />, 'en');
+  assert.match(row, /<\/a><details[^>]*><summary>.*Confirmed dependency issue/);
+  assert.match(text(row), /note-201@2 · source → dataset:v7/);
+  const current = render(<DocumentArticle workspace="canary-main" data={data} />);
+  assert.match(current, /Подтверждённая проблема с зависимостью/);
+  const archived = render(<DocumentArticle workspace="canary-main" data={data} revision={1} archive={<p>Archived body</p>} />);
+  assert.match(archived, /Archived body/);
+  assert.doesNotMatch(archived, /Missing rows/);
 });

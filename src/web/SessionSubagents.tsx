@@ -9,6 +9,7 @@ import { Loading } from './loading';
 import { sessionModel } from './model';
 import { pollProcess, type ProcessRead, type Subscribe } from './process-poll';
 import { useVisibleProcessRead } from './ProcessViewer';
+import { SessionContext } from './SessionContext';
 import { Transcript } from './history';
 import { countNodes, subagentTree, treeUsage, usageTotal, type SubagentNode } from './subagent-tree';
 import { Facts, href, Link, Navigation, Text, useWebText } from './ui';
@@ -115,7 +116,7 @@ function Node({ node, selected, hrefFor, select }: {
   </li>;
 }
 
-/** Task, final answer and transcript of one selected child. */
+/** Task, context, final answer and transcript of one selected child. */
 function Detail({ item, byId, hrefFor, transcript }: {
   item: Subagent; byId: ReadonlyMap<string, Subagent>; hrefFor: (id: string | null) => string; transcript: (item: Subagent) => ReactNode;
 }) {
@@ -123,6 +124,7 @@ function Detail({ item, byId, hrefFor, transcript }: {
   return <section className="subagent-detail" aria-labelledby="subagent-detail-title">
     <h2 id="subagent-detail-title">{subagentName(item, label)}</h2>
     <SubagentFacts item={item} byId={byId} hrefFor={hrefFor} />
+    <SessionContext observation={item} />
     <h3 className="subagent-heading">{label('Subagent task')}</h3>
     {item.task ? <Text>{item.task}</Text> : <p className="web-muted">{label('Subagent no task')}</p>}
     {item.task && !item.taskComplete && <p className="web-caution">{label('Subagent text partial')}</p>}
@@ -175,20 +177,27 @@ export function SubagentTreeView({ tree, selected, hrefFor, select, transcript }
   </div>;
 }
 
-/** Reads the tree of the selected execution and keeps the chosen child in the address, beside the execution selection. */
-export function SessionSubagents({ id, execution, sequence, selected, live }: {
-  id: string; execution: string | null; sequence: number; selected: string | null; live: boolean;
+/** Shares one visibility-scoped tree read between the session header and the Subagents tab. */
+export function useSessionSubagents(id: string, execution: string | null, sequence: number | null, live: boolean) {
+  const interval = live ? SUBAGENT_POLL_MS : SUBAGENT_IDLE_MS;
+  const list = useCallback<Subscribe<SubagentTree>>(accept => {
+    if (sequence === null) return () => {};
+    return pollProcess(async signal => {
+      try {
+        const { data } = await client.get('sessionSubagents', { params: { id }, query: { execution, sequence }, signal });
+        return { value: data };
+      } catch (error) { return failure(error); }
+    }, interval, accept);
+  }, [id, execution, sequence, interval]);
+  return useVisibleProcessRead(list, JSON.stringify([id, execution, sequence]));
+}
+
+/** Renders the shared tree read and keeps the chosen child in the address, beside the execution selection. */
+export function SessionSubagents({ id, execution, selected, read }: {
+  id: string; execution: string | null; selected: string | null; read: ProcessRead<SubagentTree> | null;
 }) {
   const { label } = useWebText();
   const go = useContext(Navigation);
-  const interval = live ? SUBAGENT_POLL_MS : SUBAGENT_IDLE_MS;
-  const list = useCallback<Subscribe<SubagentTree>>(accept => pollProcess(async signal => {
-    try {
-      const { data } = await client.get('sessionSubagents', { params: { id }, query: { execution, sequence }, signal });
-      return { value: data };
-    } catch (error) { return failure(error); }
-  }, interval, accept), [id, execution, sequence, interval]);
-  const read = useVisibleProcessRead(list);
   const hrefFor = useCallback((child: string | null) => href('/sessions/' + encodeURIComponent(id) + '/subagents', { execution, subagent: child }), [id, execution]);
   if (!read) return <Loading />;
   if ('error' in read) {
