@@ -4,6 +4,19 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.48] - 2026-12-13
+
+### Changed
+
+- Read notes-only pages, summaries and review digests directly from a compatible Agent Memory resident, including note details in the list response.
+- Share settings validation across the browser and server, and share quota plan and priority transport handling.
+
+## [0.4.47] - 2026-12-13
+
+### Fixed
+
+- Distinguish unsent and refused workspace settings changes from changes whose outcome is unknown. Reload the current revision after an uncertain reply without repeating the change.
+
 ## [0.4.46] - 2026-12-13
 
 ### Fixed
@@ -897,6 +910,8 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.48]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.48
+[0.4.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.47
 [0.4.46]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.46
 [0.4.45]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.45
 [0.4.44]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.44

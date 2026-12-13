@@ -5,7 +5,8 @@
  * `ack`, nothing else. A resident older than 0.8.0 closes the connection on the unknown note methods while its
  * status still reads; that combination is reported as `unsupported`, never as an empty list.
  */
-import { dependencyWarning, type MemoryNotesDigest, type MemoryNotesPage, type MemoryNotesSummary, type NoteAnchor, type NoteDetail, type NoteItem } from '@agent-hub/domain';
+import { dependencyWarning, memoryNotesSummary, noteDetail, type MemoryNotesDigest, type MemoryNotesPage, type MemoryNotesSummary, type NoteAnchor, type NoteDetail, type NoteItem } from '@agent-hub/domain';
+import { HubError } from './errors.ts';
 import { block, clean, code, record, str, whole } from './memory-text.ts';
 
 /** A note body is at most 4000 bytes in the resident; fields, anchors and excerpts are bounded here. */
@@ -132,10 +133,62 @@ export function isDocumentRow(raw: unknown): boolean {
   return record(raw).category === DOCUMENT_CATEGORY;
 }
 
-/** Projects the structured `data` of one `note_list` page; the resident's refusal arrives as `data.error`. */
-export function parseNoteList(workspace: string, query: { state: string; category: string | null }, data: Record<string, unknown>): MemoryNotesPage {
-  const items = noteRows(data).flatMap(raw => { const item = parseNoteRow(raw); return item ? [item] : []; });
-  return { workspace, support: 'ok', state: query.state, category: query.category, total: whole(data.total) ?? items.length, items, next: str(data.cursor) };
+/** Projects the resident's notes-only counters, keeping the absence of a store explicit. */
+export function parseNotesSummary(value: unknown): MemoryNotesSummary | null {
+  if (value === null) return null;
+  let summary: MemoryNotesSummary;
+  try { summary = memoryNotesSummary(value); }
+  catch { throw new HubError('invalid_projection'); }
+  if (summary.categories.some(category => category.name === DOCUMENT_CATEGORY)) throw new HubError('invalid_projection');
+  return { ...summary, oldest: day(summary.oldest ?? undefined),
+    categories: summary.categories.map(category => ({ ...category, name: clean(category.name, 40) })) };
+}
+
+/** Cleans the structured note body and its metadata for display, with the same bounds as legacy notes. */
+function parseStructuredDetail(value: unknown): NoteDetail | null {
+  if (value === null) return null;
+  const detail = noteDetail(value);
+  return {
+    ...detail,
+    createdAt: day(detail.createdAt ?? undefined), updatedAt: day(detail.updatedAt ?? undefined),
+    authorKind: detail.authorKind === null ? null : clean(detail.authorKind, 20),
+    client: detail.client === null ? null : clean(detail.client, 80),
+    repo: detail.repo === null ? null : clean(detail.repo, 80),
+    unverifiedReason: str(detail.unverifiedReason),
+    staleReason: detail.staleReason === null ? null : clean(detail.staleReason, 80),
+    staleSince: day(detail.staleSince ?? undefined),
+    priority: detail.priority === null ? null : clean(detail.priority, FIELD_LIMIT),
+    assignee: detail.assignee === null ? null : clean(detail.assignee, FIELD_LIMIT),
+    parent: detail.parent === null ? null : clean(detail.parent, FIELD_LIMIT),
+    fields: detail.fields.map(({ name, value }) => ({ name: clean(name, 80), value: clean(value, FIELD_LIMIT) })),
+    body: block(detail.body, BODY_LIMIT),
+    anchors: detail.anchors.slice(0, ANCHORS).map(anchor => ({
+      kind: clean(anchor.kind, 40), target: clean(anchor.target, 400), status: clean(anchor.status, 20),
+      symbol: anchor.symbol === null ? null : clean(anchor.symbol, 200),
+      excerpt: anchor.excerpt.slice(0, EXCERPT_LINES).map(code),
+    })),
+    revisions: detail.revisions.slice(0, REVISIONS).map(value => clean(value, 80)),
+    supersededBy: detail.supersededBy && /^note-\d+$/.test(detail.supersededBy) ? detail.supersededBy : null,
+    supersedes: detail.supersedes.filter(id => /^note-\d+$/.test(id)).slice(0, 12),
+  };
+}
+
+/** Projects an exact notes-only page and preserves the resident's opaque continuation. */
+export function parseNoteList(workspace: string, query: { state: string; category: string | null; after: string | null; limit: number },
+  data: Record<string, unknown>): MemoryNotesPage {
+  const { cursor = null, items: rows } = data;
+  const total = whole(data.total);
+  if (!Array.isArray(rows) || rows.length > query.limit || total === null || rows.length > total
+    || cursor !== null && (typeof cursor !== 'string' || !cursor || cursor === query.after)) {
+    throw new HubError('invalid_projection');
+  }
+  const items = rows.map(raw => {
+    const item = parseNoteRow(raw);
+    if (!item || item.category === DOCUMENT_CATEGORY) throw new HubError('invalid_projection');
+    try { return { ...item, detail: parseStructuredDetail(record(raw).detail) }; }
+    catch { throw new HubError('invalid_projection'); }
+  });
+  return { workspace, support: 'ok', state: query.state, category: query.category, total, items, next: cursor };
 }
 
 /**

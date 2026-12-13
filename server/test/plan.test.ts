@@ -98,9 +98,10 @@ test('the list and an audit page are read from Quota unchanged', async () => {
     const audit = planAudit(await (await get(env.http, '/audit?before=40')).json());
     assert.equal(audit.entries[0]!.account, 'claude-acct');
     assert.deepEqual(env.quota.requests[1], { version: 1, method: 'plan_audit', limit: 20, before: 40 });
-    for (const bad of ['?x=1', '/audit?before=abc', '/audit?before=0', '/audit?limit=5', '/other']) {
-      assert.ok([400, 404].includes((await get(env.http, bad)).status), bad);
+    for (const bad of ['?x=1', '/audit?before=abc', '/audit?before=0', '/audit?limit=5', '/audit?before=1&before=2', '/audit?before=1&limit=5']) {
+      assert.equal((await get(env.http, bad)).status, 400, bad);
     }
+    assert.equal((await get(env.http, '/other')).status, 404);
     assert.equal(env.quota.requests.length, 2);
   } finally { await env.close(); }
 });
@@ -151,17 +152,33 @@ test('a stale expected revision is a 409 carrying the current revision and plan'
 
 test('Quota refusals keep their machine codes', async () => {
   for (const [code, status] of [['priority_writes_disabled', 403], ['unauthorized', 403], ['unknown_account', 404], ['request_conflict', 409],
-    ['storage_error', 503], ['invalid_request', 400], ['unsupported_method', 422]] as const) {
+    ['storage_error', 503], ['unknown_provider', 502], ['invalid_request', 400], ['unsupported_method', 422]] as const) {
     const env = await setup(() => ({ version: 1, error: code }));
     try {
       const response = await post(env.http, 'set', { account: 'claude-acct', price_usd: 200, period: 'month', expected_revision: 4 });
       assert.equal(response.status, status, code);
       const error = (await response.json()).error;
-      assert.equal(error.code, code === 'unsupported_method' ? 'unsupported_capability' : code);
+      assert.equal(error.code, code === 'unsupported_method' ? 'unsupported_capability' : status === 502 ? 'invalid_projection' : code);
       assert.equal(error.retryable, code === 'storage_error');
       assert.equal(env.quota.requests.length, 1, 'a refusal is not retried');
     } finally { await env.close(); }
   }
+});
+
+test('malformed reads and uncorrelated writes fail closed without resending the write', async () => {
+  const env = await setup(request => request.method === 'plan_list'
+    ? { version: 1, result: { ...list, plans: null } }
+    : standard({ ...request, account: 'different-account' }));
+  try {
+    const read = await get(env.http);
+    assert.equal(read.status, 502);
+    assert.equal((await read.json()).error.code, 'invalid_projection');
+    const write = await post(env.http, 'clear', { account: 'claude-acct', expected_revision: 4 });
+    assert.equal(write.status, 502);
+    assert.equal((await write.json()).error.code, 'invalid_projection');
+    assert.equal(env.quota.requests.length, 2);
+    assert.equal(JSON.parse(env.lines.at(-1)!).outcome, 'invalid_projection');
+  } finally { await env.close(); }
 });
 
 test('a lost reply is resent once with the same request ID, then reported as unknown', async () => {
@@ -171,7 +188,7 @@ test('a lost reply is resent once with the same request ID, then reported as unk
     const response = await post(env.http, 'clear', { account: 'claude-acct', expected_revision: 4 });
     assert.equal(response.status, 200);
     assert.equal(env.quota.requests.length, 2);
-    assert.equal(env.quota.requests[0]!.request_id, env.quota.requests[1]!.request_id);
+    assert.deepEqual(env.quota.requests[0], env.quota.requests[1]);
   } finally { await env.close(); }
   const lost = await setup(() => 'close');
   try {
