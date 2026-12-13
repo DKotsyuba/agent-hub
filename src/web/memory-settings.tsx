@@ -1,4 +1,6 @@
 /** Workspace quota editor backed by the resident's revision-checked settings endpoint. */
+import { decodeSettingsSnapshot, MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, SETTINGS_LIMIT_MAX, SETTINGS_MIGRATION_HOURS,
+  type SettingsLimits as Limits, type SettingsMutation as Mutation, type SettingsOperation as Request, type SettingsSnapshot as Snapshot } from '@agent-hub/domain';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -11,23 +13,8 @@ const quotas = [
   ['max_live', 'Live notes', 'Активные заметки', 10000],
   ['max_unverified', 'Unverified notes', 'Непроверенные заметки', 3000],
 ] as const;
-const migrationHours = [1, 4, 12, 24, 48, 72];
-const maxLimit = 100000;
-
 type Quota = typeof quotas[number][0];
-type Limits = Record<Quota, number>;
 type Fields = Record<Quota, string>;
-
-/** Server snapshot with per-metric usage and release times as Unix milliseconds. */
-interface Snapshot {
-  workspace: string;
-  revision: string;
-  defaults: Limits;
-  base: Limits;
-  effective: Limits;
-  expires_at_ms: number | null;
-  usage: Limits & { hour_release_ms: number | null; day_release_ms: number | null };
-}
 
 /** A local edit retains the revision of the base from which it was created. */
 interface Draft {
@@ -35,58 +22,38 @@ interface Draft {
   fields: Fields;
 }
 
-type Mutation =
-  | { action: 'save'; limits: Limits }
-  | { action: 'migrate'; hours: number }
-  | { action: 'end' | 'reset' };
-type Request = { action: 'get' } | (Mutation & { revision: string });
+type WriteFailure = 'not_sent' | 'refused' | 'conflict' | 'unknown';
+type WriteResult = WriteFailure | 'reconciled' | 'saved';
+const knownFailures = {
+  settings_not_sent: [503, 'not_sent'], settings_conflict: [409, 'conflict'],
+  invalid_settings: [400, 'refused'], invalid_request: [400, 'refused'],
+  forbidden: [403, 'refused'], not_found: [404, 'refused'], unsupported_capability: [422, 'refused'],
+} as const;
 
-/** Carries the HTTP status used to distinguish conflicts from availability failures. */
+/** Carries a recognized write outcome and omits remote diagnostic text. */
 class SettingsError extends Error {
-  /** Preserves the HTTP status without depending on the error body. */
-  constructor(readonly status: number) {
+  constructor(readonly outcome: WriteFailure) {
     super('Workspace settings request failed');
   }
 }
 
-/** Checks the five integer counters without imposing the edit ceiling on server-provided values. */
-function hasCounters(value: unknown): value is Limits {
-  if (typeof value !== 'object' || value === null) return false;
-  const counters = value as Partial<Limits>;
-  return quotas.every(([key]) => {
-    const count = counters[key];
-    return typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= 0xffffffff;
-  });
-}
-
-/** Accepts nullable timestamps that can be displayed as dates. */
-function isTimestamp(value: unknown): boolean {
-  return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15);
-}
-
-/** Checks the response before presenting its revision or enabling writes in the selected workspace. */
-function isSnapshot(value: unknown, workspace: string): value is Snapshot {
-  if (typeof value !== 'object' || value === null) return false;
-  const snapshot = value as Partial<Snapshot>;
-  const usage = snapshot.usage;
-  return snapshot.workspace === workspace && typeof snapshot.revision === 'string' && snapshot.revision.length > 0
-    && hasCounters(snapshot.defaults) && hasCounters(snapshot.base) && hasCounters(snapshot.effective)
-    && isTimestamp(snapshot.expires_at_ms) && usage !== undefined && hasCounters(usage)
-    && isTimestamp(usage.hour_release_ms) && isTimestamp(usage.day_release_ms);
-}
-
 /** Reads or changes settings through Hub, with one revision required for every write. */
 async function requestSettings(workspace: string, operation: Request, signal: AbortSignal): Promise<Snapshot> {
-  const response = await fetch('/api/memory/settings', {
+  const response = await fetch(MEMORY_SETTINGS_PATH, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Agent-Hub-Settings': '1' },
+    mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', [MEMORY_SETTINGS_HEADER]: '1' },
     body: JSON.stringify({ workspace, ...operation }),
-    signal,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   });
-  if (!response.ok) throw new SettingsError(response.status);
-  const data: unknown = await response.json();
-  if (!isSnapshot(data, workspace)) throw new Error('Invalid workspace settings response');
-  return data;
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code;
+    const known = typeof code === 'string' && Object.hasOwn(knownFailures, code)
+      ? knownFailures[code as keyof typeof knownFailures] : null;
+    throw new SettingsError(known && known[0] === response.status ? known[1] : 'unknown');
+  }
+  return decodeSettingsSnapshot(workspace, await response.json());
 }
 
 /** Preserves empty or invalid input as text until all five values can be submitted together. */
@@ -94,7 +61,7 @@ function editLimits(fields: Fields): Limits | null {
   const limits = {} as Limits;
   for (const [key] of quotas) {
     const value = Number(fields[key]);
-    if (!/^[0-9]+$/.test(fields[key]) || !Number.isInteger(value) || value < 1 || value > maxLimit) return null;
+    if (!/^[0-9]+$/.test(fields[key]) || !Number.isInteger(value) || value < 1 || value > SETTINGS_LIMIT_MAX) return null;
     limits[key] = value;
   }
   return limits;
@@ -113,31 +80,34 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [readError, setReadError] = useState(false);
-  const [result, setResult] = useState<'saved' | 'failed' | 'conflict' | null>(null);
-  const request = useRef<AbortController | null>(null);
+  const [result, setResult] = useState<WriteResult | null>(null);
+  const request = useRef<{ controller: AbortController; writing: boolean } | null>(null);
+  const reconcile = useRef(false);
 
-  /** Refreshes live counters. An explicit reload discards the draft only after a successful read. */
+  /** Refreshes live counters and installs the current revision after a verified reread. */
   const read = useCallback(async (reload = false) => {
-    if (request.current && !reload) return;
-    request.current?.abort();
+    if (request.current && (!reload || request.current.writing)) return;
+    request.current?.controller.abort();
     const controller = new AbortController();
-    request.current = controller;
-    if (reload) setRefreshing(true);
+    request.current = { controller, writing: false };
+    const rechecking = reload || reconcile.current;
+    if (rechecking) setRefreshing(true);
     try {
       const current = await requestSettings(workspace, { action: 'get' }, controller.signal);
       if (controller.signal.aborted) return;
       setSnapshot(current);
       setReadError(false);
-      if (reload) {
+      if (rechecking) {
         setDraft(null);
-        setResult(null);
+        setResult(reload ? null : 'reconciled');
+        reconcile.current = false;
       }
     } catch {
       if (!controller.signal.aborted) setReadError(true);
     } finally {
-      if (request.current === controller) {
+      if (request.current?.controller === controller) {
         request.current = null;
-        if (reload) setRefreshing(false);
+        if (rechecking) setRefreshing(false);
       }
     }
   }, [workspace]);
@@ -149,7 +119,7 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
     }, 5000);
     return () => {
       window.clearInterval(timer);
-      request.current?.abort();
+      request.current?.controller.abort();
       request.current = null;
     };
   }, [read]);
@@ -158,7 +128,7 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
   const fields = snapshot ? draft?.fields ?? limitFields(snapshot.base) : null;
   const limits = fields && editLimits(fields);
   const changed = snapshot && limits && quotas.some(([key]) => limits[key] !== snapshot.base[key]);
-  const blocked = !snapshot || busy || refreshing || stale || readError;
+  const blocked = !snapshot || busy || refreshing || stale || readError || result === 'unknown';
   const locale = ru ? 'ru' : 'en';
   const number = new Intl.NumberFormat(locale);
   const datetime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -168,12 +138,12 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
     return value === null ? (ru ? 'Нет' : 'None') : datetime.format(value);
   }
 
-  /** Sends an explicit mutation and keeps the draft intact if the server rejects it. */
+  /** Sends one explicit mutation. Only a read follows an uncertain response. */
   async function mutate(operation: Mutation) {
-    if (!snapshot || blocked || (operation.action !== 'save' && draft)) return;
-    request.current?.abort();
+    if (!snapshot || blocked || request.current?.writing || (operation.action !== 'save' && draft)) return;
+    request.current?.controller.abort();
     const controller = new AbortController();
-    request.current = controller;
+    request.current = { controller, writing: true };
     setBusy(true);
     setResult(null);
     const revision = draft?.revision ?? snapshot.revision;
@@ -185,12 +155,14 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
       setResult('saved');
     } catch (error) {
       if (controller.signal.aborted) return;
-      setResult(error instanceof SettingsError && error.status === 409 ? 'conflict' : 'failed');
-      setReadError(true);
+      const outcome = error instanceof SettingsError ? error.outcome : 'unknown';
+      setResult(outcome);
+      reconcile.current = outcome === 'unknown';
     } finally {
-      if (request.current === controller) {
+      if (request.current?.controller === controller) {
         request.current = null;
         setBusy(false);
+        if (reconcile.current) void read();
       }
     }
   }
@@ -216,9 +188,20 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
       {stale && <p className="web-warning" role="alert">{ru
         ? 'Настройки изменились. Проверьте свои правки и обновите данные перед сохранением.'
         : 'Settings changed. Review your edits and reload before making changes.'}</p>}
-      {result === 'failed' && <p className="web-warning" role="alert">{ru
-        ? 'Не удалось подтвердить изменение. Проверьте текущие значения перед повторной попыткой.'
-        : 'Could not confirm the change. Check the current values before retrying.'}</p>}
+      {result === 'not_sent' && <p className="web-warning" role="alert">{ru
+        ? 'Запрос на изменение не отправлен.'
+        : 'The settings change was not sent.'}</p>}
+      {result === 'refused' && <p className="web-warning" role="alert">{ru
+        ? 'Изменение отклонено.'
+        : 'The settings change was refused.'}</p>}
+      {(result === 'unknown' || result === 'reconciled') && <p className="web-warning" role="alert">
+        {ru ? 'Изменение могло сохраниться.' : 'The change may have been saved.'}{' '}
+        {result === 'reconciled'
+          ? (ru ? 'Проверьте значения, загруженные после запроса.' : 'Review the current settings shown here.')
+          : readError
+            ? (ru ? 'Обновите настройки перед повторной попыткой.' : 'Reload the settings before trying again.')
+            : (ru ? 'Проверяем текущие настройки…' : 'Checking the current settings…')}
+      </p>}
       {result === 'saved' && !stale && <p role="status">{ru ? 'Настройки обновлены.' : 'Settings updated.'}</p>}
       {!snapshot && !readError && <p role="status">{ru ? 'Загрузка настроек…' : 'Loading settings…'}</p>}
       {snapshot && fields && <>
@@ -227,7 +210,7 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
             <label className="grid gap-1 font-medium">
               {ru ? localized : en}
               <span className="web-muted text-sm font-normal">{ru ? 'Базовый лимит' : 'Base quota'}</span>
-              <Input type="text" inputMode="numeric" value={fields[key]} disabled={busy || refreshing || stale}
+              <Input type="text" inputMode="numeric" value={fields[key]} disabled={busy || refreshing || stale || result === 'unknown'}
                 onChange={event => {
                   const value = event.currentTarget.value;
                   setDraft(previous => ({
@@ -256,7 +239,7 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
           <Button type="button" disabled={blocked || !changed} onClick={() => {
             if (limits && changed) void mutate({ action: 'save', limits });
           }}>{ru ? 'Сохранить лимиты' : 'Save quotas'}</Button>
-          {draft && !stale && <Button type="button" variant="outline" disabled={busy || refreshing}
+          {draft && !stale && <Button type="button" variant="outline" disabled={busy || refreshing || result === 'unknown'}
             onClick={() => setDraft(null)}>{ru ? 'Отменить правки' : 'Discard edits'}</Button>}
           {(!draft || stale || readError) && <Button type="button" variant="outline" disabled={busy || refreshing}
             onClick={() => void read(true)}>{draft
@@ -277,7 +260,7 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
               {ru ? 'Длительность' : 'Duration'}
               <select className="h-9 rounded-md border bg-background px-2" value={hours} disabled={busy || refreshing}
                 onChange={event => setHours(Number(event.currentTarget.value))}>
-                {migrationHours.map(value => <option key={value} value={value}>{value} {ru ? 'ч' : 'h'}</option>)}
+                {SETTINGS_MIGRATION_HOURS.map(value => <option key={value} value={value}>{value} {ru ? 'ч' : 'h'}</option>)}
               </select>
             </label>
             <Button type="button" variant="outline" disabled={blocked || !!draft}

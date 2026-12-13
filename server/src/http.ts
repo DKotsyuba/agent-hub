@@ -24,8 +24,8 @@ import { createDiskTree, diskQuery } from './disk-tree.ts';
 import { createDocker, dockerAction } from './docker.ts';
 import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
-import { PriorityError, priorityErrorResponse, type PriorityService } from './priority.ts';
-import { PlanError, planErrorResponse, type PlanService } from './plan.ts';
+import { PriorityError, priorityErrorResponse, type PriorityOutcome, type PriorityService } from './priority.ts';
+import { PlanError, planErrorResponse, type PlanOutcome, type PlanService } from './plan.ts';
 import { readMemory, type MemoryService } from './memory.ts';
 import { DuplicateStartError, duplicateStartErrorResponse } from './memory-duplicates.ts';
 import { MEMORY_MIGRATION_PATH, MigrationError, migrationErrorResponse, parseMigrationAction, parseMigrationQuery } from './memory-migration.ts';
@@ -145,37 +145,36 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     try { return JSON.parse(text); } catch { throw new HubError('invalid_request'); }
   }
 
+  /** Converts a request decoder's failure to the shared public input error. */
+  function parseInput<T>(decode: () => T): T {
+    try { return decode(); } catch { throw new HubError('invalid_request'); }
+  }
+
   /** Redeems one banked reset credit. */
   async function redeemSubmit(request: Request, url: URL): Promise<Response> {
     const body = await mutationBody(request, url, REDEEM_HEADER, REDEEM_HEADER_VALUE, !!options.redeem);
-    let input;
-    try { input = redeemRequest(body); } catch { throw new HubError('invalid_request'); }
+    const input = parseInput(() => redeemRequest(body));
     return json(redeemRecord(await options.redeem!.submit(input.account, input.credit_id)));
   }
 
-  /** Sets or clears one provider's owner priority rule; a stale revision answers 409 with the current one. */
-  async function priorityWrite(request: Request, url: URL, action: 'set' | 'clear'): Promise<Response> {
-    const body = await mutationBody(request, url, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, !!options.priority);
-    let input;
-    try { input = priorityWriteRequest(action, body); } catch { throw new HubError('invalid_request'); }
-    const outcome = await options.priority!.write(input);
+  /** Handles a revisioned Quota write with the route's own header, decoder and policy. */
+  async function quotaWrite<Input>(
+    request: Request, url: URL, action: 'set' | 'clear', header: string, value: string,
+    service: { write(input: Input): Promise<PlanOutcome | PriorityOutcome> } | undefined,
+    decode: (action: 'set' | 'clear', body: unknown) => Input,
+  ): Promise<Response> {
+    const body = await mutationBody(request, url, header, value, !!service);
+    const input = parseInput(() => decode(action, body));
+    const outcome = await service!.write(input);
     return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
   }
 
-  /** Sets or clears one account's plan price; a stale revision answers 409 with the current one. */
-  async function planWrite(request: Request, url: URL, action: 'set' | 'clear'): Promise<Response> {
-    const body = await mutationBody(request, url, PLAN_HEADER, PLAN_HEADER_VALUE, !!options.plan);
-    let input;
-    try { input = planWriteRequest(action, body); } catch { throw new HubError('invalid_request'); }
-    const outcome = await options.plan!.write(input);
-    return json(outcome.value, outcome.kind === 'conflict' ? 409 : 200);
-  }
-
-  /** Applies the private Memory mutation authority and duplicate-action header before parsing the bounded body. */
-  async function duplicateActionBody(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<unknown> {
+  /** Applies private Memory mutation authority before parsing a bounded body under its route's header. */
+  function memoryMutationBody(request: Request, url: URL, host: string, transport: Transport | undefined,
+    header = DUPLICATE_CHECK_START_HEADER, value = DUPLICATE_CHECK_START_HEADER_VALUE): Promise<unknown> {
     const origin = request.headers.get('origin');
     if (origin && !managementOrigin(origin, host, transport)) throw new HubError('forbidden');
-    return mutationBody(request, url, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, !!options.memory);
+    return mutationBody(request, url, header, value, !!options.memory);
   }
 
   /**
@@ -185,9 +184,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
    * Agent Memory (job opt-in, allowed socket UIDs, one active check); Hub never widens that or retries a start.
    */
   async function duplicateCheckStart(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
-    const body = await duplicateActionBody(request, url, host, transport);
-    let input;
-    try { input = duplicateCheckStartRequest(body); } catch { throw new HubError('invalid_request'); }
+    const body = await memoryMutationBody(request, url, host, transport);
+    const input = parseInput(() => duplicateCheckStartRequest(body));
     if (shutdown.signal.aborted) throw new HubError('source_unavailable');
     return json(duplicateCheckStarted(await options.memory!.startCheck(input)), 202);
   }
@@ -196,7 +194,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   async function memoryMigration(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
     const input = request.method === 'GET'
       ? parseMigrationQuery(url.searchParams)
-      : parseMigrationAction(await duplicateActionBody(request, url, host, transport));
+      : parseMigrationAction(await memoryMutationBody(request, url, host, transport));
     if (!options.memory) throw new HubError('unsupported_capability');
     if (shutdown.signal.aborted) throw new HubError('source_unavailable');
     return json(await options.memory.migration(input, shutdown.signal));
@@ -204,11 +202,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
 
   /** Proxies a revisioned settings action under the same request authority as a duplicate-check start. */
   async function memorySettings(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
-    const origin = request.headers.get('origin');
-    if (origin && !managementOrigin(origin, host, transport)) throw new HubError('forbidden');
-    const input = parseSettingsRequest(await mutationBody(request, url, MEMORY_SETTINGS_HEADER, '1', !!options.memory));
-    if (shutdown.signal.aborted) throw new HubError('source_unavailable');
-    return json(await options.memory!.settings(input));
+    const input = parseSettingsRequest(await memoryMutationBody(request, url, host, transport, MEMORY_SETTINGS_HEADER, '1'));
+    return json(await options.memory!.settings(input, AbortSignal.any([request.signal, shutdown.signal])));
   }
 
   /**
@@ -222,39 +217,23 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return new URL(origin).host === host;
   }
 
-  /** Reads the current rules or one audit page; `before` is the only accepted query. */
-  async function priorityRead(url: URL): Promise<Response> {
-    if (!options.priority) throw new HubError('unsupported_capability');
-    if (url.pathname === PRIORITY_PATH) {
+  /** Reads a Quota control or one audit page, accepting only a single decimal `before` cursor. */
+  async function quotaRead(url: URL, path: string, service: PlanService | PriorityService | undefined): Promise<Response> {
+    if (!service) throw new HubError('unsupported_capability');
+    if (url.pathname === path) {
       if (url.search) throw new HubError('invalid_request');
-      return json(await options.priority.list());
+      return json(await service.list());
     }
-    if (url.pathname !== PRIORITY_PATH + '/audit') throw new HubError('not_found');
-    const keys = [...url.searchParams.keys()];
+    if (url.pathname !== path + '/audit') throw new HubError('not_found');
     const before = url.searchParams.get('before');
-    if (keys.some(key => key !== 'before') || keys.length > 1 || before !== null && !/^[1-9]\d{0,15}$/.test(before)) throw new HubError('invalid_request');
-    return json(await options.priority.audit(before === null ? null : Number(before)));
-  }
-
-  /** Reads the current plans or one audit page; `before` is the only accepted query. */
-  async function planRead(url: URL): Promise<Response> {
-    if (!options.plan) throw new HubError('unsupported_capability');
-    if (url.pathname === PLAN_PATH) {
-      if (url.search) throw new HubError('invalid_request');
-      return json(await options.plan.list());
-    }
-    if (url.pathname !== PLAN_PATH + '/audit') throw new HubError('not_found');
-    const keys = [...url.searchParams.keys()];
-    const before = url.searchParams.get('before');
-    if (keys.some(key => key !== 'before') || keys.length > 1 || before !== null && !/^[1-9]\d{0,15}$/.test(before)) throw new HubError('invalid_request');
-    return json(await options.plan.audit(before === null ? null : Number(before)));
+    if (url.searchParams.size > (before === null ? 0 : 1) || before !== null && !/^[1-9]\d{0,15}$/.test(before)) throw new HubError('invalid_request');
+    return json(await service.audit(before === null ? null : Number(before)));
   }
 
   /** Reads one attempt's status. */
   async function redeemStatus(url: URL): Promise<Response> {
     if (!options.redeem) throw new HubError('unsupported_capability');
-    let id;
-    try { id = REQUEST_ID(url.pathname.slice(REDEEM_PATH.length + 1)); } catch { throw new HubError('invalid_request'); }
+    const id = parseInput(() => REQUEST_ID(url.pathname.slice(REDEEM_PATH.length + 1)));
     if (url.search) throw new HubError('invalid_request');
     return json(redeemRecord(await options.redeem.status(id)));
   }
@@ -293,11 +272,11 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
       if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
-        return await redeemAdmitted(() => priorityWrite(request, url, action));
+        return await redeemAdmitted(() => quotaWrite(request, url, action, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, options.priority, priorityWriteRequest));
       }
       if (request.method === 'POST' && (url.pathname === PLAN_PATH + '/set' || url.pathname === PLAN_PATH + '/clear')) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
-        return await redeemAdmitted(() => planWrite(request, url, action));
+        return await redeemAdmitted(() => quotaWrite(request, url, action, PLAN_HEADER, PLAN_HEADER_VALUE, options.plan, planWriteRequest));
       }
       if (memoryManagement) {
         if (migration && (request.method === 'GET' || request.method === 'POST')) {
@@ -361,11 +340,10 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         return json(result);
       }
       if (url.pathname.startsWith(REDEEM_PATH + '/')) return await redeemAdmitted(() => redeemStatus(url));
-      if (url.pathname === PLAN_PATH || url.pathname.startsWith(PLAN_PATH + '/')) return await redeemAdmitted(() => planRead(url));
-      if (url.pathname === PRIORITY_PATH || url.pathname.startsWith(PRIORITY_PATH + '/')) return await redeemAdmitted(() => priorityRead(url));
+      if (url.pathname === PLAN_PATH || url.pathname.startsWith(PLAN_PATH + '/')) return await redeemAdmitted(() => quotaRead(url, PLAN_PATH, options.plan));
+      if (url.pathname === PRIORITY_PATH || url.pathname.startsWith(PRIORITY_PATH + '/')) return await redeemAdmitted(() => quotaRead(url, PRIORITY_PATH, options.priority));
       if (!url.pathname.startsWith('/api/') && url.pathname !== '/api') return await staticAsset(url, request, options.webRoot);
-      let query;
-      try { query = parseApiRequest(url); } catch { throw new HubError('invalid_request'); }
+      const query = parseInput(() => parseApiRequest(url));
       if (!query) throw new HubError('not_found');
       if (shutdown.signal.aborted) throw new HubError('source_unavailable');
       if (query.route === 'events') {
