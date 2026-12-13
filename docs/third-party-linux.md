@@ -6,8 +6,8 @@ build command produces the executable only; the license texts for the bundled
 components are collected in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)
 and are shipped with each release next to the executable.
 
-The Linux executable embeds Bun 1.4.4, the OpenTUI 0.8.2 native library and the
-Rust observer. A distribution bundle retains (all included in
+The Linux executable embeds Bun 1.4.4, the pinned OpenTUI native library
+(version in `terminal/package.json`) and the Rust observer. A distribution bundle retains (all included in
 `THIRD_PARTY_NOTICES.md`):
 
 - Bun's exact [versioned license and third-party notices](https://github.com/oven-sh/bun/blob/bun-v1.4.4/LICENSE.md).
