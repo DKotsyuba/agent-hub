@@ -14,21 +14,24 @@ The web interface and the terminal client show the same data from the same serve
 
 ## Quick start
 
-You need Linux on x86-64 with glibc 2.39 or newer. Seeing the interface needs no agent service and no root: use a new directory and run the following commands
+You need Linux on x86-64 with glibc 2.39 or newer. Installing the standalone terminal client needs no root, no running agent services, and makes no changes to shell profiles, credentials or system services:
 
 ```sh
-url=https://github.com/DKotsyuba/agent-hub/releases/download/v0.4.48
-curl -fsSLO "$url/SHA256SUMS"
-curl -fsSLO "$url/agent-hub-0.4.48-linux-x86_64.tar.gz"
-sha256sum --check SHA256SUMS
-tar -xzf agent-hub-0.4.48-linux-x86_64.tar.gz
-./agent-hub-0.4.48-linux-x86_64/bin/agent-hub --version
-./agent-hub-0.4.48-linux-x86_64/bin/agent-hub --demo
+curl -fsSL https://raw.githubusercontent.com/DKotsyuba/agent-hub/main/install.sh | bash
 ```
 
-Expected first result: `agent-hub 0.4.48`, then the terminal Overview filled with clearly labelled demonstration data (`q` quits, `?` lists keys).
+This downloads the pinned `v0.4.48` release archive from `DKotsyuba/agent-hub`, verifies its fixed SHA-256 checksum in a private staging directory before extracting, and installs only the `agent-hub` binary to `~/.local/bin/agent-hub` without overwriting a symlink or a different existing file.
 
-For live data, install the same archive as a service on a machine that runs at least one of Agent Run, Agent Pool, Agent Quota, Agent Memory or Agent Bridge: set the service account and the sockets in the shipped unit and connection template, then enable the unit. The service answers as ready and `bin/agent-hub` opens the Overview with your sessions. Every step is in [Install and activate](docs/configuration.md#install-and-activate).
+Verify the binary and try demonstration mode separately in an interactive terminal (use `agent-hub` directly if `~/.local/bin` is already on your `PATH`):
+
+```sh
+~/.local/bin/agent-hub --version
+~/.local/bin/agent-hub --demo
+```
+
+Expected first result: `agent-hub 0.4.48`, then the terminal Overview filled with clearly labelled demonstration data (`q` quits, `?` lists keys). See the [installation guide](docs/installation.md) for manual archive verification, `PATH` notes, retries and removal.
+
+For live local data, install the full release archive (`hub-server`, `agent-hub-observer`, web assets and the systemd unit) on a machine that runs at least one of Agent Run, Agent Pool, Agent Quota, Agent Memory or Agent Bridge: set the service account and the sockets in the shipped unit and connection template, then enable the unit. The service answers as ready and `agent-hub` opens the Overview with your sessions. Every step is in [Install and activate](docs/configuration.md#install-and-activate).
 
 ## How it fits
 
