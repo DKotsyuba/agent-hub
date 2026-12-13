@@ -4,8 +4,10 @@ import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { runProcessOutput, runProcesses } from '../../../packages/domain/src/processes';
 import fixtures from '../../../packages/client/fixtures/run-processes-v1.json';
-import { ProcessOutputText } from '../ProcessViewer';
 import { pollProcess, PROCESS_LIST_MS, PROCESS_TAIL_MS, type ProcessRead } from '../process-poll';
+
+Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
+const { ProcessOutputText } = await import('../ProcessViewer');
 
 test('Run snapshots preserve partial coverage and distinguish reused PIDs by process incarnation', () => {
   const snapshot = runProcesses(fixtures.snapshot);
