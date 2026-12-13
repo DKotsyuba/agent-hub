@@ -1,13 +1,69 @@
 # Agent Hub
 
-This project belongs to the Agent MCP family. Repository technical prose and code comments are English. Product strings are localized Russian.
+Agent Hub is an observation server with a web interface and a terminal client. Its only writes are the explicitly authorized, guarded actions listed below. Repository prose and code comments are English; product strings are localized English and Russian. Start with [docs/index.md](docs/index.md); the [architecture](docs/architecture.md) page names every package below.
 
-The owner approved the visual prototype on 2026-10-20 and authorized real read-only tool integration, a macOS Tauri 2 application build, and English/Russian interface localization. Preserve the accepted split view at desktop widths of 1024 px and above, full-screen details at narrower widths, and Back behavior. Fixture mode remains an explicit development/testing option, never a silent fallback for live data. The application must not launch agents/models, mutate pools/worktrees, change service configuration or perform management operations. Do not add placeholder management buttons. Exceptions include the web Quota "Сбросить" action that redeems one banked reset credit through Agent Quota and the owner priority controls of the quota order (Agent Quota `priority_set`/`priority_clear`); the observer and terminal client stay read-only. The owner also authorized (2026-12-11) one manual Agent Memory action: starting a semantic duplicate check (`duplicate_check_start`) through `POST /api/v1/memory/duplicates/check/start`. It uses the same trust boundary and guard as the System Docker actions (private Unix listener behind the private Tailnet Serve gateway, strict same-origin Host/Origin, `Sec-Fetch-Site`, the `X-Agent-Hub-Duplicates: 1` header, a bounded `{workspace, corpus}` body and the shared mutation admission), with no separate Hub login or permission system. Hub sends it only after the user's explicit action and only when a fresh `duplicate_check` read reports `can_start: true`; Agent Memory alone decides whether a workspace may run it (job opt-in, allowed socket UIDs, one active check). Never start it automatically, retry it, or send it from tests against a real resident. The owner also authorized explicit workspace note-limit edits and timed migration windows via the guarded web settings endpoint (X-Agent-Hub-Settings). Require a current revision and preserve conflicts for owner review.
+## Constraints to preserve
 
-Use npm and the committed lockfile. Root alone provisions dependencies. Delegates must not install, fetch, upgrade packages or browsers, alter package manifests, start a dev server, or modify generated upstream src/components/ui files. Use the prepared node_modules. Root owns package.json, lockfile, Vite/TS configuration, test automation and dependency provenance.
+- Default scope is observation; do not describe Hub as read-only without naming the actions. The application must not launch agents or models, mutate pools, change service configuration or add placeholder management buttons. No agent launches, task generation, runtime control or worktree mutations.
+- Authorized actions are the only writes, each behind the same-origin mutation guard in `server/src/http.ts`: the web Quota reset-credit redemption (`server/src/redeem.ts`), owner quota priority and plan controls (`server/src/priority.ts`, `server/src/plan.ts`), Docker actions (`server/src/docker.ts`), the Agent Memory duplicate-check start, Markdown migration (`server/src/memory-migration.ts`, which writes notes and leaves files in Git) and workspace settings (`server/src/memory-settings.ts`). Each is sent only on an explicit user action, at most once, and the producer alone decides whether it is allowed. Never trigger one automatically, retry it, or send it from a test against a real resident.
+- The observer (`server/observer/`) and the terminal client are read-only; every action starts from the web interface.
+- A failed live source never becomes demonstration data. Demo and fixture modes require an explicit selection.
+- Preserve the split list/detail layout at widths of 1024 px and above, full-screen details with Back below that, and browser Back/Forward behaviour. Read the document-code skill and the relevant frontend skills. Document first-party named declarations.
+- Root owns `package.json`, the lockfile, Vite and TypeScript configuration, test automation and dependency provenance. Do not install, fetch or upgrade packages or browsers, alter manifests, start a dev server, or edit the generated `src/components/ui` shadcn sources. Use the prepared `node_modules` and the offline Cargo cache.
+- Temporary files, caches, browser profiles, logs and screenshots belong under the designated task temporary directory. Set `TMPDIR`, `TMP`, `TEMP` and `npm_config_cache` to it; never use `/tmp`. The terminal client needs an owned executable temporary directory outside `/tmp`.
+- No push, merge, application installation, service restart or live configuration change is implicit. Root coordinates source checkpoints and reviewed activation. Preserve other contributors' changes.
 
-Read document-code and the relevant frontend skills. Document first-party named declarations. Do not hand-edit vendored shadcn/ui source. Tests and screenshots are evidence, never live-service qualification. Preserve other contributors' changes.
+## Layout
 
-All temporary files, caches, browser profiles, logs and screenshots must be under the designated task temporary directory (for example `~/projects/tmp/agent-hub`; docs write it `<tmp-root>/agent-hub`). Set TMPDIR, TMP and TEMP to that directory and npm_config_cache to its `npm-cache` subdirectory. Do not use /tmp.
+| Path | Role |
+| --- | --- |
+| `server/src/main.ts` | Bun entry point: `hub-server --unix /absolute/socket` or `--dev-loopback PORT` |
+| `server/src/http.ts` | HTTP routing, Host/Origin validation, mutation guard, static assets |
+| `server/src/reads.ts`, `projection.ts`, `observations.ts`, `events.ts`, `cursor.ts` | Observer reads, coalescing, API projection, SSE, signed cursors |
+| `server/src/run.ts`, `pool.ts`, `tasks.ts`, `quota-control.ts`, `plan.ts`, `priority.ts`, `redeem.ts` | Run sessions, pools, statistics, Quota reads and guarded writes |
+| `server/src/memory*.ts`, `transcripts.ts` | Agent Memory reads, duplicate check start, migration, settings, transcripts |
+| `server/src/system.ts`, `disk-tree.ts`, `docker.ts` | Processes, disk tree, Docker inventory and actions |
+| `server/observer/` | Rust crate `agent-hub-observer`: finite one-shot reads over the Run, Pool, Quota and Bridge sockets and local collectors (`unsafe_code = "forbid"`) |
+| `server/systemd/agent-hub.service` | Reference unit shipped in the release |
+| `packages/domain/` | `@agent-hub/domain`: API routes, DTOs, runtime validators, cursors, error codes. The wire contract is `src/routes.ts` |
+| `packages/client/` | `@agent-hub/client`: typed HTTP and SSE client, Unix socket transport, fixture fetch; `fixtures/serve.mjs` is the fixture service |
+| `packages/view-model/` | `@agent-hub/view-model`: pure presentation logic shared by web and terminal |
+| `terminal/` | `agent-hub-terminal`: OpenTUI client (`src/hub.ts` draws; `src/main.ts` parses arguments) |
+| `src/web/` | React web interface; `src/App.tsx` holds navigation |
+| `src/live/protocol.ts` | Producer payload validators shared by the server |
+| `src/components/ui`, `src/pwa/` | Unmodified shadcn/ui registry sources; service worker build |
+| `src-tauri/` | Parked desktop prototype; not part of the release |
+| `packaging/etc/agent-hub/connections.json` | Connection template shipped in the release |
+| `scripts/` | Release build, notices, release smoke, browser and native checks |
+| `.github/workflows/` | `ci.yml` (Linux x86_64 gate), `release.yml` |
 
-Required prototype checks: npm run typecheck, npm run build, browser interaction in light/dark at 1440x900 and 1100x720, keyboard/focus, overflow and data states. No pushes, merges, application installation or live configuration changes are implicit. Root coordinates any scoped source checkpoint and reviewed activation; delegates do not stage or commit.
+## Checks
+
+With Node 26.13, Bun 1.4.4 and Rust 1.98.1 pinned (`rust-toolchain.toml`), after `npm ci --ignore-scripts` and `cargo fetch --locked --manifest-path server/observer/Cargo.toml`:
+
+```sh
+npm run typecheck && npm run typecheck --workspace agent-hub-terminal
+npm run test:contract
+npm test --workspace agent-hub-server
+npm run observer:build
+npm test --workspace agent-hub-terminal && npm run test:node --workspace agent-hub-terminal
+npm run build:release -- "$TMPDIR/payload"
+```
+
+Observer lint and tests, matching CI:
+
+```sh
+cargo fmt --manifest-path server/observer/Cargo.toml --check
+cargo clippy --manifest-path server/observer/Cargo.toml --offline --locked --all-targets -- -D warnings
+cargo nextest run --manifest-path server/observer/Cargo.toml -p agent-hub-observer --offline --locked
+```
+
+Run the narrowest relevant filter while iterating and the full set once at the end. Tests use isolated fixtures, never a live service. Prototype UI checks are `npm run build`, `npm run preview` and `npm run test:browser` with a prepared Chrome and ChromeDriver (`scripts/browser-support.mjs`); screenshots and test results are evidence, never live-service qualification. See [docs/verification.md](docs/verification.md).
+
+## Runbooks
+
+- Build, verify, publish and activate a release: [RELEASING.md](RELEASING.md).
+- Install, activate, upgrade or remove a release: [docs/configuration.md](docs/configuration.md#install-and-activate).
+- Add or change an API route: update `API_ROUTES` and `API_RESPONSES` in `packages/domain/src/routes.ts`, the server handler, a fixture scenario, and [docs/api.md](docs/api.md).
+- Add a guarded action: reuse the mutation guard in `server/src/http.ts`, re-read live state before sending, log one structured line, and document it in [docs/api.md](docs/api.md).
+- Read a new producer capability: gate the read on the advertised capability, keep the older path working, and record the contract in [docs/sources.md](docs/sources.md).
