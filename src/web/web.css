@@ -1153,7 +1153,7 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 .memory-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--web-gap); min-width: 0; align-items: start; }
 @media (min-width: 1024px) {
   .memory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .memory-grid > :is(.memory-status, .memory-vacuum, .memory-members) { grid-column: 1 / -1; }
+  .memory-grid > :is(.memory-status, .memory-members) { grid-column: 1 / -1; }
 }
 .memory-grid > .panel, .memory-search { min-width: 0; }
 .memory-dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 7px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
@@ -1265,8 +1265,8 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
   .web-page:has(.memory-document-reader) { display: flex; flex-direction: column; overflow: hidden; }
   .web-page:has(.memory-document-reader) > .memory-page { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
   .memory-tabs:has(.memory-document-reader) { flex: 1 1 0; min-height: 0; }
-  .memory-tabs:has(.memory-document-reader) > .web-stats-tab { flex: 1 1 0; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-  .memory-document-reader { display: flex; flex-direction: column; min-height: 0; margin: 0; }
+  .memory-tabs:has(.memory-document-reader) > .web-stats-tab { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+  .memory-document-reader { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; margin: 0; }
   .memory-document-reader > .memory-documents { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
   .memory-document-page { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
   .memory-document-header { flex: none; }
@@ -1521,15 +1521,66 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 
 /* Duplicates top card: compact facts and one action row; the corpus switch and the in-progress badge live in the header. */
 .dup-card > .panel-heading { flex-wrap: wrap; }
-.dup-card > .panel-heading .web-filter-segments { margin-inline-start: auto; width: fit-content; flex-wrap: nowrap; }
-.dup-card > .panel-heading .web-filter-segments button { flex: 0 0 auto; }
+.dup-card-columns { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 12px; }
+.dup-card-column { min-width:0; border:1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.dup-card-column h3 { font-size: .9375rem; font-weight: 600; margin: 0 0 10px; }
+.dup-card-column .dup-card-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 7.5rem),1fr)); gap: 8px 14px; margin: 0; }
+.dup-card-column .dup-card-date, .dup-card-column .dup-card-model { grid-column:1 / -1; overflow-wrap:anywhere; }
 .dup-card .web-panel-body { display: grid; gap: 8px; }
-.dup-card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .dup-card-error { overflow-wrap: anywhere; font-size: .875rem; }
 .dup-card-completed { margin: 0; font-size: .875rem; font-weight: 600; }
-.dup-card-facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; }
 .dup-card-facts > div { flex: 0 1 auto; min-width: 0; }
 .dup-card-note, .dup-card-cost { margin: 0; overflow-wrap: anywhere; }
 .dup-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 /* The scope filter is a small control, not a full-width bar. */
 .dup-groups-panel .web-filter-segments { width: fit-content; max-width: 100%; }
+
+/* Context telemetry in the session subagents view. */
+.session-context { min-width: 0; padding: .625rem .75rem; border: 1px solid var(--border); border-radius: .5rem; }
+.subagent-detail > .session-context { margin-top: .75rem; }
+.session-context > :first-child { margin: 0; font-size: .9375rem; font-weight: 600; }
+.session-context > :not(:first-child) { margin: .375rem 0 0; }
+.session-context-meter { display: flex; align-items: center; gap: .5rem; font-variant-numeric: tabular-nums; }
+.session-context-meter meter { width: min(12rem, 100%); min-width: 0; height: .75rem; }
+.session-context-values { display: flex; flex-wrap: wrap; gap: .125rem .875rem; font-variant-numeric: tabular-nums; }
+.session-context summary { cursor: pointer; }
+.session-context summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.session-context-timeline { margin: .375rem 0 0; padding-inline-start: 1.5rem; list-style: decimal; }
+.session-context-timeline li + li { margin-top: .375rem; }
+.web-detail-identity:has(> .session-context-compact) { flex-wrap: wrap; }
+.session-context-compact, .session-context-fill { display: inline-flex; align-items: center; gap: .375rem; }
+.session-context-compact {
+  flex-wrap: wrap; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+  font-size: .75rem; font-variant-numeric: tabular-nums;
+}
+.session-context-fill meter { width: 2.5rem; height: .65rem; }
+@media (max-width: 767px) {
+  /* The ID can ellipsize and the token counts can wrap within their column. */
+  .web-detail-identity:has(> .session-context-compact) {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  }
+  .web-detail-identity:has(> .session-context-compact) > :is(.web-mobile-model, .web-fixture) {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .web-detail-identity:has(> .session-context-compact) .web-identity .web-caution {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Dependency disclosures stay outside document links and inside the reader's scroll area. */
+.memory-dependency-details { margin: 6px 0; min-width: 0; }
+.memory-dependency-details > summary { cursor: pointer; padding: 4px; }
+.memory-dependency-details > summary > .web-status { margin-inline-end: 6px; }
+.memory-dependency-badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.memory-dependency-details > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+.memory-dependency-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; font-size: .875rem; }
+.memory-dependency-list > li { padding: 8px; border: 1px solid var(--border); border-radius: 7px; }
+.memory-dependency-list dl { margin-block: 4px; }
+.memory-dependency-list dl > div { display: flex; flex-wrap: wrap; column-gap: 8px; }
+.memory-dependency-list dt { color: var(--muted); }
+.memory-dependency-list dd { min-width: 0; margin: 0; white-space: pre-wrap; }
+.memory-dependency-list ol { list-style: decimal; padding-inline-start: 1.5em; }

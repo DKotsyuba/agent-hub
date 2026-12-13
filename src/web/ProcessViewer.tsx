@@ -13,9 +13,9 @@ import { SortButton } from './tables';
 import type { ProcessRow, ProcessSnapshot, ProcessTail } from '../../packages/domain/src/processes';
 import type { ProcessRead, Subscribe } from './process-poll';
 
-/** Starts one subscription only while this panel is mounted and the page is visible. */
-export function useVisibleProcessRead<T>(subscribe: Subscribe<T>): ProcessRead<T> | null {
-  const [result, setResult] = useState<ProcessRead<T> | null>(null);
+/** Subscribes while mounted and visible, hiding previous results immediately when the resource scope changes. */
+export function useVisibleProcessRead<T>(subscribe: Subscribe<T>, scope?: string): ProcessRead<T> | null {
+  const [result, setResult] = useState<{ scope: string | undefined; read: ProcessRead<T> } | null>(null);
   useEffect(() => {
     let stop: (() => void) | null = null;
     /** Invalidates callbacks immediately, including late transport completions. */
@@ -25,7 +25,7 @@ export function useVisibleProcessRead<T>(subscribe: Subscribe<T>): ProcessRead<T
       if (document.hidden) { hide(); return; }
       if (stop) return;
       let active = true;
-      const dispose = subscribe(read => { if (active) setResult(read); });
+      const dispose = subscribe(read => { if (active) setResult({ scope, read }); });
       stop = () => { active = false; dispose(); };
     }
     show();
@@ -38,8 +38,8 @@ export function useVisibleProcessRead<T>(subscribe: Subscribe<T>): ProcessRead<T
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
     };
-  }, [subscribe]);
-  return result;
+  }, [subscribe, scope]);
+  return result && result.scope === scope ? result.read : null;
 }
 
 const stateLabels = {

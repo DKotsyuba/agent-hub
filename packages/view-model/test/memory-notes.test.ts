@@ -8,7 +8,7 @@ import {
 
 test('every known category is counted, zero when absent, and an unknown category follows', () => {
   const counts = noteCategoryCounts({ categories: [{ name: 'gotcha', count: 88 }, { name: 'task', count: 4 }, { name: 'lesson', count: 2 }] });
-  assert.deepEqual(counts.map(item => item.name), ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task', 'lesson']);
+  assert.deepEqual(counts.map(item => item.name), ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task', 'experiment', 'lesson']);
   assert.deepEqual(counts.filter(item => item.count > 0).map(item => [item.name, item.count, item.known]), [['gotcha', 88, true], ['task', 4, true], ['lesson', 2, false]]);
   assert.equal(noteCategoryCounts(null).every(item => item.count === 0 && item.known), true);
   assert.equal(knownNoteCategory('howto'), true);
@@ -64,6 +64,6 @@ test('a notes notice names an unsupported resident, a missing workspace or a pla
 
 test('a document category reported by the resident never becomes a notes category chip', () => {
   const counts = noteCategoryCounts({ categories: [{ name: 'document', count: 9 }, { name: 'fact', count: 3 }, { name: 'lesson', count: 1 }] });
-  assert.deepEqual(counts.map(item => item.name), ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task', 'lesson']);
+  assert.deepEqual(counts.map(item => item.name), ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task', 'experiment', 'lesson']);
   assert.equal(knownNoteCategory('document'), false);
 });

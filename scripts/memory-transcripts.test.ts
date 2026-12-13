@@ -1,18 +1,20 @@
 /** Unmounted fixtures for the live transcript refresh: pure merge rules, scheduler and fetch contract. */
 import { describe, expect, mock, test } from 'bun:test';
 
-// React and the document renderer are never mounted here; only the exported pure logic runs.
+// React and the document renderer are never mounted here.
 mock.module('react', () => ({
   useEffect() {}, useLayoutEffect() {}, useRef: (value: unknown) => ({ current: value }),
   useState: (value: unknown) => [value, () => {}],
 }));
 for (const name of ['react/jsx-runtime', 'react/jsx-dev-runtime']) {
-  mock.module(name, () => ({ jsx: () => null, jsxs: () => null, jsxDEV: () => null, Fragment: null }));
+  const element = (type: unknown, props: unknown) => ({ type, props });
+  mock.module(name, () => ({ jsx: element, jsxs: element, jsxDEV: element, Fragment: 'fragment' }));
 }
+mock.module('../src/web/empty', () => ({ EmptyState: () => null }));
 mock.module('../src/web/memory-documents', () => ({ DocumentBody: () => null }));
 
 const {
-  appendPage, applyRefresh, fitHeight, loadPage, needsMessageReader, startAutoRefresh, REFRESH_INTERVAL_MS,
+  appendPage, applyRefresh, fitHeight, loadPage, needsMessageReader, SessionCardIdentity, startAutoRefresh, REFRESH_INTERVAL_MS,
 } = await import('../src/web/memory-transcripts.tsx');
 type Feed = import('../src/web/memory-transcripts.tsx').Feed;
 
@@ -46,6 +48,19 @@ describe('applyRefresh', () => {
     const next = applyRefresh(held, page([row('e2')], 9, [session('s1', 'Renamed'), session('s2')]));
     expect(next.rows).toEqual(held.rows);
     expect(next.sessions.map(s => s.title)).toEqual(['Renamed', undefined]);
+  });
+
+  test('refreshes card metadata without replacing rows and keeps identical refreshes stable', () => {
+    const root = { ...session('s1', 'One'), origin: 'primary' };
+    const initial = feed([row('e1')], { sessions: [root] });
+    const identified = { ...root, identity: { client: 'codex' as const, account: 'os-owner', model: 'gpt-6.2' } };
+    const next = applyRefresh(initial, page(initial.rows, null, [identified]));
+    expect(next.sessions).toEqual([identified]);
+    expect(next.rows[0]).toBe(initial.rows[0]);
+    const fresh = page(initial.rows, null, [{ ...identified, identity: { ...identified.identity, model: 'gpt-6.2-sol' } }]);
+    const revised = applyRefresh(next, fresh);
+    expect(revised.sessions[0].identity?.model).toBe('gpt-6.2-sol');
+    expect(applyRefresh(revised, fresh)).toBe(revised);
   });
 
   test('keeps the pinned selection while newer rows from another session arrive', () => {
@@ -229,6 +244,24 @@ describe('startAutoRefresh', () => {
 
 describe('loadPage', () => {
   const ok = (body: unknown) => async () => new Response(JSON.stringify(body));
+  test('accepts legacy and identified primary sessions and rejects malformed identity', async () => {
+    const root = { ...session('s1'), origin: 'primary' };
+    const identified = { ...root, identity: { client: 'claude', account: 'os-owner', model: 'claude-opus-5-5' } };
+    const request = { session: '', query: '', before: null };
+    const signal = new AbortController().signal;
+    for (const item of [root, identified]) {
+      const body = page([], null, [item]);
+      expect(await loadPage('ws', request, signal, ok(body) as unknown as typeof fetch)).toEqual(body);
+    }
+    for (const item of [
+      { ...identified, origin: 'native_child' },
+      { ...root, identity: { client: 'unknown' } },
+      { ...root, identity: { client: 'codex', model: 42 } },
+    ]) {
+      const body = page([], null, [item]);
+      await expect(loadPage('ws', request, signal, ok(body) as unknown as typeof fetch)).rejects.toThrow();
+    }
+  });
   test('requests the newest page without a cursor and forwards filters and the signal', async () => {
     const urls: string[] = [];
     let seen: RequestInit | undefined;
@@ -283,6 +316,20 @@ describe('loadPage', () => {
     await expect(loadPage('ws', req, signal,
       (async () => new Response('', { status: 500 })) as unknown as typeof fetch)).rejects.toThrow();
   });
+});
+
+test('card metadata keeps client names and localizes the account and last-model descriptions', () => {
+  const identity = { client: 'claude' as const, account: 'os-owner', model: 'claude-opus-5-5' };
+  const en = JSON.stringify(SessionCardIdentity({ identity, ru: false }));
+  expect(en).toContain('Claude Code · OS account · os-owner');
+  expect(en).toContain('Last observed model · claude-opus-5-5');
+  const ru = JSON.stringify(SessionCardIdentity({ identity, ru: true }));
+  expect(ru).toContain('Claude Code · Учётная запись ОС · os-owner');
+  expect(ru).toContain('Последняя зафиксированная модель · claude-opus-5-5');
+  const partial = JSON.stringify(SessionCardIdentity({ identity: { client: 'codex' }, ru: true }));
+  expect(partial).toContain('Codex');
+  expect(partial).not.toContain('Учётная запись');
+  expect(partial).not.toContain('модель');
 });
 
 describe('fitHeight', () => {
@@ -343,5 +390,49 @@ describe('full message reader', () => {
     expect(await fullMessage('alpha', selected, signal, fetcher)).toEqual(full);
     const wrong = (async () => Response.json(page([row(selected.id, 's2')]))) as unknown as typeof fetch;
     await expect(fullMessage('alpha', selected, signal, wrong)).rejects.toThrow('Message unavailable');
+  });
+});
+
+describe('primary transcript navigation', () => {
+  const sessions = [
+    { id: 'run', origin: 'run', at: 9, parent_session: 'one' },
+    { id: 'one', origin: 'primary', at: 8 },
+    { id: 'child', origin: 'native_child', at: 7, parent_session: 'one' },
+    { id: 'grandchild', origin: 'native_child', at: 6, parent_session: 'child' },
+    { id: 'two', origin: 'primary', at: 5 },
+    { id: 'pool', origin: 'pool', at: 4 },
+    { id: 'orphan', origin: 'run', at: 3, parent_session: 'missing' },
+    { id: 'loop', origin: 'native_child', at: 2, parent_session: 'loop' },
+  ];
+  test('keeps both kinds of workers under the selected primary and hides an empty rail', async () => {
+    const { families } = await import('../src/web/memory-transcripts.tsx');
+    const view = families(sessions, 'grandchild');
+    expect(view.roots.map(s => s.id)).toEqual(['one', 'two']);
+    expect(view.root).toBe('one');
+    expect(view.children.map(s => s.id)).toEqual(['run', 'child', 'grandchild']);
+    expect(view.separate.map(s => s.id)).toEqual(['pool', 'orphan', 'loop']);
+    expect(families(sessions, 'two').children).toHaveLength(0);
+  });
+  test('groups a pool with its exact owner and keeps unlinked pools separate', async () => {
+    const { families } = await import('../src/web/memory-transcripts.tsx');
+    const linked = { id: 'group', origin: 'pool', at: 9, parent_session: 'two' };
+    const view = families([...sessions, linked], 'group');
+    expect(view.root).toBe('two');
+    expect(view.children).toEqual([linked]);
+    expect(view.separate.some(item => item.id === 'pool')).toBe(true);
+  });
+  test('retains the correct primary context when only a grandchild matches', async () => {
+    const { families, searchFamilies } = await import('../src/web/memory-transcripts.tsx');
+    const hits = searchFamilies(sessions.filter(s => s.id === 'grandchild'), sessions);
+    expect(hits.map(s => s.id)).toEqual(['one', 'grandchild']);
+    expect(hits[0].contextOnly).toBe(true);
+    expect(families(hits, 'grandchild').root).toBe('one');
+  });
+  test('refresh removes a worker from the old chat when its link changes', async () => {
+    const { families } = await import('../src/web/memory-transcripts.tsx');
+    const held = feed([row('e', 'one')], { sessions, auto: 'one' });
+    const moved = sessions.map(s => s.id === 'run' ? { ...s, parent_session: 'two' } : s);
+    const next = applyRefresh(held, { sessions: moved, rows: held.rows, next: 1 });
+    expect(families(next.sessions, 'two').children.map(s => s.id)).toEqual(['run']);
   });
 });

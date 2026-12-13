@@ -36,12 +36,12 @@ function handler(socket: string, config: Pick<MemoryConfig, 'workspaces' | 'disc
   const http = createHttp(observer, { localHost: 'localhost', publicOrigin: ORIGIN, release: '0.0.0', webRoot: '/nonexistent', memory });
   return {
     close: http.close,
-    send(input: unknown = GET, options: { headers?: Record<string, string>; transport?: Transport; method?: string; query?: string } = {}) {
+    send(input: unknown = GET, options: { headers?: Record<string, string>; transport?: Transport; method?: string; query?: string; signal?: AbortSignal } = {}) {
       const method = options.method ?? 'POST';
       const headers = { host: 'localhost', origin: ORIGIN, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json',
         'x-agent-hub-settings': '1', ...options.headers };
       return http.fetch(new Request('http://localhost' + PATH + (options.query ?? ''), {
-        method, headers, body: method === 'POST' ? typeof input === 'string' ? input : JSON.stringify(input) : undefined,
+        method, headers, signal: options.signal, body: method === 'POST' ? typeof input === 'string' ? input : JSON.stringify(input) : undefined,
       }), undefined, options.transport ?? 'unix');
     },
   };
@@ -139,15 +139,16 @@ test('resident refusals and malformed snapshots are uncached and expose no diagn
   const http = handler(resident.path);
   try {
     const errors = [
-      ['settings_conflict', 409], ['invalid_settings', 400], ['settings_unavailable', 503], ['unauthorized', 403],
+      ['settings_conflict', 409, 'settings_conflict'], ['invalid_settings', 400, 'invalid_settings'],
+      ['settings_unavailable', 502, 'outcome_unknown'], ['unauthorized', 403, 'forbidden'],
     ] as const;
-    for (const [error, status] of errors) {
+    for (const [error, status, code] of errors) {
       reply = { version: 1, error, detail: 'Private diagnostic' };
       const response = await http.send({ ...GET, action: 'reset', revision: 'stale' });
       assert.equal(response.status, status);
       assert.equal(response.headers.get('cache-control'), 'no-store');
       const text = await response.text();
-      assert.equal(JSON.parse(text).error.code, error === 'unauthorized' ? 'forbidden' : error);
+      assert.equal(JSON.parse(text).error.code, code);
       assert.doesNotMatch(text, /Private diagnostic|revision/);
     }
     const malformed = [
@@ -162,7 +163,66 @@ test('resident refusals and malformed snapshots are uncached and expose no diagn
       assert.equal(response.status, 502);
       assert.equal(response.headers.get('cache-control'), 'no-store');
       assert.doesNotMatch(await response.text(), /Private diagnostic/);
+      const write = await http.send({ ...GET, action: 'reset', revision: 'r1' });
+      assert.equal(write.status, 502);
+      assert.equal((await write.json()).error.code, 'outcome_unknown');
     }
-    assert.equal(resident.requests.length, errors.length + malformed.length);
+    reply = { version: 1, error: 'settings_unavailable' };
+    const read = await http.send();
+    assert.equal(read.status, 503);
+    assert.equal((await read.json()).error.code, 'settings_unavailable');
+    assert.equal(resident.requests.length, errors.length + 2 * malformed.length + 1);
+  } finally { await http.close(); await resident.close(); }
+});
+
+test('a committed settings write with a lost reply stays unknown and is never resent', async () => {
+  let current = SNAPSHOT;
+  const resident = await serveResident(request => {
+    if (request.arguments.action === 'get') return page(current);
+    current = { ...SNAPSHOT, revision: 'r2', base: { ...LIMITS, max_live: 245 } };
+    return 'close';
+  });
+  const http = handler(resident.path);
+  try {
+    const response = await http.send({ ...GET, action: 'save', revision: 'r1', limits: { ...LIMITS, max_live: 245 } });
+    assert.equal(response.status, 502);
+    const { error } = await response.json();
+    assert.equal(error.code, 'outcome_unknown');
+    assert.equal(error.retryable, false);
+    assert.deepEqual(await (await http.send()).json(), current);
+    assert.deepEqual(resident.requests.map(request => request.arguments.action), ['save', 'get']);
+  } finally { await http.close(); await resident.close(); }
+});
+
+test('a settings write cancelled before dispatch or with a missing socket is known unsent', async () => {
+  const resident = await serveResident(() => page(SNAPSHOT));
+  const http = handler(resident.path);
+  const missing = handler(resident.path + '-missing');
+  const controller = new AbortController();
+  controller.abort();
+  const write = { ...GET, action: 'reset', revision: 'r1' };
+  try {
+    for (const response of [await http.send(write, { signal: controller.signal }), await missing.send(write)]) {
+      assert.equal(response.status, 503);
+      const { error } = await response.json();
+      assert.equal(error.code, 'settings_not_sent');
+      assert.equal(error.retryable, false);
+    }
+    assert.deepEqual(resident.requests, []);
+  } finally { await missing.close(); await http.close(); await resident.close(); }
+});
+
+test('cancellation after the settings request is received is an unknown outcome', async () => {
+  const controller = new AbortController();
+  const resident = await serveResident(() => {
+    controller.abort();
+    return 'close';
+  });
+  const http = handler(resident.path);
+  try {
+    const response = await http.send({ ...GET, action: 'reset', revision: 'r1' }, { signal: controller.signal });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error.code, 'outcome_unknown');
+    assert.equal(resident.requests.length, 1);
   } finally { await http.close(); await resident.close(); }
 });

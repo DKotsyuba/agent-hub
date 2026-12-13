@@ -188,9 +188,16 @@ test('a starting or running cleanup shows the in-progress badge in the card head
   assert.doesNotMatch(render(<WorkspaceView workspace={workspace({ ...completed, state: 'failed' })} now={now} />), /В процессе/);
 });
 
-test('the cleanup card spans the whole index grid', async () => {
-  const css = (await import('node:fs')).readFileSync(new URL('../web.css', import.meta.url), 'utf8');
-  assert.match(css, /\.memory-grid > :is\([^)]*\.memory-vacuum[^)]*\) \{ grid-column: 1 \/ -1; \}/);
+test('Markdown migration is an Index card beside note cleanup in English and Russian', () => {
+  const tabs = { entries: overview.workspaces, selected: 'canary-main', select: () => {}, now };
+  for (const [locale, title] of [['en', 'Markdown migration'], ['ru', 'Миграция Markdown']] as const) {
+    const index = render(<MemoryTabs {...tabs} />, locale);
+    assert.match(index, /class="panel memory-vacuum"[^]*?<\/div><\/section><section class="panel memory-migration"/);
+    assert.ok(text(index).includes(title));
+    const documents = render(<MemoryTabs {...tabs} view="documents" />, locale);
+    const reader = render(<MemoryTabs {...tabs} view="documents" query={new URLSearchParams({ document: 'note-1' })} />, locale);
+    for (const html of [documents, reader]) assert.doesNotMatch(html, /class="panel memory-migration"/);
+  }
 });
 
 test('every Memory string has a Russian and an English entry', () => {

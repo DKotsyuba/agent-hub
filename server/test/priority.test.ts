@@ -100,9 +100,10 @@ test('the list and an audit page are read from Quota unchanged', async () => {
     assert.deepEqual(env.quota.requests[1], { version: 1, method: 'priority_audit', limit: 20, before: 40 });
     await get(env.http, '/audit');
     assert.deepEqual(env.quota.requests[2], { version: 1, method: 'priority_audit', limit: 20 });
-    for (const bad of ['?x=1', '/audit?before=abc', '/audit?before=0', '/audit?limit=5', '/other']) {
-      assert.ok([400, 404].includes((await get(env.http, bad)).status), bad);
+    for (const bad of ['?x=1', '/audit?before=abc', '/audit?before=0', '/audit?limit=5', '/audit?before=1&before=2', '/audit?before=1&limit=5']) {
+      assert.equal((await get(env.http, bad)).status, 400, bad);
     }
+    assert.equal((await get(env.http, '/other')).status, 404);
     assert.equal(env.quota.requests.length, 3);
   } finally { await env.close(); }
 });
@@ -154,12 +155,12 @@ test('a stale expected revision is a 409 carrying the current revision and rule'
 
 test('Quota refusals keep their machine codes', async () => {
   for (const [code, status] of [['priority_writes_disabled', 403], ['unauthorized', 403], ['reset_unavailable', 422], ['unknown_provider', 404],
-    ['invalid_request', 400], ['unsupported_method', 422]] as const) {
+    ['unknown_account', 502], ['invalid_request', 400], ['unsupported_method', 422]] as const) {
     const env = await setup(() => ({ version: 1, error: code }));
     try {
       const response = await post(env.http, 'set', { provider: 'glm', multiplier: 2, expiry: 'until_reset', expected_revision: 4 });
       assert.equal(response.status, status, code);
-      assert.equal((await response.json()).error.code, code === 'unsupported_method' ? 'unsupported_capability' : code);
+      assert.equal((await response.json()).error.code, code === 'unsupported_method' ? 'unsupported_capability' : status === 502 ? 'invalid_projection' : code);
       assert.equal(env.quota.requests.length, 1, 'a refusal is not retried');
     } finally { await env.close(); }
   }
@@ -172,7 +173,7 @@ test('a lost reply is resent once with the same request ID, then reported as unk
     const response = await post(env.http, 'clear', { provider: 'glm', expected_revision: 4 });
     assert.equal(response.status, 200);
     assert.equal(env.quota.requests.length, 2);
-    assert.equal(env.quota.requests[0]!.request_id, env.quota.requests[1]!.request_id);
+    assert.deepEqual(env.quota.requests[0], env.quota.requests[1]);
   } finally { await env.close(); }
   const lost = await setup(() => 'close');
   try {

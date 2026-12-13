@@ -33,7 +33,7 @@ test('candidates and the check accept only the declared corpus, label and contin
   assert.deepEqual(query('/memory/duplicates/candidates?workspace=w'), { route: 'memoryDuplicateCandidates', workspace: 'w', corpus: 'code', after: null });
   assert.equal((query(`/memory/duplicates/candidates?workspace=w&corpus=docs&after=${cursor}`) as { corpus: string }).corpus, 'docs');
   assert.deepEqual(query('/memory/duplicates/check?workspace=w&label=near_copy'), { route: 'memoryDuplicateCheck', workspace: 'w', label: 'near_copy', after: null });
-  for (const bad of ['/memory/duplicates/candidates?workspace=w&corpus=notes', '/memory/duplicates/candidates?workspace=w&limit=600', '/memory/duplicates/check?workspace=w&label=other',
+  for (const bad of ['/memory/duplicates/candidates?workspace=w&corpus=notes', '/memory/duplicates/candidates?workspace=w&corpus=all', '/memory/duplicates/candidates?workspace=w&limit=600', '/memory/duplicates/check?workspace=w&label=other',
     '/memory/duplicates/check']) assert.throws(() => query(bad), TypeError, bad);
 });
 
@@ -42,6 +42,7 @@ test('starting a check is no read route; its POST body is exactly workspace and 
   assert.equal(parseApiRequest(new URL('http://hub.test' + DUPLICATE_CHECK_START_PATH)), null);
   assert.equal(DUPLICATE_CHECK_START_PATH, '/api/v1/memory/duplicates/check/start');
   assert.deepEqual(duplicateCheckStartRequest({ workspace: 'canary-main', corpus: 'docs' }), { workspace: 'canary-main', corpus: 'docs' });
+  assert.deepEqual(duplicateCheckStartRequest({ workspace: 'w', corpus: 'all' }), { workspace: 'w', corpus: 'all' });
   for (const bad of [null, [], 'x', {}, { workspace: 'w' }, { corpus: 'code' }, { workspace: 'w', corpus: 'notes' }, { workspace: '../w', corpus: 'code' },
     { workspace: 'w', corpus: 'code', limit: 600 }, { workspace: 'w', corpus: 'code', can_start: true }]) {
     assert.throws(() => duplicateCheckStartRequest(bad), TypeError, JSON.stringify(bad));

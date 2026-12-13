@@ -2,13 +2,13 @@
  * Memory duplicates view: the cached exact, renamed and near counts with their trend, a drilldown into the groups of one mode,
  * semantic candidate pairs and the latest check by meaning.
  *
- * Reads only, except one explicit control: the top card's "measure again" button starts a semantic check after a user click,
+ * Reads only, except one explicit control: the top card's "scan code and documents" button starts a semantic check after a user click,
  * and only when the Hub reports `canStart` (the workspace opt-in and the operator permission live in Agent Memory and the Hub).
  * Nothing starts by itself. The Groups and By-meaning sections fold to their header with their counts.
  */
 import { useState, type ReactNode } from 'react';
 import type { DuplicateCheck, DuplicateCopy, DuplicateGroup, DuplicateMode, DuplicatePair, DuplicateResult, DuplicateSide, DuplicateSummary, MemoryDuplicateCandidates, MemoryDuplicateCheck, MemoryDuplicateGroups, MemoryDuplicates } from '@agent-hub/domain';
-import { DUPLICATE_HISTORY, DUPLICATE_LABELS, DUPLICATE_MODES, type DuplicateCorpus } from '@agent-hub/domain';
+import { DUPLICATE_CORPORA, DUPLICATE_HISTORY, DUPLICATE_LABELS, DUPLICATE_MODES, type DuplicateCorpus } from '@agent-hub/domain';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Panel } from '../components/hub-primitives';
@@ -208,6 +208,7 @@ export function PairRow({ pair }: { pair: DuplicatePair | DuplicateResult }) {
   const result = 'label' in pair ? pair : null;
   return <li className="dup-pair" data-label={result?.label}>
     <div className="dup-pair-head">
+      {result?.corpus && <Tone tone="neutral">{label('Duplicates corpus ' + result.corpus)}</Tone>}
       <span className="memory-rank">{pair.rank}</span>
       <Tone tone="neutral" title={label('Duplicates cosine')}>{new Intl.NumberFormat(tag, { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(pair.similarity)}</Tone>
       {pair.crossRepo && <Tone tone="active">{label('Duplicates cross repo')}</Tone>}
@@ -301,16 +302,17 @@ function CheckPage({ workspace, labelFilter, cursor, more, now }: { workspace: s
 }
 
 /**
- * Semantic candidates and the latest check by meaning for the corpus chosen in the top card; folds to its header, which keeps
+ * Semantic candidates and the latest check by meaning with a local selector for candidates; folds to its header, which keeps
  * the corpus and the number of candidates found.
  */
-function SemanticPanel({ workspace, corpus, now }: { workspace: string; corpus: DuplicateCorpus; now: number }) {
+function SemanticPanel({ workspace, now }: { workspace: string; now: number }) {
+  const [corpus, setCorpus] = useState<DuplicateCorpus>('code');
   const { label, n } = useWebText();
   const [section, setSection] = useState<'candidates' | 'check'>('candidates');
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
   const first = useCandidatesRead(workspace, corpus, null);
   const found = first.value?.data?.support === 'ok' ? first.value.data.found : null;
-  return <CollapsiblePanel title={label('Duplicates semantic')} className="dup-semantic" extra={<>
+  return <CollapsiblePanel title={label('Duplicates semantic')} className="dup-semantic" extra={section === 'candidates' && <>
     <Tone tone="neutral">{label('Duplicates corpus ' + corpus)}</Tone>
     {found !== null && <Tone tone="neutral">{label('Duplicates candidates count').replace('{count}', n(found))}</Tone>}
   </>}>
@@ -318,6 +320,9 @@ function SemanticPanel({ workspace, corpus, now }: { workspace: string; corpus: 
       <p className="web-muted">{label('Duplicates semantic lead')}</p>
       <SegmentedFilter label={label('Duplicates semantic views')} value={section}
         options={[['candidates', label('Duplicates candidates')], ['check', label('Duplicates last check')]]} onChange={value => setSection(value === 'check' ? 'check' : 'candidates')} />
+      {section === 'candidates' && <SegmentedFilter label={label('Duplicates corpus')} value={corpus}
+        options={DUPLICATE_CORPORA.map((name): [string, string] => [name, label('Duplicates corpus ' + name)])}
+        onChange={value => setCorpus(value === 'docs' ? 'docs' : 'code')} />}
       {section === 'candidates'
         ? <Pages key={workspace + corpus} render={(cursor, more) => cursor === null
           ? <CandidatesPage read={first} cursor={null} more={more} />
@@ -331,25 +336,24 @@ function SemanticPanel({ workspace, corpus, now }: { workspace: string; corpus: 
   </CollapsiblePanel>;
 }
 
-/** The summary read and everything that depends on it; the top card and the by-meaning section share the corpus choice. */
+/** The summary read and everything that depends on it; only candidate browsing needs a corpus selection. */
 export function DuplicatesBody({ data, code, workspace, now }: { data: MemoryDuplicates | null; code: string | undefined; workspace: string; now: number }) {
   const [mode, setMode] = useState<DuplicateMode>('exact');
   const [cross, setCross] = useState(false);
-  const [corpus, setCorpus] = useState<DuplicateCorpus>('code');
   if (!data || data.support === 'unsupported') {
     const key = duplicatesNoticeKey(data?.support, code);
     return <EmptyState title={key} description={key + ' description'} />;
   }
   if (!data.summary) return <>
-    <DuplicateCheckCard workspace={workspace} corpus={corpus} setCorpus={setCorpus} />
+    <DuplicateCheckCard workspace={workspace} />
     <EmptyState title="Duplicates not computed" description="Duplicates not computed description" />
-    <SemanticPanel workspace={workspace} corpus={corpus} now={now} />
+    <SemanticPanel workspace={workspace} now={now} />
   </>;
   return <>
-    <DuplicateCheckCard workspace={workspace} corpus={corpus} setCorpus={setCorpus} />
+    <DuplicateCheckCard workspace={workspace} />
     <SummaryPanel data={data} mode={mode} select={setMode} now={now} />
     <GroupsPanel workspace={workspace} mode={mode} cross={cross} setCross={setCross} count={(cross ? data.summary.crossRepo : data.summary.total)[mode]} />
-    <SemanticPanel workspace={workspace} corpus={corpus} now={now} />
+    <SemanticPanel workspace={workspace} now={now} />
   </>;
 }
 

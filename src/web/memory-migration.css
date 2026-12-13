@@ -1,0 +1,128 @@
+/* Keep the Index card compact while the full evidence page scrolls in its own dialog. */
+.memory-migration-body {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-migration-status,
+.memory-migration-counts,
+.memory-migration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+}
+
+.memory-migration-status,
+.memory-migration-counts {
+  font-size: 0.875rem;
+}
+
+.memory-migration-body p {
+  margin: 0;
+}
+
+.memory-migration-status > p:empty {
+  position: absolute;
+}
+
+.memory-migration-counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+
+.memory-migration button,
+.memory-migration-confirm button,
+.memory-migration-evidence button {
+  max-width: 100%;
+  height: auto;
+  min-height: 2rem;
+  white-space: normal;
+}
+
+.memory-migration-actions button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.memory-migration-details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.memory-migration-details > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.memory-migration-details > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.memory-migration-evidence {
+  display: block;
+  max-width: min(calc(100% - 2rem), 48rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+/* The controls are part of the scroll area so page keys work from focused buttons. */
+.memory-migration-evidence-header {
+  position: sticky;
+  inset-block-start: 0;
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+
+.memory-migration-evidence-body {
+  min-width: 0;
+  padding: 1rem 1.5rem 1.5rem;
+}
+
+.memory-migration-rows {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-migration-rows li + li {
+  border-top: 1px solid var(--border);
+  padding-block-start: 0.5rem;
+}
+
+.memory-migration-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-migration-progress progress {
+  width: 5rem;
+  height: 0.5rem;
+  accent-color: var(--primary);
+}
+
+.memory-migration-jobs {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-migration-capacity {
+  font-size: 0.875rem;
+}

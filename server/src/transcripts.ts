@@ -1,5 +1,5 @@
 /** Read-only access to explicitly provisioned owner conversation grants. */
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { HubError } from './errors.ts';
 
@@ -30,26 +30,55 @@ export function readTranscripts(params: URLSearchParams): Promise<unknown> {
     || typeof args.query !== 'string' || !/\P{White_Space}/u.test(args.query))) {
     throw new HubError('invalid_request');
   }
-  return new Promise((resolve, reject) => {
+  const config = '/etc/agent-memory/hub/' + workspace + '.toml';
+  // A workspace can exist before its archive client is enrolled. Only a
+  // missing configuration is expected. Denied access and client errors stay visible.
+  return lstat(config).then(() => new Promise((resolve, reject) => {
     const child = execFile('/usr/local/bin/agent-memory',
-      ['conversations', 'request', '--config', '/etc/agent-memory/hub/' + workspace + '.toml'],
+      ['conversations', 'request', '--config', config],
       { timeout: 12000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
         if (error) return reject(new HubError('source_unavailable'));
         try { resolve(withTitles(workspace, JSON.parse(stdout))); } catch { reject(new HubError('invalid_projection')); }
       });
     child.stdin?.on('error', () => reject(new HubError('source_unavailable')));
     child.stdin?.end(JSON.stringify({ op: 'browse', workspace, args }));
+  }), (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return { sessions: [], rows: [], next: null, configured: false };
+    throw new HubError('source_unavailable');
   });
 }
 
-/** Only decorate sessions already authorized by the archive, never enumerate the title index. */
-async function withTitles(workspace: string, page: { sessions: { id: string; origin: string; title?: string }[] }) {
+/** Only the scoped title index supplies identity for archive-authorized primary sessions. */
+async function withTitles(workspace: string, page: {
+  sessions: {
+    id: string; origin: string; title?: string; parent_session?: string;
+    identity?: { client: 'codex' | 'claude'; account?: string; model?: string };
+  }[];
+}) {
   try {
+    for (const session of page.sessions) delete session.identity;
     const titles = JSON.parse(await readFile('/etc/agent-memory/hub/' + workspace + '.titles.json', 'utf8'));
+    const visible = new Set(page.sessions.map(session => session.id));
     for (const session of page.sessions) {
+      if (!Object.hasOwn(titles, session.id)) continue;
       const entry = titles[session.id];
-      if (entry?.origin === session.origin && typeof entry.title === 'string') {
+      if (entry?.origin !== session.origin) continue;
+      if ((session.origin === 'run' || session.origin === 'native_child' || session.origin === 'pool')
+        && typeof entry.parent_session === 'string' && entry.parent_session !== session.id
+        && visible.has(entry.parent_session)) session.parent_session = entry.parent_session;
+      if (typeof entry.title === 'string') {
         session.title = entry.title.trim().slice(0, 160);
+      }
+      if (session.origin === 'primary') {
+        const card = entry.identity;
+        if (card?.client !== 'codex' && card?.client !== 'claude') continue;
+        session.identity = { client: card.client };
+        if (typeof card.account === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(card.account)) {
+          session.identity.account = card.account;
+        }
+        if (typeof card.model === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(card.model)) {
+          session.identity.model = card.model;
+        }
       }
     }
   } catch { /* Missing native metadata must not prevent archive browsing. */ }

@@ -1,9 +1,9 @@
 /** Subagent tree: nesting, selection, truthful empty and untracked states, usage honesty, both locales. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { SessionSubagents, Subagent } from '@agent-hub/domain';
+import type { Subagent } from '@agent-hub/domain';
 import { fixtureSubagents } from '../../../packages/client/fixtures/subagents';
 import { LocaleProvider } from '../../i18n';
 import { subagentTree, treeUsage, usageTotal } from '../subagent-tree';
@@ -11,6 +11,7 @@ import { subagentTree, treeUsage, usageTotal } from '../subagent-tree';
 // The shared web client binds a same-origin base URL at module load; the renderer needs no network.
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
 const { SubagentTreeView } = await import('../SessionSubagents');
+const { SessionContextMeter } = await import('../SessionContext');
 
 /** Renders under one locale inside the required provider. */
 function render(element: ReactElement, locale: 'ru' | 'en' = 'ru') {
@@ -22,7 +23,7 @@ const tree = fixtureSubagents['demo-inspect'];
 const hrefFor = (id: string | null) => '/sessions/demo-inspect/subagents?execution=exec-inspect' + (id ? '&subagent=' + id : '');
 
 /** Mounts the viewer around one tree with the given selection and an inert transcript. */
-function view(value: SessionSubagents, selected: string | null = null, locale: 'ru' | 'en' = 'ru') {
+function view(value: ComponentProps<typeof SubagentTreeView>['tree'], selected: string | null = null, locale: 'ru' | 'en' = 'ru') {
   return render(<SubagentTreeView tree={value} selected={selected} hrefFor={hrefFor} select={() => {}}
     transcript={item => <div data-transcript={item.id} />} />, locale);
 }
@@ -102,4 +103,85 @@ test('usage helpers never turn unknown counters into zero', () => {
   assert.equal(usageTotal(null), null);
   assert.equal(usageTotal({ ...full, totalTokens: null }), 3);
   assert.equal(usageTotal({ ...full, totalTokens: null, outputTokens: null }), null);
+});
+
+/** Known snapshot shared by both root and child cases. */
+const contextSnapshot = {
+  usedTokens: 25, freeTokens: 0, windowTokens: 100, usedPct: 25, compactLimitTokens: 90,
+  compactions: 1, source: 'test', observedAtMs: null,
+};
+
+/** The producer supplies the order, including events without timestamps. */
+const contextPoints = [
+  { atMs: 1, kind: 'turn', usedTokens: 80, windowTokens: 100, preCompactionTokens: null },
+  { atMs: null, kind: 'compaction', usedTokens: 25, windowTokens: 100, preCompactionTokens: 90 },
+];
+
+test('the header meter is localized and works without child tracking or rows', () => {
+  const value = { ...fixtureSubagents['demo-finished'], context: contextSnapshot, contextHistory: contextPoints };
+  const chip = <SessionContextMeter context={value.context} />;
+  const en = render(chip, 'en');
+  assert.match(en, /<meter[^>]+value="25"[^>]+aria-label="Context"[^>]+aria-valuetext="25%"/);
+  assert.match(en, />25%<.*>25 \/ 100 tokens</);
+  assert.match(render(chip), /aria-label="Контекст".*>25\s%<.*>25 \/ 100 токенов</);
+  assert.doesNotMatch(en, /<details|<summary|<button|tabindex|Context timeline|>Context</);
+  assert.doesNotMatch(view(value, null, 'en'), /<meter/);
+});
+
+test('child context is localized and distinguishes unknown counters from an empty history', () => {
+  const child = { ...row('sa-child', null), context: {
+    ...contextSnapshot, usedTokens: null, windowTokens: null, usedPct: null, freeTokens: null,
+  }, contextHistory: [] };
+  const value = { ...tree, items: [child] };
+  const html = view(value, child.id);
+  assert.match(html, /Контекст субагента<\/h3>/);
+  assert.match(html, /Занято токенов: неизвестно/);
+  assert.match(html, /Свободно токенов: неизвестно/);
+  assert.match(html, /Нет записей об изменении контекста/);
+  assert.doesNotMatch(html, /<meter/);
+});
+
+test('a child can show observed compaction history without a current snapshot', () => {
+  const child = { ...row('sa-child', null), contextHistory: contextPoints };
+  const value = { ...tree, items: [child] };
+  const html = view(value, child.id);
+  assert.match(html, /<summary>Хронология контекста<\/summary>/);
+  assert.match(html, /<strong>Ход<\/strong>[\s\S]*<strong>Сжатие<\/strong>[\s\S]*Время неизвестно/);
+  assert.match(html, /Токенов до сжатия: 90/);
+  assert.doesNotMatch(view(value), /Токенов до сжатия: 90/);
+});
+
+test('the header omits unavailable metrics and preserves real zero values', () => {
+  const unknown = { ...contextSnapshot, usedPct: null, usedTokens: null, windowTokens: null };
+  for (const context of [undefined, null, unknown]) {
+    assert.equal(render(<SessionContextMeter context={context} />), '');
+  }
+  const partial = { ...contextSnapshot, usedPct: null, usedTokens: 0 };
+  const html = render(<SessionContextMeter context={partial} />);
+  assert.match(html, /0 \/ 100 токенов/);
+  assert.doesNotMatch(html, /<meter/);
+  assert.match(render(<SessionContextMeter context={{ ...partial, windowTokens: null }} />), /0 \/ — токенов/);
+  assert.match(render(<SessionContextMeter context={{ ...partial, usedTokens: null }} />), /— \/ 100 токенов/);
+  const knownZero = render(<SessionContextMeter context={{ ...partial, usedPct: 0 }} />, 'en');
+  assert.match(knownZero, /<meter[^>]*value="0"/);
+  assert.match(knownZero, /0%/);
+});
+
+test('a percentage-only snapshot retains its reported value when the visual meter tops out', () => {
+  const html = render(<SessionContextMeter context={{ ...contextSnapshot, usedTokens: null, windowTokens: null, usedPct: 125 }} />, 'en');
+  assert.match(html, /<meter[^>]*value="100"[^>]*aria-valuetext="125%"/);
+  assert.match(html, />125%</);
+  assert.doesNotMatch(html, /tokens/);
+});
+
+test('a direct post-compaction snapshot suppresses older tree telemetry even when its counters are unknown', () => {
+  const treeSnapshot = { ...contextSnapshot, observedAtMs: 1 };
+  const afterCompaction = {
+    ...contextSnapshot, observedAtMs: 2, compactions: contextSnapshot.compactions + 1,
+    usedPct: null, usedTokens: null, windowTokens: null, freeTokens: null,
+  };
+  for (const context of [undefined, null]) {
+    assert.match(render(<SessionContextMeter context={context} fallback={treeSnapshot} />, 'en'), />25%<.*>25 \/ 100 tokens</);
+  }
+  assert.equal(render(<SessionContextMeter context={afterCompaction} fallback={treeSnapshot} />, 'en'), '');
 });

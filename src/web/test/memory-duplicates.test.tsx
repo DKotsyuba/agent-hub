@@ -99,7 +99,7 @@ test('the last check shows its status, models, label counts, precision and that 
   const plain = text(html);
   for (const pattern of [/готова/, /код/, /позавчера/, /Размечено пар: 142 из 142/, /настоящих дубликатов 31,7\s?%/, /opencode-go\/deepseek-v4\.1-flash:max → glm\/glm-5\.4:low/,
     /та же логика\s+21/, /почти копия\s+24/, /форк шаблона\s+38/, /обёртка или заглушка\s+17/, /только та же тема\s+42/, /Отказы: opencode-go\/deepseek-v4\.1-flash:max: quota_exhausted/,
-    /Hub запускает замер только по вашей кнопке «Замерить ещё раз» и никогда сам/, /уверенность 3 из 3/, /Both export the same ledger rows/]) assert.match(plain, pattern);
+    /Hub запускает замер только по вашей кнопке «Проверить код и документы» и никогда сам/, /уверенность 3 из 3/, /Both export the same ledger rows/]) assert.match(plain, pattern);
   assert.match(html, /data-label="same_logic_rewrite"/);
   assert.doesNotMatch(html, /<button[^>]*>[^<]*(?:Замерить|Запустить)/, 'the results list itself carries no start control');
   const filtered = check('near_copy');
@@ -142,7 +142,7 @@ test('the same view reads in English', () => {
   const pair = text(render(<PairRow pair={check().results[1]} />, 'en'));
   assert.match(pair, /near copy/);
   assert.match(pair, /confidence 3 of 3/);
-  assert.match(text(render(<CheckPageBody data={check()} code={undefined} first more={() => {}} now={now} filtered={false} />, 'en')), /The Hub starts a measurement only from your “Measure again” button, never by itself/);
+  assert.match(text(render(<CheckPageBody data={check()} code={undefined} first more={() => {}} now={now} filtered={false} />, 'en')), /The Hub starts a measurement only from your “Scan code and documents” button, never by itself/);
 });
 
 test('every Duplicates string has a Russian and an English entry and both catalogs include them', () => {
@@ -154,22 +154,23 @@ test('every Duplicates string has a Russian and an English entry and both catalo
 });
 
 /** The latest-check read of the card with the extra fields a current Hub publishes. */
-const page = (over: Partial<DuplicateCheckView> = {}): DuplicateCheckView => ({ ...check(), canStart: true, lastCompleted: check().check, ...over });
-const card = (data: DuplicateCheckView, corpus: 'code' | 'docs' = 'code', start: Parameters<typeof CheckCardView>[0]['start'] = { phase: 'idle' }, locale: 'ru' | 'en' = 'ru') =>
-  render(<CheckCardView page={data} corpus={corpus} setCorpus={() => {}} start={start} onStart={() => {}} />, locale);
+const page = (over: Partial<DuplicateCheckView> = {}): DuplicateCheckView => ({ ...check(), supportsCombined: true, canStart: true, lastCompleted: check().check, ...over });
+const card = (data: DuplicateCheckView, start: Parameters<typeof CheckCardView>[0]['start'] = { phase: 'idle' }, locale: 'ru' | 'en' = 'ru') =>
+  render(<CheckCardView page={data} start={start} onStart={() => {}} />, locale);
 const latest = (over: Partial<DuplicateCheck>): DuplicateCheck => ({ ...check().check!, ...over });
-const startButton = (html: string) => /<button[^>]*>(?:<[^>]+>)*Замерить ещё раз<\/button>|<button[^>]*>(?:<[^>]+>)*Measure again<\/button>/.exec(html)?.[0] ?? '';
+const startButton = (html: string) => /<button[^>]*>(?:<[^>]+>)*Проверить код и документы<\/button>|<button[^>]*>(?:<[^>]+>)*Scan code and documents<\/button>/.exec(html)?.[0] ?? '';
 
 test('the top card shows the date, the actual models, reviewed pairs and confirmed duplicates of a finished check, with an enabled manual button', () => {
   const html = card(page());
   const plain = text(html);
-  for (const pattern of [/Замер по смыслу/, /Дата/, /Модель \(фактическая\)\s+opencode-go\/deepseek-v4\.1-flash:max → glm\/glm-5\.4:low/, /Проверено пар\s+142/, /Подтверждено дубликатов\s+45/, /готова/]) assert.match(plain, pattern);
+  for (const pattern of [/Замер по смыслу/, /Дата/, /Модель \(фактическая\)\s+opencode-go\/deepseek-v4\.1-flash:max → glm\/glm-5\.4:low/, /Проверено пар\s+142/, /Дубликатов\s+45/, /готова/]) assert.match(plain, pattern);
   assert.doesNotMatch(plain, /В процессе|Последний завершённый замер/);
-  assert.match(html, /aria-label="Набор"/);
-  assert.match(html, /aria-pressed="true">Код<\/button><button type="button" aria-pressed="false">Документы<\/button>/);
+  assert.doesNotMatch(html, /aria-label="Набор"/);
+  assert.match(plain, /Код[^]*Документы/);
+
   assert.ok(startButton(html), 'the retry button is rendered');
   assert.doesNotMatch(startButton(html), / disabled=""/);
-  assert.match(text(card(page(), 'code', { phase: 'idle' }, 'en')), /Pairs reviewed\s+142[^]*Confirmed duplicates\s+45[^]*Measure again/);
+  assert.match(text(card(page(), { phase: 'idle' }, 'en')), /Pairs reviewed\s+142[^]*Confirmed duplicates\s+45[^]*Scan code and documents/);
 });
 
 test('a starting or running check shows the in-progress badge in the header, keeps the last completed result apart and disables the button', () => {
@@ -177,32 +178,33 @@ test('a starting or running check shows the in-progress badge in the header, kee
     const html = card(page({ check: latest({ status, finishedAtMs: null, labelled: 0, counts: [], precision: null }), lastCompleted: check().check }));
     assert.match(html, /<header class="panel-heading"><h2>Замер по смыслу<\/h2>[^]*?В процессе[^]*?<\/header>/, status + ': the badge sits in the header');
     assert.match(html, /data-tone="active"[^>]*>В процессе/);
-    assert.match(text(html), /Последний завершённый замер[^]*Проверено пар\s+142[^]*Подтверждено дубликатов\s+45/, status + ': completed result stays distinct');
+    assert.match(text(html), /Последний завершённый замер[^]*Проверено пар\s+142[^]*Дубликатов\s+45/, status + ': completed result stays distinct');
     assert.match(startButton(html), / disabled=""/);
     assert.match(text(html), /Замер уже идёт/);
-    assert.match(card(page({ check: latest({ status, finishedAtMs: null }) }), 'code', { phase: 'idle' }, 'en'), /In progress/);
+    assert.match(card(page({ check: latest({ status, finishedAtMs: null }) }), { phase: 'idle' }, 'en'), /In progress/);
   }
 });
 
 test('a failed attempt shows its error beside the last completed result and the button is enabled again', () => {
   const html = card(page({ check: latest({ status: 'failed', error: 'all models refused', finishedAtMs: null }) }));
-  assert.match(text(html), /не удалась[^]*all models refused[^]*Последний завершённый замер[^]*Подтверждено дубликатов\s+45/);
+  assert.match(text(html), /не удалась[^]*all models refused[^]*Последний завершённый замер[^]*Дубликатов\s+45/);
   assert.doesNotMatch(startButton(html), / disabled=""/);
   assert.doesNotMatch(html, /В процессе/);
 });
 
-test('the card follows the chosen corpus and never shows the other corpus result as its own', () => {
-  const docs = card(page(), 'docs');
-  assert.match(text(docs), /Для этого набора замеров ещё не было/);
-  assert.doesNotMatch(text(docs), /Проверено пар/);
-  const both = page({ check: latest({ corpus: 'docs', pairs: 31, labelled: 31, counts: [{ label: 'near_copy', count: 7 }] }), lastCompleted: check().check });
-  assert.match(text(card(both, 'docs')), /Проверено пар\s+31[^]*Подтверждено дубликатов\s+7/);
-  assert.match(text(card(both, 'code')), /Проверено пар\s+142[^]*Подтверждено дубликатов\s+45/);
-  const running = page({ check: latest({ corpus: 'docs', status: 'running', finishedAtMs: null }) });
-  const other = card(running, 'code');
-  assert.match(text(other), /Сейчас идёт замер другого набора/);
-  assert.match(other, /В процессе/, 'the header still says a check is running');
-  assert.match(startButton(other), / disabled=""/);
+test('one combined button shows both historical results and preserves them on retry', () => {
+  const docs = latest({ corpus: 'docs', pairs: 31, labelled: 31, counts: [{ label: 'near_copy', count: 7 }] });
+  const code = latest({ corpus: 'code' });
+  for (const check of [docs, code, latest({corpus:'all',status:'running'}), latest({corpus:'all',status:'failed'})]) {
+    const html = card(page({check,lastCompleted:docs,completedByCorpus:{code, docs}}));
+    assert.match(text(html), /Код[^]*Проверено пар\s+142[^]*Дубликатов\s+45[^]*Документы[^]*Проверено пар\s+31[^]*Дубликатов\s+7/);
+    assert.equal(html.match(/<button/g)?.length,1);
+  }
+  const legacy = card(page({supportsCombined:undefined}));
+  assert.equal(startButton(legacy), '');
+  assert.match(text(legacy), /Проверить код\s+Проверить документы/);
+  assert.match(text(card(page({ check: latest({corpus:'all', labelled:10,pairs:11}) }))), /Частично/);
+  assert.match(text(card(page({completedByCorpus:{code,docs:null}}))), /Документы[^]*Для этого набора замеров ещё не было/);
 });
 
 test('the button is gated by canStart: absent reads as an older Hub, false as not allowed, and neither is clickable', () => {
@@ -213,22 +215,22 @@ test('the button is gated by canStart: absent reads as an older Hub, false as no
   assert.match(startButton(denied), / disabled=""/);
   assert.match(text(denied), /не разрешён/);
   assert.doesNotMatch(startButton(card(page({ canStart: true }))), / disabled=""/);
-  assert.match(text(card(page({ canStart: false }), 'code', { phase: 'idle' }, 'en')), /not allowed/);
+  assert.match(text(card(page({ canStart: false }), { phase: 'idle' }, 'en')), /not allowed/);
 });
 
 test('the start request shows working, accepted, unknown and refused states, and holds the button until the read changes', () => {
-  const working = card(page(), 'code', { phase: 'working' });
+  const working = card(page(), { phase: 'working' });
   assert.match(startButton(working), / disabled=""/);
   assert.match(working, /aria-busy="true"/);
   for (const kind of ['accepted', 'unknown'] as const) {
-    const held = card(page(), 'code', { phase: 'held', kind, baseline: 'x' });
+    const held = card(page(), { phase: 'held', kind, baseline: 'x' });
     assert.match(startButton(held), / disabled=""/, kind);
     assert.match(held, /role="status"/);
   }
-  assert.match(text(card(page(), 'code', { phase: 'held', kind: 'accepted', baseline: 'x' })), /Запрос принят/);
-  assert.match(text(card(page(), 'code', { phase: 'held', kind: 'unknown', baseline: 'x' })), /замер мог начаться/);
-  for (const [reason, pattern] of [['forbidden', /Hub отказал/], ['unsupported', /не поддерживает запуск/], ['saturated', /Hub занят/], ['running', /уже идёт/], ['disabled', /выключен/], ['unavailable', /не может запустить/], ['candidates', /нет пар-кандидатов/], ['other', /не запущен/]] as const) {
-    const failed = card(page(), 'code', { phase: 'failed', reason });
+  assert.match(text(card(page(), { phase: 'held', kind: 'accepted', baseline: 'x' })), /Запрос принят/);
+  assert.match(text(card(page(), { phase: 'held', kind: 'unknown', baseline: 'x' })), /замер мог начаться/);
+  for (const [reason, pattern] of [['forbidden', /Hub отказал/], ['unsupported', /не поддерживает запуск/], ['saturated', /Hub занят/], ['running', /уже идёт/], ['disabled', /выключен/], ['unavailable', /не может запустить/], ['candidates', /нет пар для проверки/], ['other', /не запущен/]] as const) {
+    const failed = card(page(), { phase: 'failed', reason });
     assert.match(text(failed), pattern, reason);
     assert.doesNotMatch(startButton(failed), / disabled=""/, reason);
   }

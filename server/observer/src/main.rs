@@ -290,6 +290,7 @@ fn app_config_dir() -> Result<PathBuf, ReadError> {
 }
 
 /// Runs finite allowlisted RPCs, preserving native identity and capability checks.
+/// A subagent tree whose history cannot be returned may be read once without history.
 #[cfg(unix)]
 async fn read_run(
     config: &Connections,
@@ -341,7 +342,31 @@ async fn read_run(
             request.resource.method(),
             request.params.clone(),
         )
-        .await?;
+        .await;
+        // Run's socket reports oversized results as a generic source error.
+        // Retry only the history-bearing read, keeping its selector and tree limit.
+        if request.resource == Resource::RunSubagents
+            && request
+                .params
+                .get("include_history")
+                .and_then(Value::as_bool)
+                == Some(true)
+            && result
+                .as_ref()
+                .is_err_and(|error| matches!(error.code, "run_source_error" | "frame_budget"))
+        {
+            let mut params = request.params.clone();
+            params["include_history"] = json!(false);
+            return run::call(
+                &config.socket,
+                config.broker_uid,
+                request.resource.method(),
+                params,
+            )
+            .await
+            .or(result);
+        }
+        let result = result?;
         if request.resource != Resource::RunIdentity {
             return Ok(result);
         }
@@ -844,8 +869,11 @@ mod tests {
             resource: Resource::RunSubagents,
             params,
         };
-        let request = tree(json!({"agent_id":"ag-1","sequence":2,"limit":256}));
-        request.validate().expect("latest bounded tree");
+        let request =
+            tree(json!({"agent_id":"ag-1","sequence":2,"include_history":true,"limit":256}));
+        request
+            .validate()
+            .expect("bounded tree with context history");
         assert_eq!(request.resource.method(), "subagents");
         assert_eq!(request.resource.source(), "run");
         assert_eq!(request.resource.kind(), None);
@@ -857,6 +885,7 @@ mod tests {
             json!({"agent_id":""}),
             json!({"agent_id":"ag-1","sequence":0}),
             json!({"agent_id":"ag-1","limit":257}),
+            json!({"agent_id":"ag-1","include_history":"yes"}),
             json!({"agent_id":"ag-1","include_hidden":"yes"}),
             json!({"agent_id":"ag-1","subagent_id":"sa-1"}),
         ] {

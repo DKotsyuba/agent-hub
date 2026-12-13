@@ -93,7 +93,7 @@ export function actualModels(check: Pick<DuplicateCheck, 'agents' | 'models'>): 
 }
 
 /** The latest-check read as the card needs it: the latest check, the latest completed one and whether a start is allowed. */
-export type DuplicateCheckCardInput = { check: DuplicateCheck | null; lastCompleted?: DuplicateCheck | null; canStart?: boolean };
+export type DuplicateCheckCardInput = { check: DuplicateCheck | null; lastCompleted?: DuplicateCheck | null; completedByCorpus?: Partial<Record<DuplicateCorpus, DuplicateCheck | null>>; canStart?: boolean };
 
 /** What the compact card shows for one corpus. */
 export interface DuplicateCard {
@@ -104,13 +104,14 @@ export interface DuplicateCard {
   /** A check of either corpus is being made, so no start is offered. */
   busy: boolean;
   /** The corpus of the check being made when it is not the selected one. */
-  busyElsewhere: DuplicateCorpus | null;
+  busyElsewhere: DuplicateCheck['corpus'] | null;
 }
 
 /** Picks the checks of the selected corpus; a check of the other corpus never stands in for it, so "Код" and "Документы" never mix. */
 export function duplicateCard(page: DuplicateCheckCardInput, corpus: DuplicateCorpus): DuplicateCard {
   const latest = page.check && page.check.corpus === corpus ? page.check : null;
-  const completed = latest?.status === 'done' ? latest : page.lastCompleted && page.lastCompleted.corpus === corpus && page.lastCompleted.status === 'done' ? page.lastCompleted : null;
+  const completed = [latest, page.completedByCorpus?.[corpus], page.lastCompleted]
+    .find(check => check?.status === 'done' && check.corpus === corpus) ?? null;
   const busy = checkInFlight(page.check);
   return { latest, completed, busy, busyElsewhere: busy && page.check && page.check.corpus !== corpus ? page.check.corpus : null };
 }

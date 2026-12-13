@@ -363,6 +363,7 @@ export default function App() {
     </div>
     <div className="web-detail-identity">
       {id && <CopyId key={id} id={id} />}
+      {options?.context}
       {model && <span className="web-mobile-model" title={model}>{model}</span>}
       {fixtureBadge}
     </div>

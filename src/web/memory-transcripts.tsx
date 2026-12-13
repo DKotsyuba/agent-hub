@@ -1,9 +1,16 @@
 /** Read-only, workspace-scoped browser for indexed Memory conversations. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { EmptyState } from './empty';
 import { DocumentBody } from './memory-documents';
 
 /** A session listed by the transcript endpoint. */
-type Session = { title?: string; id: string; origin: string; at: number };
+type Session = {
+  title?: string; parent_session?: string; contextOnly?: boolean; id: string; origin: string; at: number;
+  identity?: SessionIdentity;
+};
+
+/** Source metadata for a verified native primary session. */
+type SessionIdentity = { client: 'codex' | 'claude'; account?: string; model?: string };
 
 /** A single indexed message, with scope and attribution supplied by the server. */
 type Message = {
@@ -17,7 +24,7 @@ type Message = {
 };
 
 /** A transcript page whose numeric continuation indicates that older rows exist. */
-type Page = { rows: Message[]; next: number | null; sessions: Session[] };
+type Page = { configured?: boolean; rows: Message[]; next: number | null; sessions: Session[] };
 
 /** How a submitted transcript query matches messages. */
 type SearchMode = 'lexical' | 'semantic';
@@ -31,6 +38,7 @@ type Request = { session: string; query: string; mode?: SearchMode; before: stri
  * refreshes that prepend newer rows never move the viewer's selection.
  */
 export type Feed = {
+  configured?: boolean;
   request: Request;
   rows: Message[];
   sessions: Session[];
@@ -46,18 +54,30 @@ export const REFRESH_INTERVAL_MS = 20_000;
 const REFRESH_MIN_GAP_MS = 1_000;
 
 /** Verifies the scope and timestamp fields shared by both response collections. */
-function hasScope(value: unknown): value is Session & Record<string, unknown> {
+function hasScope(value: unknown): value is Omit<Session, 'identity'> & Record<string, unknown> {
   return typeof value === 'object' && value !== null
     && 'id' in value && typeof value.id === 'string'
     && (!('title' in value) || typeof value.title === 'string')
+    && (!('parent_session' in value) || typeof value.parent_session === 'string')
     && 'origin' in value && typeof value.origin === 'string'
     && 'at' in value && typeof value.at === 'number' && Number.isFinite(value.at);
+}
+
+/** Validates the optional identity on a primary session without requiring it on older servers. */
+function hasSession(value: unknown): value is Session {
+  if (!hasScope(value)) return false;
+  if (!('identity' in value)) return true;
+  const { identity } = value;
+  return value.origin === 'primary' && typeof identity === 'object' && identity !== null
+    && 'client' in identity && (identity.client === 'claude' || identity.client === 'codex')
+    && (!('account' in identity) || typeof identity.account === 'string')
+    && (!('model' in identity) || typeof identity.model === 'string');
 }
 
 /** Checks the wire shape before rendering any response fields. */
 function isPage(value: unknown): value is Page {
   if (typeof value !== 'object' || value === null) return false;
-  return 'sessions' in value && Array.isArray(value.sessions) && value.sessions.every(hasScope)
+  return 'sessions' in value && Array.isArray(value.sessions) && value.sessions.every(hasSession)
     && 'rows' in value && Array.isArray(value.rows) && value.rows.every((row: unknown) =>
       hasScope(row) && typeof row.session === 'string' && typeof row.actor === 'string'
       && typeof row.text === 'string' && typeof row.kind === 'string')
@@ -84,6 +104,64 @@ export async function loadPage(
   if (!response.ok) throw new Error('Transcript request failed');
   const page: unknown = await response.json();
   if (!isPage(page)) throw new Error('Invalid transcript response');
+  return page;
+}
+
+/** Resolve only complete, unambiguous chains within this authorized catalog. */
+export function families(sessions: Session[], selected: string) {
+  const index = new Map(sessions.map(session => [session.id, session]));
+  const roots = sessions.filter(session => session.origin === 'primary');
+  const rootById = new Map(roots.map(root => [root.id, root.id]));
+  const children = new Map<string, Session[]>();
+  const separate: Session[] = [];
+  for (const item of sessions) {
+    if (item.origin === 'primary') continue;
+    const visited = new Set<string>();
+    let node: Session | undefined = item;
+    while (node && (node.origin === 'native_child' || node.origin === 'run' || node.origin === 'pool')
+      && node.parent_session && !visited.has(node.id)) {
+      visited.add(node.id);
+      node = index.get(node.parent_session);
+    }
+    if (!node || node.origin !== 'primary') {
+      separate.push(item);
+      continue;
+    }
+    rootById.set(item.id, node.id);
+    const group = children.get(node.id) ?? [];
+    group.push(item);
+    children.set(node.id, group);
+  }
+  const root = rootById.get(selected);
+  return { roots, root, children: children.get(root ?? '') ?? [], separate, rootById };
+}
+
+/** Keep only matching sessions and their authorized primary context in search results. */
+export function searchFamilies(matches: Session[], catalog: Session[]): Session[] {
+  const ids = new Set(matches.map(item => item.id));
+  const { rootById } = families(catalog, '');
+  const included = new Set(matches.map(item => rootById.get(item.id)));
+  return catalog.flatMap(item => {
+    const root = rootById.get(item.id);
+    if (ids.has(item.id)) return [root && root !== item.id ? { ...item, parent_session: root } : item];
+    return item.origin === 'primary' && included.has(item.id) ? [{ ...item, contextOnly: true }] : [];
+  });
+}
+
+/** Pin the unfiltered landing page to a primary even when a worker spoke last. */
+async function familyPage(workspace: string, request: Request, signal: AbortSignal): Promise<Page> {
+  const page = await loadPage(workspace, request, signal);
+  if (request.query && page.sessions.length) {
+    const catalog = await loadPage(workspace, { session: '', query: '', before: null }, signal);
+    return { ...page, sessions: searchFamilies(page.sessions, catalog.sessions) };
+  }
+  if (!request.query && !request.session && !request.before) {
+    const primary = page.sessions.find(session => session.origin === 'primary');
+    if (!primary) return { ...page, rows: [], next: null };
+    if (page.rows[0]?.session !== primary.id) {
+      return loadPage(workspace, { ...request, session: primary.id }, signal);
+    }
+  }
   return page;
 }
 
@@ -119,6 +197,7 @@ export function appendPage(feed: Feed, page: Page): Feed {
   return {
     ...feed,
     rows,
+    configured: page.configured,
     sessions: page.sessions,
     nextBefore: page.next === null ? null : boundary ?? null,
     auto: feed.rows.length ? feed.auto : page.rows[0]?.session ?? '',
@@ -131,7 +210,10 @@ function sameSessions(a: Session[], b: Session[]): boolean {
   return a.length === b.length && a.every((session, index) => {
     const other = b[index];
     return session.id === other.id && session.origin === other.origin
-      && session.title === other.title && session.at === other.at;
+      && session.parent_session === other.parent_session && session.contextOnly === other.contextOnly
+      && session.title === other.title && session.at === other.at
+      && session.identity?.client === other.identity?.client && session.identity?.account === other.identity?.account
+      && session.identity?.model === other.identity?.model;
   });
 }
 
@@ -181,10 +263,10 @@ export function applyRefresh(feed: Feed, page: Page): Feed {
   }
   if (auto && !page.sessions.some(item => item.id === auto)) auto = rows[0]?.session ?? '';
 
-  const unchanged = rows.length === feed.rows.length && rows.every((row, index) => row === feed.rows[index])
+  const unchanged = feed.configured === page.configured && rows.length === feed.rows.length && rows.every((row, index) => row === feed.rows[index])
     && nextBefore === feed.nextBefore && auto === feed.auto && sameSessions(page.sessions, feed.sessions);
   if (unchanged) return feed;
-  return { ...feed, rows, sessions: page.sessions, nextBefore, auto };
+  return { ...feed, rows, configured: page.configured, sessions: page.sessions, nextBefore, auto };
 }
 
 /** Browser facilities the live refresh scheduler needs, injectable so it can run unmounted. */
@@ -455,7 +537,6 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     status: 'loading',
   });
   const [reader, setReader] = useState<Message | null>(null);
-  const [origin, setOrigin] = useState('');
   const [draft, setDraft] = useState('');
   const [draftMode, setDraftMode] = useState<SearchMode>('lexical');
   const [refreshing, setRefreshing] = useState(false);
@@ -468,6 +549,8 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
   const refreshNow = useRef<(manual: boolean) => void>(() => {});
   const view = useRef<ViewAnchor | null>(null);
   const { request, rows, sessions, nextBefore, status } = feed;
+  const empty = status === 'ready' && !request.query && !request.session
+    && !sessions.length && !rows.length && !refreshFailed;
   live.current = feed;
 
   useEffect(() => {
@@ -476,7 +559,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     /** Appends one page in server order and discards results from superseded requests. */
     async function load() {
       try {
-        const page = await loadPage(workspace, request, controller.signal);
+        const page = await familyPage(workspace, request, controller.signal);
         if (controller.signal.aborted) return;
         const boundary = page.rows.at(-1)?.id;
         if (page.next !== null && (!boundary || boundary === request.before)) {
@@ -521,7 +604,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     setRefreshing(true);
     void (async () => {
       try {
-        const page = await loadPage(workspace, { ...start.request, before: null }, controller.signal);
+        const page = await familyPage(workspace, { ...start.request, session: start.request.session || start.auto, before: null }, controller.signal);
         if (controller.signal.aborted) return;
         setRefreshFailed(false);
         setFeed(current => current.request === start.request ? applyRefresh(current, page) : current);
@@ -561,7 +644,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     const record = () => { view.current = measureAnchor(element); };
     element.addEventListener('scroll', record, { passive: true });
     return () => element.removeEventListener('scroll', record);
-  }, []);
+  }, [empty]);
 
   // Fill the pane below the viewer's real top offset, following any change of the shell around it.
   useLayoutEffect(() => {
@@ -583,7 +666,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
       window.removeEventListener('resize', schedule);
       window.visualViewport?.removeEventListener('resize', schedule);
     };
-  }, []);
+  }, [empty]);
 
   const selected = request.session || feed.auto;
 
@@ -592,7 +675,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     const root = messages.current;
     if (!target || !root || status !== 'ready' || nextBefore === null) return;
     // Keep an automatically selected matching chat fixed across cursor requests.
-    const session = request.query ? selected : request.session;
+    const session = selected;
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       setFeed(current => current === feed ? {
@@ -611,15 +694,19 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
       new Date(session.at).toLocaleString(ru ? 'ru' : 'en');
   }
   const current = sessions.find(session => session.id === selected);
-  const origins = [...new Set(sessions.map(session => session.origin).filter(Boolean))].sort();
-  // A source that disappeared from the list no longer filters it.
-  const activeOrigin = origins.includes(origin) ? origin : '';
-  const visibleSessions = activeOrigin ? sessions.filter(session => session.origin === activeOrigin) : sessions;
+  const group = families(sessions, selected);
+  /** Use the same localized provider names for both named and untitled workers. */
+  function source(item: Session) {
+    if (item.origin === 'pool') return ru ? 'Пул' : 'Pool';
+    return item.origin === 'run' ? 'Agent Run' : 'Native';
+  }
+  const primary = group.roots.find(item => item.id === group.root);
 
   /** Clears accumulated results and starts a fresh request for the selected filters. */
   function show(session: string, query = request.query, mode = request.mode ?? 'lexical') {
     // A different chat or search starts at its newest message, with no refresh anchor to restore.
     view.current = null;
+    if (!query) setDraft('');
     if (messages.current) messages.current.scrollTop = 0;
     setFeed(current => ({
       ...current,
@@ -635,42 +722,34 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
 
   /** Submits the requested matching mode across the workspace, or clears an empty search. */
   function search(query: string, mode: SearchMode) {
-    setOrigin('');
     show('', query, query ? mode : 'lexical');
+  }
+
+  if (empty) {
+    const title = feed.configured === false ? 'Transcripts not connected' : 'No transcripts yet';
+    return <EmptyState title={title} description={title + ' description'}
+      action={<button type="button" disabled={refreshing} onClick={() => refreshFeed(true)}>
+        {ru ? 'Обновить' : 'Refresh'}
+      </button>} />;
   }
 
   const lexicalLabel = ru ? 'По словам' : 'Keyword';
   const semanticLabel = ru ? 'По смыслу' : 'Semantic';
 
   return (
-    <section className="memory-transcripts" ref={section} aria-label={ru ? 'Переписки' : 'Transcripts'}>
+    <section className="memory-transcripts" data-children={group.children.length > 0} data-families={sessions.some(item => !!item.parent_session)} ref={section} aria-label={ru ? 'Переписки' : 'Transcripts'}>
       <style>{styles}</style>
       <aside className="memory-transcripts-sidebar" aria-label={ru ? 'Сеансы' : 'Sessions'}>
-        <label>
-          {ru ? 'Агент или источник' : 'Agent or source'}
-          <select value={activeOrigin} onChange={event => {
-            const value = event.currentTarget.value;
-            setOrigin(value);
-            if (!value) {
-              show('');
-            } else {
-              const session = sessions.find(session => session.id === selected && session.origin === value)
-                ?? sessions.find(session => session.origin === value);
-              show(session?.id ?? '');
-            }
-          }}>
-            <option value="">{ru ? 'Все источники' : 'All sources'}</option>
-            {origins.map(value => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>
         <h3>{ru ? 'Сеансы' : 'Sessions'}</h3>
         <ul className="memory-transcripts-sessions">
-          {visibleSessions.map(session => (
+          {group.roots.map(session => (
             <li key={session.id}>
-              <button type="button" aria-current={session.id === selected ? 'true' : undefined}
-                onClick={() => show(session.id)}>
-                <span title={session.id}>{label(session)}</span>
-                <small>{session.origin} · <TranscriptTime at={session.at} ru={ru} /></small>
+              <button type="button" aria-current={session.id === group.root ? 'true' : undefined}
+                onClick={() => session.contextOnly ? show(session.id, '', 'lexical') : show(session.id)}>
+                <span>{label(session)}</span>
+                {session.identity && <SessionCardIdentity identity={session.identity} ru={ru} />}
+                <small><TranscriptTime at={session.at} ru={ru} /></small>
+                {session.contextOnly && <small>{ru ? 'Совпадение у сабагента' : 'Subagent match'}</small>}
               </button>
             </li>
           ))}
@@ -693,10 +772,27 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
               ? 'Не удалось обновить; показаны ранее загруженные сообщения.'
               : 'Could not refresh; showing previously loaded messages.'}</p>
           )}
+          {group.separate.length > 0 && (
+            <details className="memory-transcripts-other">
+              <summary>{ru ? 'Другие переписки' : 'Other conversations'} · {group.separate.length}</summary>
+              <ul className="memory-transcripts-sessions">
+                {group.separate.map(item => <li key={item.id}>
+                  <button type="button" aria-current={item.id === selected ? 'true' : undefined}
+                    onClick={event => {
+                      event.currentTarget.closest('details')?.removeAttribute('open');
+                      show(item.id);
+                    }}>{label(item)}<small>{item.origin} · <TranscriptTime at={item.at} ru={ru} /></small></button>
+                </li>)}
+              </ul>
+            </details>
+          )}
           <p className="memory-transcripts-scope">
             {ru ? 'Рабочая область' : 'Workspace'} <b>{workspace}</b>
             {request.query && <> · {ru ? 'Запрос' : 'Query'} <b>{request.query}</b></>}
             {request.mode === 'semantic' && <> · {semanticLabel}</>}
+            {primary && primary.id !== selected && <>{' · '}<button type="button"
+              onClick={() => primary.contextOnly ? show(primary.id, '', 'lexical') : show(primary.id)}>
+              {ru ? 'К основному сеансу' : 'Back to primary'}</button></>}
             {current && <> · {ru ? 'Сеанс' : 'Session'} <b title={selected}>{label(current)}</b></>}
           </p>
           <form onSubmit={event => {
@@ -765,16 +861,50 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
           )}
         </div>
       </div>
+      {group.children.length > 0 && (
+        <aside className="memory-transcripts-sidebar memory-transcripts-children" aria-label={ru ? 'Сабагенты' : 'Subagents'}>
+          <h3>{ru ? 'Сабагенты' : 'Subagents'} · {group.children.length}</h3>
+          <ul className="memory-transcripts-sessions" key={group.root}>
+            {group.children.map(item => (
+              <li key={item.id}>
+                <button type="button" aria-current={item.id === selected ? 'true' : undefined}
+                  onClick={() => show(item.id)}>
+                  <span>{item.title?.trim() || label(item)}</span>
+                  <small>{source(item)} · <TranscriptTime at={item.at} ru={ru} /></small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
       {reader && <MessageReader workspace={workspace} selected={reader} ru={ru} close={() => setReader(null)} />}
     </section>
   );
+}
+
+/** Shows the reported client and available metadata on bounded lines inside the session button. */
+export function SessionCardIdentity({ identity, ru }: { identity: SessionIdentity; ru: boolean }) {
+  const client = identity.client === 'claude' ? 'Claude Code' : 'Codex';
+  const accountLabel = ru ? 'Учётная запись ОС' : 'OS account';
+  const modelLabel = ru ? 'Последняя зафиксированная модель' : 'Last observed model';
+  return <>
+    <small className="memory-transcripts-card-detail"
+      title={identity.account ? `${client} · ${accountLabel} · ${identity.account}` : undefined}>
+      {client}
+      {identity.account && <> · <span className="sr-only">{accountLabel} </span>{identity.account}</>}
+    </small>
+    {identity.model && <small className="memory-transcripts-card-detail" title={`${modelLabel} · ${identity.model}`}>
+      <span className="sr-only">{modelLabel} </span>{identity.model}
+    </small>}
+  </>;
 }
 
 const styles = `
 /* The component sets an exact height from its measured top offset; this is the fallback until then. */
 .memory-transcripts {
   display: grid;
-  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  --session-rail: clamp(11rem, 18%, 15rem);
+  grid-template-columns: var(--session-rail) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 1rem;
   height: calc(100dvh - 14rem);
@@ -789,8 +919,13 @@ const styles = `
   display: grid;
   gap: .75rem;
 }
-/* Filter and headings stay fixed; only the list below them scrolls. */
-.memory-transcripts-sidebar { grid-template-rows: auto auto minmax(0, 1fr); }
+/* Each rail scrolls independently. The unlinked catalog does not consume a column. */
+.memory-transcripts[data-children="true"] { grid-template-columns: var(--session-rail) minmax(0, 1fr) minmax(11rem, 17%); }
+.memory-transcripts-other summary { cursor: pointer; color: var(--muted-foreground); font-size: .8125rem; }
+.memory-transcripts-other ul { max-height: 23vh; margin-top: .5rem; }
+.memory-transcripts-sidebar small { font-size: .75rem; }
+
+.memory-transcripts-sidebar { grid-template-rows: auto minmax(0, 1fr); }
 /* Heading, scope and search stay fixed; only the messages scroll. */
 .memory-transcripts-thread { grid-template-rows: auto minmax(0, 1fr); }
 .memory-transcripts-head { display: grid; gap: .75rem; min-width: 0; }
@@ -843,6 +978,13 @@ const styles = `
   display: grid;
   gap: .25rem;
   font-size: .875rem;
+}
+.memory-transcripts-sessions .memory-transcripts-card-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .75rem;
 }
 .memory-transcripts-sessions button[aria-current] {
   border-color: var(--ring, Highlight);
@@ -904,6 +1046,12 @@ const styles = `
 @media (max-width: 36rem) { .memory-message-reader time { display: none; } }
 /* Compact: one column, a short sessions strip above the messages, and a one-line scope. */
 @media (max-width: 48rem) {
+  /* Keep the same strip width for all roots in a catalog with children. */
+  .memory-transcripts[data-families="true"], .memory-transcripts[data-children="true"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .memory-transcripts-children { grid-column: 2; grid-row: 1; }
+  .memory-transcripts-thread { grid-column: 1 / -1; grid-row: 2; }
   .memory-transcripts {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 11rem) minmax(0, 1fr);
@@ -911,7 +1059,7 @@ const styles = `
   }
   .memory-transcripts-sidebar { grid-template-rows: auto minmax(0, 1fr); gap: .35rem; }
   .memory-transcripts-sidebar h3 {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    font-size: .875rem;
   }
   .memory-transcripts-thread, .memory-transcripts-head { gap: .5rem; }
   .memory-transcripts-scope { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

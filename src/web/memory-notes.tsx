@@ -13,6 +13,7 @@ import {
 } from '../../packages/view-model/src/index';
 import { client, useRead } from './data';
 import { EmptyState } from './empty';
+import { DependencyBadges, DependencyWarningList } from './memory-dependency-warnings';
 import { Loading } from './loading';
 import { ReadState, SegmentedFilter, useWebText } from './ui';
 
@@ -23,7 +24,9 @@ export interface NotesFilters { category: string | null; state: NoteStateFilter;
 export const NOTES_DEFAULT: NotesFilters = { category: null, state: 'active', label: '', status: null, assignee: '' };
 
 /** Category fields the page has a localized name for; any other field name is shown as received. */
-const FIELD_LABELS = ['severity', 'symptom', 'trigger', 'workaround', 'rationale', 'alternatives', 'strength', 'command', 'verified_at', 'verified_by', 'prereqs', 'decided_by', 'decided_at', 'source_hint', 'status'];
+const FIELD_LABELS = ['severity', 'symptom', 'trigger', 'workaround', 'rationale', 'alternatives', 'strength', 'command', 'verified_at', 'verified_by', 'prereqs', 'decided_by', 'decided_at', 'source_hint', 'status',
+  'subject', 'hypothesis', 'code_version', 'dataset_id', 'dataset_version', 'period_start', 'period_end', 'methodology', 'parameters', 'metrics',
+  'limitations', 'verdict', 'market_regime', 'cost_model'];
 
 /** Status badge with the shared tones. */
 function Tone({ tone, children, title }: { tone: NoteTone; children: ReactNode; title?: string }) {
@@ -99,7 +102,7 @@ function NoteDetailView({ item, now }: { item: NoteItem; now: number }) {
   </div>;
 }
 
-/** One note as a disclosure: title, state, stale reason, task facts, anchors and labels stay visible; the text opens on demand. */
+/** One note as a disclosure: title, state, stale reason, task facts, anchors, labels and warning badges stay visible; the body and warning traces open on demand. */
 export function NoteRow({ item, now, showCategory }: { item: NoteItem; now: number; showCategory: boolean }) {
   const { label } = useWebText();
   const word = useWord();
@@ -117,6 +120,7 @@ export function NoteRow({ item, now, showCategory }: { item: NoteItem; now: numb
           {showCategory && <Badge variant="outline" className="web-status" data-tone="neutral">{knownNoteCategory(item.category) ? label('Notes kind ' + item.category) : item.category}</Badge>}
           {item.state !== 'active' && <Tone tone={noteStateTone(item.state)}>{word('Notes badge', item.state)}</Tone>}
           {stale && <Tone tone="warning" title={info?.staleSince ? label('Notes stale since') + ' ' + info.staleSince : undefined}>{label('Notes badge stale')} · {stale}</Tone>}
+          <DependencyBadges warnings={item.dependency_warnings} />
           {!task && item.status && <Tone tone={noteStatusTone(item.status)}>{word('Notes status', item.status)}</Tone>}
         </span>
         <span className="note-title">{item.title}</span>
@@ -131,6 +135,9 @@ export function NoteRow({ item, now, showCategory }: { item: NoteItem; now: numb
           {anchors.length > shown.length && <li className="web-muted">{label('Notes anchors more').replace('{count}', String(anchors.length - shown.length))}</li>}
         </ul>}
       </summary>
+      {item.dependency_warnings && item.dependency_warnings.length > 0 && <div className="note-detail">
+        <DependencyWarningList warnings={item.dependency_warnings} />
+      </div>}
       <NoteDetailView item={item} now={now} />
     </details>
   </li>;

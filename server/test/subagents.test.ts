@@ -29,18 +29,21 @@ const row = (extra: Record<string, unknown> = {}) => ({
 });
 
 /** Builds one fake broker whose subagents answer is configurable per test. */
-function broker(state: { tree: () => NativeResponse | Record<string, unknown>; reads: Record<string, unknown>[]; transcripts: Record<string, unknown>[]; summary?: unknown }) {
+function broker(state: { tree: () => NativeResponse | Record<string, unknown>; reads: Record<string, unknown>[]; transcripts: Record<string, unknown>[]; summary?: unknown; context?: unknown; store?: string }) {
   const fact = { sequence: 2, raw_status: 'running', execution_ref: ref };
   return createHttp({
     async close() {},
     async read(resource, params = {}) {
-      const agent = { agent_id: id, sequence: 2, status: 'running', observed_at: now / 1000, ...(state.summary === undefined ? {} : { subagents: state.summary }) };
+      const agent = { agent_id: id, sequence: 2, status: 'running', observed_at: now / 1000,
+        ...(state.summary === undefined ? {} : { subagents: state.summary }),
+        ...(state.context === undefined ? {} : { context: state.context }) };
       switch (resource) {
+        case 'run.identity': return envelope(resource, { tools: [] });
         case 'run.agents': return envelope(resource, { items: [agent], offset: 0, limit: 200, total: 1, next_offset: null, complete: true, revision: 1, observed_at: agent.observed_at });
         case 'run.status': {
           const [selector] = params.targets as Record<string, unknown>[];
           const match = selector.execution_ref ? 'verified' : 'unverified';
-          return envelope(resource, { version: 1, store_id: store, observed_at: agent.observed_at,
+          return envelope(resource, { version: 1, store_id: state.store ?? store, observed_at: agent.observed_at,
             items: [{ selector, canonical_agent_id: id, match, pin_id: null, pin_state: 'missing', selected: fact, retained_latest: fact,
               coverage: 'unknown', restart_resume: 'unknown', lineage_terminal: null, terminal_outcome: null, success_commit: 'unknown',
               cleanup: { scope: 'lineage', state: 'unknown' } }],
@@ -82,19 +85,72 @@ test('the tree is read for the selected execution and projected without native i
   const http = broker(state);
   try {
     const result = await get(http, 'sessionSubagents', path);
-    assert.deepEqual(state.reads, [{ agent_id: id, sequence: 2, limit: 256 }]);
+    assert.deepEqual(state.reads, [{ agent_id: id, sequence: 2, include_history: true, limit: 256 }]);
     assert.equal(result.data.tracking, 'claude_v1');
     assert.deepEqual(result.data.items.map(item => [item.id, item.parentId, item.status]), [[child, null, 'completed'], ['sa-2', child, 'unknown']]);
     const first = result.data.items[0];
     assert.equal(first.startedAtMs, 1796953079700);
     assert.equal(first.durationMs, 5300);
     assert.equal(first.usage?.totalTokens, 15797);
+    assert.equal(first.history, 'unknown');
+    assert.equal(first.context, null);
+    assert.equal('contextHistory' in first, false);
     assert.equal(result.data.items[1].usage, null);
     assert.equal(result.observations[0].coverage?.state, 'complete');
     assert.equal(JSON.stringify(result).includes(store), false);
     // The selected historical execution is passed through the same fence as the other views.
     await get(http, 'sessionSubagents', path + '&execution=' + ref);
     assert.equal(state.reads.length, 2);
+  } finally { await http.close(); }
+});
+
+test('root and child context retain null counts, compactions and ordered history', async () => {
+  const context = {
+    used_tokens: 120, window_tokens: 400, used_pct: 30, free_tokens: 280, compact_limit_tokens: 350,
+    compactions: 1, source: 'codex_turn', observed_at: 10.25, native_private: 'hidden',
+  };
+  const turn = { at: 9.5, kind: 'turn', used_tokens: 0, window_tokens: null, native_private: 'hidden' };
+  const compaction = { at: 10, kind: 'compaction', used_tokens: null, window_tokens: 400, pre_compaction_tokens: 380 };
+  const http = broker({ reads: [], transcripts: [], tree: () => tree([
+    row({ context: { ...context, used_tokens: null, used_pct: null }, context_history: [], history: 'forked' }),
+    row({ subagent_id: 'sa-2', context: undefined, history: undefined }),
+  ], { root: { context, context_history: [turn, compaction] } }) });
+  try {
+    const { data } = await get(http, 'sessionSubagents', path);
+    assert.deepEqual(data.context, {
+      usedTokens: 120, windowTokens: 400, usedPct: 30, freeTokens: 280, compactLimitTokens: 350,
+      compactions: 1, source: 'codex_turn', observedAtMs: 10250,
+    });
+    assert.deepEqual(data.contextHistory, [
+      { atMs: 9500, kind: 'turn', usedTokens: 0, windowTokens: null, preCompactionTokens: null },
+      { atMs: 10000, kind: 'compaction', usedTokens: null, windowTokens: 400, preCompactionTokens: 380 },
+    ]);
+    assert.equal(data.items[0].context?.usedTokens, null);
+    assert.equal(data.items[0].context?.usedPct, null);
+    assert.deepEqual(data.items[0].contextHistory, []);
+    assert.equal(data.items[0].history, 'forked');
+    assert.equal('context' in data.items[1], false);
+    assert.equal('contextHistory' in data.items[1], false);
+    assert.equal('history' in data.items[1], false);
+  } finally { await http.close(); }
+});
+
+test('context history is bounded per thread and an older reply may omit context entirely', async () => {
+  const points = Array.from({ length: 512 }, (_, at) => ({ at, kind: 'turn', used_tokens: null, window_tokens: null }));
+  let answer = tree([], { root: undefined });
+  const http = broker({ reads: [], transcripts: [], tree: () => answer });
+  try {
+    const { data } = await get(http, 'sessionSubagents', path);
+    assert.equal('context' in data, false);
+    assert.equal('contextHistory' in data, false);
+    answer = tree([row({ context_history: points })], { root: { context_history: points } });
+    const bounded = await get(http, 'sessionSubagents', path);
+    assert.equal(bounded.data.contextHistory?.length, 512);
+    assert.equal(bounded.data.items[0].contextHistory?.length, 512);
+    points.push({ at: 512, kind: 'turn', used_tokens: null, window_tokens: null });
+    assert.equal((await http.fetch(request(mount + path))).status, 502);
+    answer = tree([row({ context_history: points })]);
+    assert.equal((await http.fetch(request(mount + path))).status, 502);
   } finally { await http.close(); }
 });
 
@@ -134,6 +190,23 @@ test('an older Run, a fence mismatch and malformed rows are distinct, bounded fa
   } finally { await http.close(); }
 });
 
+test('a replaced Run store invalidates a tree read even when the sequence and reference match', async () => {
+  const state = {
+    reads: [], transcripts: [], store,
+    tree: () => {
+      state.store = 'store_' + '2'.repeat(32);
+      return tree([row()]);
+    },
+  };
+  const http = broker(state);
+  try {
+    const response = await http.fetch(request(mount + path));
+    assert.equal(response.status, 409);
+    assert.equal(apiError(await response.json()).error.code, 'stale_boundary');
+    assert.equal(state.reads.length, 1);
+  } finally { await http.close(); }
+});
+
 test('Run inventory rows carry the optional subagent summary and ignore a malformed one', async () => {
   const summary = { total: 2, active: 1, orphaned: 0, max_depth: 2, truncated: false, tracking: 'claude_v1',
     usage: { input_tokens: 6, output_tokens: 6, cache_read_tokens: 9919, cache_write_tokens: 5866, reasoning_tokens: 0, total_tokens: 15797, complete: false } };
@@ -145,6 +218,33 @@ test('Run inventory rows carry the optional subagent summary and ignore a malfor
       [2, 1, 2, false]);
     state.summary = { total: 'many' };
     assert.equal((await get(http, 'sessions', '/sessions')).data.items[0].subagents, undefined);
+  } finally { await http.close(); }
+});
+
+test('session inventory and selected details expose root context without a child-tree request', async () => {
+  const state = { reads: [], transcripts: [], tree: () => tree([]), context: undefined as unknown };
+  const http = broker(state);
+  try {
+    for (const [source, window] of [
+      ['codex_token_usage', 1000],
+      ['claude_message_usage', 500],
+      ['opencode_message_usage', null],
+    ] as const) {
+      state.context = { used_tokens: 0, window_tokens: window, used_pct: window === null ? null : 0,
+        free_tokens: window, compactions: 0, source, observed_at: 20.25, native_private: 'hidden' };
+      const entry = (await get(http, 'sessions', '/sessions')).data.items[0];
+      const detail = (await get(http, 'session', '/sessions/' + id + '?execution=' + ref)).data.session;
+      assert.deepEqual(entry.context, {
+        usedTokens: 0, windowTokens: window, usedPct: window === null ? null : 0, freeTokens: window,
+        compactLimitTokens: null, compactions: 0, source, observedAtMs: 20250,
+      });
+      assert.deepEqual(detail.context, entry.context);
+      assert.equal(detail.subagents, undefined);
+    }
+    assert.equal(state.reads.length, 0);
+    state.context = { used_tokens: -1 };
+    const detail = (await get(http, 'session', '/sessions/' + id)).data.session;
+    assert.equal(detail.context, undefined);
   } finally { await http.close(); }
 });
 

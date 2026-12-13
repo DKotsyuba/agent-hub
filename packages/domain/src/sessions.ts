@@ -1,6 +1,6 @@
 /** Run inventory, lineage evidence, transcript and content projections. */
 import { coverage, decimal, opaque, resourceId, sha256 } from './common.ts';
-import { subagentSummary } from './subagents.ts';
+import { contextSnapshot, subagentSummary } from './subagents.ts';
 import { type Decoded, array, bool, count, nullable, object, oneOf, optional, tagged, text } from './schema.ts';
 
 /** Producer lifecycle status of one raw execution row. */
@@ -30,6 +30,8 @@ export const session = object({
   heldMessages: optional(sessionHeldMessages),
   /** Native subagent counts; absent when the Run build or runtime does not report them. */
   subagents: optional(subagentSummary),
+  /** Latest observed context use of the root thread, including when there are no tracked children. */
+  context: optional(nullable(contextSnapshot)),
   failureKind: nullable(text), failureText: nullable(text), answerAvailable: nullable(bool),
 });
 

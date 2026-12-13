@@ -87,11 +87,14 @@ async function checkedSocket(endpoint: QuotaEndpoint) {
   }
 }
 
-/** Sends one NDJSON request and returns the single reply line. Quota replies once and closes. */
-export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeoutMs: number, replyLimit = REPLY_LIMIT): Promise<unknown> {
+/** Sends one NDJSON request. After handing bytes to the socket, an interrupted reply may hide a completed action. */
+export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeoutMs: number,
+  replyLimit = REPLY_LIMIT, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) throw new QuotaRedeemError('not_sent');
   const before = await checkedSocket(endpoint);
+  if (signal?.aborted) throw new QuotaRedeemError('not_sent');
   return new Promise((resolve, reject) => {
-    let sent = false;
+    let dispatched = false;
     let settled = false;
     const chunks: Buffer[] = [];
     let size = 0;
@@ -100,18 +103,22 @@ export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeou
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', interrupted);
       socket.destroy();
       if (error) reject(error); else resolve(value);
     };
-    const timer = setTimeout(() => finish(new QuotaRedeemError(sent ? 'uncertain' : 'not_sent')), timeoutMs);
+    const interrupted = () => finish(new QuotaRedeemError(dispatched ? 'uncertain' : 'not_sent'));
+    const timer = setTimeout(interrupted, timeoutMs);
     timer.unref();
+    signal?.addEventListener('abort', interrupted, { once: true });
     socket.once('connect', () => {
       // The path is re-checked after connecting so a swapped inode is not trusted.
       void lstat(endpoint.socket).then(after => {
+        if (settled) return;
         if (after.ino !== before.ino || after.dev !== before.dev) { finish(new QuotaRedeemError('not_sent')); return; }
+        dispatched = true;
         socket.write(JSON.stringify(request) + '\n', error => {
-          if (error) finish(new QuotaRedeemError('uncertain'));
-          else sent = true;
+          if (error) interrupted();
         });
       }, () => finish(new QuotaRedeemError('not_sent')));
     });
@@ -125,8 +132,8 @@ export async function exchange(endpoint: QuotaEndpoint, request: unknown, timeou
       try { finish(null, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(all.subarray(0, end)))); }
       catch { finish(new QuotaRedeemError('uncertain')); }
     });
-    socket.on('error', () => finish(new QuotaRedeemError(sent ? 'uncertain' : 'not_sent')));
-    socket.on('close', () => finish(new QuotaRedeemError(sent ? 'uncertain' : 'not_sent')));
+    socket.on('error', interrupted);
+    socket.on('close', interrupted);
   });
 }
 

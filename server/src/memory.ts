@@ -7,9 +7,10 @@
  * `memory.workspaces` list when the resident is unavailable or predates the method), for notes `note_list`, `show` of a
  * `note-N` reference and `review_digest` without `ack`, and for duplicates `duplicate_summary`, `duplicates`,
  * `duplicate_candidates` and `duplicate_check`. The guarded owner routes send `duplicate_check_start` after a fresh
- * `duplicate_check` read reported `can_start: true`, and `workspace_settings` only for an explicitly eligible workspace. Never
+ * `duplicate_check` read reported `can_start: true`. The `workspace_settings` and `markdown_migration` methods require an
+ * explicitly eligible workspace. Migration status is read-only and an apply must match the resident's current plan. Never
  * `refresh`, `register`, `unregister` or any note write. Documents share the resident's note listing but belong to the
- * Documents view: the notes list, its totals, the status counters and the review digest leave them out (see `scanNotes`).
+ * Documents view. A capable resident filters notes at the source, with bounded fallbacks for older releases.
  * The reply is projected into typed DTOs here. A resident older
  * than the `Progress {json}` status line, or one that omits a report field, still projects: every missing field
  * becomes null; the optional `data.vacuum` block of the first status page (notes cleanup) is projected by `parseMemoryVacuum`
@@ -20,10 +21,11 @@ import { isAbsolute, join } from 'node:path';
 import { DUPLICATE_CANDIDATE_LIMIT, MEMORY_SEARCH, type DuplicateCheckStartRequest, type DuplicateCheckStarted, memoryDocument, memoryDocumentRevision, memoryDocuments, type ApiRequest, type MemoryHit, type MemoryNotesDigest, type MemoryNotesPage, type NoteItem, type MemoryNotesSummary, type MemoryOverview, type MemorySearch, type MemoryState, type MemoryVacuum, type MemoryVacuumRun, type MemoryWorkspace, type Observation, resourceId } from '@agent-hub/domain';
 import { HubError } from './errors.ts';
 import { LINE_LIMIT, clean, code, finite, record, str, whole } from './memory-text.ts';
-import { DOCUMENT_CATEGORY, SHOW_CONCURRENCY, dropDocuments, isDocumentRow, mapLimited, noteRows, parseDigest, parseNoteRow, parseNoteShow } from './memory-notes.ts';
+import { DOCUMENT_CATEGORY, SHOW_CONCURRENCY, dropDocuments, isDocumentRow, mapLimited, noteRows, parseDigest, parseNoteList, parseNoteRow, parseNoteShow, parseNotesSummary } from './memory-notes.ts';
 import { exchange, QuotaRedeemError, type QuotaEndpoint } from './redeem.ts';
 import { DuplicateStartError, parseDuplicateCandidates, parseDuplicateCheck, parseDuplicateGroups, parseDuplicateStart, parseDuplicateSummary, unsupportedDuplicates } from './memory-duplicates.ts';
-import { parseSettingsSnapshot, settingsRefusal, type SettingsRequest } from './settings.ts';
+import { MIGRATION_REPLY_LIMIT, MigrationError, parseMigrationPage, type MigrationArguments, type MigrationPage, type MigrationRequest } from './memory-migration.ts';
+import { parseSettingsSnapshot, SettingsError, settingsRefusal, type SettingsRequest } from './settings.ts';
 
 /** The resident answers within its own read deadline; one status page is small. */
 const TIMEOUT_MS = 5000;
@@ -34,8 +36,8 @@ const TIMEOUT_MS = 5000;
 const START_TIMEOUT_MS = 25_000;
 /** Envelope errors meaning the resident does not allow this socket caller. */
 const DENIED = new Set(['unauthorized', 'forbidden', 'permission_denied', 'peer_not_allowed', 'not_allowed']);
-/** Full document frames have a separate resident limit, plus the newline delimiter. */
-const DOCUMENT_REPLY_LIMIT = 256 * 1024 + 1;
+/** Full document and detailed note frames have a separate limit, plus the newline delimiter. */
+const STRUCTURED_NOTE_REPLY_LIMIT = 256 * 1024 + 1;
 /** A status report fits the 8 KiB page budget; a longer report continues through cursors. */
 const STATUS_PAGES = 4;
 /** Most workspaces the page lists, and most read at once. */
@@ -358,13 +360,14 @@ export class MemoryError extends Error {
 /** One resident page: its text, a continuation and the structured `data` of the notes methods (empty for the others). */
 export interface Reply { text: string; cursor: string | null; data: Record<string, unknown> }
 
-/** Unwraps `{version:1, result|error}`; an unknown version is incompatible, not unavailable. */
-function unwrap(reply: unknown): Reply {
+/** Unwraps the versioned envelope. Structured methods with their own pagination can require an unpaged result. */
+function unwrap(reply: unknown, unpaged = false): Reply {
   const fields = record(reply);
   if (fields.version !== 1) throw new MemoryError('incompatible');
+  if (unpaged && 'error' in fields && (typeof fields.error !== 'string' || 'result' in fields)) throw new MemoryError('invalid');
   if (typeof fields.error === 'string') throw new MemoryError(/^[a-z][a-z0-9_]{0,63}$/.test(fields.error) ? fields.error : 'request_unavailable');
   const result = record(fields.result);
-  if (typeof result.text !== 'string') throw new MemoryError('invalid');
+  if (typeof result.text !== 'string' || unpaged && result.cursor !== undefined && result.cursor !== null) throw new MemoryError('invalid');
   return { text: result.text, cursor: typeof result.cursor === 'string' ? result.cursor : null, data: record(result.data) };
 }
 
@@ -385,7 +388,7 @@ interface Scan { items: NoteItem[]; next: string | null; total: number; skipped:
  * bounded scan ran out first: then it points at the first row not read, so a page may come back short but the
  * remaining rows stay reachable. A continuation that is not an offset cannot be placed, so that page is taken whole.
  */
-export async function scanNotes(list: (cursor: string | null, limit: number) => Promise<Reply>, after: string | null, limit: number, documents: number | null): Promise<Scan> {
+export async function scanNotes(list: (cursor: string | null, limit: number) => Promise<Reply>, after: string | null, limit: number, documents: number | null, first?: Reply): Promise<Scan> {
   const items: NoteItem[] = [];
   const documentsAhead = documents ?? 0;
   let base = offsetOf(after);
@@ -394,7 +397,7 @@ export async function scanNotes(list: (cursor: string | null, limit: number) => 
   let skipped = false;
   for (let read = 0; read < NOTE_SCAN_READS; read++) {
     // Documents are the only rows to skip, so a first read that asks for them too usually fills the page in one call.
-    const reply = await list(cursor, read === 0 ? Math.min(NOTE_PAGE_MAX, limit + Math.min(documentsAhead, NOTE_PAGE_MAX)) : NOTE_PAGE_MAX);
+    const reply = read === 0 && first ? first : await list(cursor, read === 0 ? Math.min(NOTE_PAGE_MAX, limit + Math.min(documentsAhead, NOTE_PAGE_MAX)) : NOTE_PAGE_MAX);
     refused(reply.data);
     total = whole(reply.data.total) ?? total;
     const rows = noteRows(reply.data);
@@ -435,10 +438,10 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     try { return { socket: config.socket, uid: (await lstat(config.socket)).uid }; } catch { throw new HubError('source_unavailable'); }
   }
 
-  /** One bounded exchange; transport trouble is a retryable unavailable source. */
-  async function call(config: MemoryConfig, request: Record<string, unknown>, replyLimit?: number): Promise<Reply> {
+  /** One bounded exchange with optional rejection of continuation frames; transport trouble is a retryable unavailable source. */
+  async function call(config: MemoryConfig, request: Record<string, unknown>, replyLimit?: number, unpaged = false): Promise<Reply> {
     const owner = await endpoint(config);
-    try { return unwrap(await exchange(owner, { version: 1, ...request }, timeoutMs, replyLimit)); }
+    try { return unwrap(await exchange(owner, { version: 1, ...request }, timeoutMs, replyLimit), unpaged); }
     catch (error) {
       if (error instanceof QuotaRedeemError) throw new HubError('source_unavailable');
       throw error;
@@ -450,14 +453,19 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     let text = '';
     let cursor: string | null = null;
     let vacuum: MemoryVacuum | undefined;
+    let notes: MemoryNotesSummary | null | undefined;
     for (let page = 0; page < STATUS_PAGES; page++) {
       const reply = await call(config, { selection: workspace === null ? {} : { workspace }, ...(cursor ? { cursor } : {}), method: 'status' });
-      if (page === 0) vacuum = parseMemoryVacuum(reply.data);
+      if (page === 0) {
+        vacuum = parseMemoryVacuum(reply.data);
+        if (Object.hasOwn(reply.data, 'notes_summary')) notes = parseNotesSummary(reply.data.notes_summary);
+      }
       text += reply.text;
       cursor = reply.cursor;
       if (!cursor) break;
     }
-    const parsed = await withoutDocuments(config, workspace, parseMemoryStatus(text));
+    const report = parseMemoryStatus(text);
+    const parsed = notes === undefined ? await withoutDocuments(config, workspace, report) : { ...report, notes };
     return vacuum ? { ...parsed, vacuum } : parsed;
   }
 
@@ -551,6 +559,29 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     return (!discovered && names.length === 0) || names.includes(workspace);
   }
 
+  /** Management routes require a static allowlist entry or a fresh match from opt-in discovery. */
+  async function explicitlyAllowedWorkspace(config: MemoryConfig, workspace: string): Promise<boolean> {
+    return isName(workspace) && (mergeWorkspaces(config.workspaces, []).includes(workspace)
+      || (await workspacesOf(config)).names.includes(workspace));
+  }
+
+  /** Sends one migration action and projects its reply. A lost or invalid mutation reply may hide a completed action. */
+  async function migrationPage(owner: QuotaEndpoint, workspace: string, args: MigrationArguments): Promise<MigrationPage> {
+    const mutating = args.action !== 'status';
+    const request = { version: 1, method: 'markdown_migration', selection: { workspace }, arguments: args };
+    try {
+      const raw = await exchange(owner, request, mutating ? startTimeoutMs : timeoutMs, MIGRATION_REPLY_LIMIT);
+      const page = parseMigrationPage(workspace, args.action === 'status' ? args.offset : 0, unwrap(raw, true).data);
+      if (args.action === 'apply' && page.plan !== null && page.plan !== args.plan) throw new MigrationError('outcome_unknown');
+      return page;
+    } catch (error) {
+      if (mutating && uncertainMemoryWrite(error)) throw new MigrationError('outcome_unknown');
+      if (error instanceof QuotaRedeemError) throw new HubError(error.failure === 'forbidden' ? 'forbidden' : 'source_unavailable');
+      if (error instanceof MemoryError && error.code === 'stale_plan') throw new MigrationError('stale_boundary');
+      throw error instanceof MigrationError ? error : memoryManagementError(error);
+    }
+  }
+
   return {
     /** Status of every configured and, when opted in, freshly discovered workspace, or of the one workspace a single-workspace resident serves. */
     async overview(): Promise<MemoryOverview> {
@@ -575,13 +606,7 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       return { configured: known.length > 0 || discovered, workspaces: listed };
     },
 
-    /**
-     * One filtered page of notes with the detail of each note, documents excluded. The resident lists documents among
-     * notes and offers no way to leave them out (it ignores unknown arguments), so Hub counts the matching documents
-     * with one `limit: 1` read, then skips document rows while filling the page: the continuation stays the resident's
-     * own offset cursor, placed right after the last row the page used. A resident that reads status but does not
-     * answer note methods yields `unsupported` instead of an error, so an older resident shows a notice, not a failure.
-     */
+    /** Reads one producer-filtered page, filling from old resident pages only when the marker is absent. */
     async notes(query: NotesQuery): Promise<MemoryNotesPage> {
       const config = await resolve();
       if (!config) throw new HubError('source_unavailable');
@@ -590,18 +615,19 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       const unsupported: MemoryNotesPage = { workspace: query.workspace, support: 'unsupported', state: query.state, category: query.category, total: 0, items: [], next: null };
       const filters: Record<string, unknown> = { state: query.state };
       for (const key of ['category', 'label', 'status', 'assignee'] as const) if (query[key] !== null) filters[key] = query[key];
-      // A category filter names a note category, which never is the document one.
+      const list = (cursor: string | null, limit: number, detailed = false) => call(config, {
+        selection, ...(cursor ? { cursor } : {}), method: 'note_list',
+        arguments: { ...filters, limit, ...(detailed ? { notes_only: true, include_detail: true } : {}) },
+      }, detailed ? STRUCTURED_NOTE_REPLY_LIMIT : undefined);
       let documents: number | null = 0;
-      if (query.category === null) {
-        try { documents = await documentCount(config, selection, filters); } catch (error) {
-          if (await withoutNotes(config, query.workspace, error)) return unsupported;
-          throw error;
-        }
-      }
-      const list = (cursor: string | null, limit: number) => call(config, { selection, ...(cursor ? { cursor } : {}), method: 'note_list', arguments: { ...filters, limit } });
       let scan: Scan;
       try {
-        scan = await scanNotes(list, query.after, query.limit, documents);
+        const first = await list(query.after, query.limit, true);
+        refused(first.data);
+        if (first.data.notes_only === true) return parseNoteList(query.workspace, query, first.data);
+        if (query.category === null) documents = await documentCount(config, selection, filters);
+        const firstFits = !documents || query.limit === NOTE_PAGE_MAX;
+        scan = await scanNotes(list, query.after, query.limit, documents, firstFits ? first : undefined);
       } catch (error) {
         if (!await withoutNotes(config, query.workspace, error)) throw error;
         return unsupported;
@@ -617,20 +643,26 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       return { workspace: query.workspace, support: 'ok', state: query.state, category: query.category, total, items, next: scan.next };
     },
 
-    /**
-     * The resident's review digest of the unverified queue. It is requested only when the queue is not empty: the
-     * resident answers the method through its note writer, which would otherwise create an empty notes store.
-     * `ack` is never sent, so no notice is recorded.
-     */
+    /** Reads the notes review digest without acknowledgement or opening an empty legacy note store. */
     async digest(workspace: string): Promise<MemoryNotesDigest> {
       const config = await resolve();
       if (!config) throw new HubError('source_unavailable');
       if (!await isAllowedWorkspace(config, workspace)) throw new MemoryError('unknown_workspace');
       const selection = { workspace };
       const empty: MemoryNotesDigest = { workspace, unverified: 0, oldestAt: null, batch: null, sample: [], notify: false, why: null };
-      const queue = await call(config, { selection, method: 'note_list', arguments: { state: 'unverified', limit: 1 } });
+      const queue = await call(config, { selection, method: 'note_list', arguments: { state: 'unverified', limit: 1, notes_only: true } });
       refused(queue.data);
-      // The resident's queue holds unverified documents too; only the notes among them are the notes review queue.
+      if (queue.data.notes_only === true) {
+        if (whole(queue.data.total) === null) throw new HubError('invalid_projection');
+        if (queue.data.total === 0) return empty;
+        const reply = await call(config, { selection, method: 'review_digest', arguments: { notes_only: true } });
+        refused(reply.data);
+        const digest = parseDigest(workspace, reply.data);
+        if (reply.data.notes_only !== true || whole(reply.data.unverified) === null
+          || digest.sample.some(note => note.category === DOCUMENT_CATEGORY)) throw new HubError('invalid_projection');
+        return digest;
+      }
+      // Older residents include unverified documents. Count those before requesting the digest.
       const documents = (await documentCount(config, selection, { state: 'unverified' })) ?? 0;
       const unverified = (whole(queue.data.total) ?? 0) - documents;
       if (unverified <= 0) return empty;
@@ -662,11 +694,16 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         refused(reply.data);
         return memoryDocuments(reply.data);
       }
+      // Both resident detail methods return the entire source in one frame.
       const reply = query.route === 'memoryDocument'
-        ? await call(config, { selection, method: 'document_get', arguments: { id: query.id } }, DOCUMENT_REPLY_LIMIT)
-        : await call(config, { selection, method: 'document_revision', arguments: { id: query.id, revision: query.revision } }, DOCUMENT_REPLY_LIMIT);
+        ? await call(config, { selection, method: 'document_get', arguments: { id: query.id } }, STRUCTURED_NOTE_REPLY_LIMIT, true)
+        : await call(config, { selection, method: 'document_revision', arguments: { id: query.id, revision: query.revision } }, STRUCTURED_NOTE_REPLY_LIMIT, true);
       refused(reply.data);
-      return query.route === 'memoryDocument' ? memoryDocument(reply.data) : memoryDocumentRevision(reply.data);
+      const document = query.route === 'memoryDocument' ? memoryDocument(reply.data) : memoryDocumentRevision(reply.data);
+      if (document.id !== query.id || query.route === 'memoryDocumentRevision' && document.revision !== query.revision) {
+        throw new MemoryError('invalid');
+      }
+      return document;
     },
 
     /**
@@ -719,7 +756,8 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
     /**
      * Starts one semantic check on an explicit owner POST; the HTTP layer has already applied the mutation guard. A fresh
      * `duplicate_check` read must report `can_start: true` first, so a resident that predates the flag (or reports false) never
-     * receives `duplicate_check_start`. The start is sent once: a reply lost after sending is `outcome_unknown`, never a retry.
+     * receives `duplicate_check_start`. A combined start also requires `supports_combined: true` on that read. The start is
+     * sent once. A reply lost after sending is `outcome_unknown`.
      * Every refusal keeps a safe code; the resident's message and agent ids never leave the server.
      */
     async startCheck(input: DuplicateCheckStartRequest): Promise<DuplicateCheckStarted> {
@@ -733,7 +771,9 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         refused(current.data);
       } catch (error) { throw memoryManagementError(error); }
       const view = parseDuplicateCheck(input.workspace, current.data, null);
-      if (typeof current.data.can_start !== 'boolean') throw new HubError('unsupported_capability');
+      if (typeof current.data.can_start !== 'boolean' || (input.corpus === 'all' && view.supportsCombined !== true)) {
+        throw new HubError('unsupported_capability');
+      }
       if (!view.canStart) {
         const active = view.check?.status === 'starting' || view.check?.status === 'running';
         audit(input, active ? 'check_busy' : 'check_not_startable');
@@ -767,25 +807,56 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       }
     },
 
-    /** Sends one settings action after a static allowlist match or a fresh opt-in discovery match. */
-    async settings({ workspace, ...args }: SettingsRequest) {
+    /**
+     * Reads status or runs one explicitly requested action. Recheck the plan with the same trusted endpoint before apply.
+     * The resident still owns the atomic stale-plan check because its state can change between the two requests.
+     */
+    async migration({ workspace, ...args }: MigrationRequest, signal: AbortSignal): Promise<MigrationPage> {
       const config = await resolve();
       if (!config) throw new HubError('source_unavailable');
-      const configured = mergeWorkspaces(config.workspaces, []);
-      if (!isName(workspace) || (!configured.includes(workspace) && !(await workspacesOf(config)).names.includes(workspace))) {
-        throw new HubError('not_found');
+      if (!await explicitlyAllowedWorkspace(config, workspace)) throw new HubError('not_found');
+      const owner = await endpoint(config);
+      if (signal.aborted) throw new HubError('source_unavailable');
+      if (args.action === 'apply') {
+        const current = await migrationPage(owner, workspace, { action: 'status', offset: 0 });
+        if (current.state !== 'ready' || !current.can_apply || current.plan !== args.plan) throw new MigrationError('stale_boundary');
+        if (signal.aborted) throw new HubError('source_unavailable');
+      }
+      return migrationPage(owner, workspace, args);
+    },
+
+    /** Sends one settings action with a dispatch boundary, preserving uncertainty after a write. */
+    async settings({ workspace, ...args }: SettingsRequest, signal: AbortSignal) {
+      const mutating = args.action !== 'get';
+      let owner: QuotaEndpoint;
+      try {
+        const config = await resolve();
+        if (!config || signal.aborted) throw new HubError('source_unavailable');
+        if (!await explicitlyAllowedWorkspace(config, workspace)) throw new HubError('not_found');
+        owner = await endpoint(config);
+      } catch (error) {
+        if (mutating && !(error instanceof HubError && error.code === 'not_found')) throw new SettingsError('settings_not_sent');
+        throw error;
       }
 
       try {
-        const reply = await call(config, { method: 'workspace_settings', selection: { workspace }, arguments: args });
-        if (reply.cursor !== null) throw new HubError('invalid_projection');
+        const request = { version: 1, method: 'workspace_settings', selection: { workspace }, arguments: args };
+        const reply = unwrap(await exchange(owner, request, timeoutMs, undefined, signal), true);
         return parseSettingsSnapshot(workspace, reply.data);
       } catch (error) {
-        if (error instanceof MemoryError) {
-          const refusal = settingsRefusal(error.code);
-          if (refusal) throw refusal;
+        if (error instanceof QuotaRedeemError && (!mutating || error.failure !== 'uncertain')) {
+          if (mutating && error.failure === 'not_sent') throw new SettingsError('settings_not_sent');
+          throw new HubError(error.failure === 'forbidden' ? 'forbidden' : 'source_unavailable');
         }
-        throw memoryManagementError(error);
+        const refusal = error instanceof MemoryError ? settingsRefusal(error.code) : null;
+        if (refusal && (!mutating || refusal.code !== 'settings_unavailable')) throw refusal;
+        const mapped = memoryManagementError(error);
+        // The resident can return settings_unavailable after an atomic rename but before the directory sync.
+        if (mutating && (uncertainMemoryWrite(error)
+          || mapped instanceof HubError && (mapped.code === 'source_unavailable' || mapped.code === 'invalid_projection'))) {
+          throw new SettingsError('outcome_unknown');
+        }
+        throw mapped;
       }
     },
 
@@ -798,6 +869,13 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       return parseMemorySearch(workspace, query, reply.text, reply.cursor !== null);
     },
   };
+}
+
+/** An interrupted or unreadable reply can hide a completed one-shot Memory write. */
+function uncertainMemoryWrite(error: unknown): boolean {
+  return error instanceof QuotaRedeemError && error.failure === 'uncertain'
+    || error instanceof MemoryError && (error.code === 'invalid' || error.code === 'incompatible')
+    || error instanceof HubError && error.code === 'invalid_projection';
 }
 
 /** Maps generic resident failures to public codes without forwarding producer text. */

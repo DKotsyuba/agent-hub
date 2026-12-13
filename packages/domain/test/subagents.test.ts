@@ -13,7 +13,8 @@ const row = (extra: Record<string, unknown> = {}) => ({
   model: 'claude-haiku-5-5', effort: null, background: true, status: 'completed', status_reason: null, started_at: 1796953079.7,
   finished_at: null, duration_seconds: 5.3, active_seconds: 5.3, turn_count: 1, task: 'List.', task_complete: true,
   final_answer: 'Done.', final_answer_complete: true, usage: { input_tokens: 6, output_tokens: 6, total_tokens: null, complete: false },
-  transcript_rows: 7, transcript_complete: true, continues_subagent_id: null, history: 'unknown', context: { used_tokens: 1 }, ...extra,
+  transcript_rows: 7, transcript_complete: true, continues_subagent_id: null, history: 'unknown',
+  context: { used_tokens: 1, compactions: 0, source: 'codex_turn', observed_at: 1796953079.7 }, ...extra,
 });
 const tree = (items: unknown[], extra: Record<string, unknown> = {}) =>
   ({ version: 1, agent_id: 'ag-1', sequence: 2, tracking: 'codex_v1', truncated: false, root: { context: null }, items, ...extra });

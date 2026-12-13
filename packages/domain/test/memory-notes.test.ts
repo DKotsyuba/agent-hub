@@ -17,6 +17,8 @@ test('a notes list needs a workspace and normalizes its filters', () => {
   assert.deepEqual(query('/memory/notes?workspace=w&category=task&state=unverified&label=Socket&status=in_progress&assignee=ag-canary-9c1&after=o20&limit=20'), {
     route: 'memoryNotes', workspace: 'w', category: 'task', state: 'unverified', label: 'socket', status: 'in_progress', assignee: 'ag-canary-9c1', after: 'o20', limit: 20,
   });
+  const experiment = query('/memory/notes?workspace=w&category=experiment');
+  assert.equal(experiment.route === 'memoryNotes' && experiment.category, 'experiment');
   assert.deepEqual(query('/memory/notes/digest?workspace=w'), { route: 'memoryNotesDigest', workspace: 'w' });
   for (const bad of ['/memory/notes', '/memory/notes?workspace=../w', '/memory/notes?workspace=w&category=journal', '/memory/notes?workspace=w&state=forgotten', '/memory/notes?workspace=w&state=all',
     '/memory/notes?workspace=w&limit=0', '/memory/notes?workspace=w&limit=21', '/memory/notes?workspace=w&after=20', '/memory/notes?workspace=w&after=o-1', '/memory/notes?workspace=w&cursor=o10', '/memory/notes?workspace=w&label=a%20b',
@@ -30,6 +32,7 @@ test('notes decoders accept a resident that omits optional detail and ignore add
   const item = { id: 'note-1', category: 'fact', state: 'active', title: 't', updated: '2026-12-01', author: 'owner', labels: [], status: null, stale: null, detail: null, future: 1 };
   const page = API_RESPONSES.memoryNotes({ data: { workspace: 'w', support: 'ok', state: 'active', category: null, total: 1, items: [item], next: null }, observations: [] });
   assert.equal(page.data?.items[0].detail, null);
+  assert.equal(page.data?.items[0].dependency_warnings, undefined);
   assert.throws(() => API_RESPONSES.memoryNotes({ data: { workspace: 'w', support: 'maybe', state: 'active', category: null, total: 0, items: [], next: null }, observations: [] }), TypeError);
   assert.throws(() => API_RESPONSES.memoryNotes({ data: { workspace: 'w', support: 'ok', state: 'active', category: null, total: -1, items: [], next: null }, observations: [] }), TypeError);
   assert.equal(API_RESPONSES.memoryNotesDigest({ data: null, observations: [] }).data, null);

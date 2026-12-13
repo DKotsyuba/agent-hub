@@ -8,6 +8,7 @@ const page = {
 };
 const commands: string[][] = [];
 const requests: unknown[] = [];
+let indexPresent = true;
 
 mock.module('node:child_process', () => ({
   execFile(program: string, args: string[], _options: unknown,
@@ -26,12 +27,23 @@ mock.module('node:child_process', () => ({
 }));
 
 mock.module('node:fs/promises', () => ({
+  async lstat(path: string) {
+    if (path.endsWith('/absent.toml')) throw Object.assign(new Error(), {code: 'ENOENT'});
+    if (path.endsWith('/denied.toml')) throw Object.assign(new Error(), {code: 'EACCES'});
+    return {};
+  },
   async readFile(path: string) {
     expect(path).toBe('/etc/agent-memory/hub/fixture.titles.json');
+    if (!indexPresent) throw Object.assign(new Error(), {code: 'ENOENT'});
     return JSON.stringify({
       visible: { origin: 'codex', title: '  Synthetic title  ' },
-      mismatch: { origin: 'codex', title: 'Wrong origin' },
-      hidden: { origin: 'codex', title: 'Outside the page' },
+      root: { origin: 'primary', title: 'Main', identity: { client: 'codex', account: 'os-owner', model: 'gpt-6.2-sol', cwd: '/private' } },
+      partial: { origin: 'primary', identity: { client: 'claude', account: '../private', model: 'prompt text' } },
+      invalidClient: { origin: 'primary', identity: { client: 'unknown', account: 'os-owner' } },
+      worker: { origin: 'run', parent_session: 'root', identity: { client: 'codex', model: 'gpt-run' } },
+      orphan: { origin: 'native_child', parent_session: 'hidden', identity: { client: 'claude', model: 'claude-child' } },
+      mismatch: { origin: 'codex', title: 'Wrong origin', identity: { client: 'codex', account: 'os-owner' } },
+      hidden: { origin: 'primary', title: 'Outside the page', identity: { client: 'claude', account: 'os-owner' } },
     });
   },
 }));
@@ -113,4 +125,50 @@ test('rejects invalid pagination before spawning the archive client', () => {
     expect(() => readTranscripts(new URLSearchParams('workspace=fixture&' + query))).toThrow();
   }
   expect(commands).toHaveLength(previous);
+});
+
+test('exposes only scoped parents present in the authorized catalog', async () => {
+  const original = page.sessions;
+  page.sessions = [{ id: 'root', origin: 'primary' }, { id: 'worker', origin: 'run' }, { id: 'orphan', origin: 'native_child' }];
+  try {
+    const result = await readTranscripts(new URLSearchParams({ workspace: 'fixture' })) as typeof page;
+    expect(result.sessions[1]).toHaveProperty('parent_session', 'root');
+    expect(result.sessions[2]).not.toHaveProperty('parent_session');
+    expect(result.sessions[2]).not.toHaveProperty('identity');
+  } finally { page.sessions = original; }
+});
+
+test('projects only validated card identity from the matching primary title entry', async () => {
+  const original = page.sessions;
+  const supplied = { id: 'legacy', origin: 'primary', identity: { client: 'codex', model: 'archive-value' } };
+  page.sessions = [
+    { id: 'root', origin: 'primary' }, { id: 'partial', origin: 'primary' },
+    { id: 'invalidClient', origin: 'primary' }, { id: 'mismatch', origin: 'primary' },
+    { id: 'worker', origin: 'run' }, supplied,
+  ];
+  try {
+    const params = new URLSearchParams({ workspace: 'fixture' });
+    const result = await readTranscripts(params) as typeof page;
+    expect(result.sessions).toEqual([
+      { id: 'root', origin: 'primary', title: 'Main', identity: { client: 'codex', account: 'os-owner', model: 'gpt-6.2-sol' } },
+      { id: 'partial', origin: 'primary', identity: { client: 'claude' } },
+      { id: 'invalidClient', origin: 'primary' }, { id: 'mismatch', origin: 'primary' },
+      { id: 'worker', origin: 'run', parent_session: 'root' }, { id: 'legacy', origin: 'primary' },
+    ]);
+    indexPresent = false;
+    expect((await readTranscripts(params) as typeof page).sessions).toEqual([
+      ...page.sessions.slice(0, -1), { id: 'legacy', origin: 'primary' },
+    ]);
+  } finally {
+    page.sessions = original;
+    indexPresent = true;
+  }
+});
+
+test('only an absent archive configuration produces an unconnected empty page', async () => {
+  const count = commands.length;
+  expect(await readTranscripts(new URLSearchParams({workspace: 'absent'})))
+    .toEqual({rows: [], sessions: [], next: null, configured: false});
+  await expect(readTranscripts(new URLSearchParams({workspace: 'denied'}))).rejects.toThrow();
+  expect(commands).toHaveLength(count);
 });

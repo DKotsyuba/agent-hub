@@ -1,9 +1,10 @@
 /** Agent Memory notes projections (read-only): workspace counters, one filtered list page and the unverified review digest. */
+import { dependencyWarnings } from './memory-dependency-warnings.ts';
 import { resourceId } from './common.ts';
 import { array, bool, count, nullable, object, oneOf, text, type Decoded } from './schema.ts';
 
-/** The category registry of the resident (agent-memory 0.8); the page filters by these and shows any other name as received. */
-export const NOTE_CATEGORIES = ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task'] as const;
+/** The categories supported by the Hub notes filter; the page filters by these and shows any other name as received. */
+export const NOTE_CATEGORIES = ['fact', 'decision', 'convention', 'gotcha', 'howto', 'todo', 'task', 'experiment'] as const;
 /** One note category of the resident's registry. */
 export type NoteCategory = (typeof NOTE_CATEGORIES)[number];
 
@@ -55,6 +56,7 @@ export const noteItem = object({
   /** The resident's short author display: agent or session id tail and model. */
   author: text,
   labels: array(text), status: nullable(text), stale: nullable(text), detail: nullable(noteDetail),
+  dependency_warnings: dependencyWarnings,
 });
 export type NoteItem = Decoded<typeof noteItem>;
 

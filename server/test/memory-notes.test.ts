@@ -89,9 +89,9 @@ test('a notes page lists filtered notes with their detail and sends only read me
     assert.ok(stale.items.length >= 4 && stale.items.every(item => item.stale !== null));
     assert.deepEqual(new Set(fake.requests.map(request => request.method)), new Set(['note_list', 'show']));
     assert.ok(fake.requests.every(request => request.version === 1 && request.selection.workspace === 'canary-main'));
-    // The first read counts the matching documents; the page read follows with the caller's own size.
-    assert.deepEqual(fake.requests[0].arguments, { state: 'active', category: 'document', limit: 1 });
-    assert.deepEqual(fake.requests[1].arguments, { state: 'active', limit: 10 });
+    // Probe the new producer contract, then reuse the old resident's page when no documents matched.
+    assert.deepEqual(fake.requests[0].arguments, { state: 'active', limit: 10, notes_only: true, include_detail: true });
+    assert.deepEqual(fake.requests[1].arguments, { state: 'active', category: 'document', limit: 1 });
     assert.equal(fake.requests.filter(request => request.method === 'note_list' && request.cursor === 'o10').length, 1);
   } finally { await fake.close(); }
 });
@@ -234,7 +234,7 @@ test('a page that begins with documents is filled from the notes behind them and
     assert.equal(new Set(pages.flatMap(page => page.items.map(item => item.id))).size, 25);
     assert.equal(pages.at(-1)!.next, null);
     // The first read asked for room for the documents too and the walk never exceeded the bounded scan.
-    const lists = requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document');
+    const lists = requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document' && !request.arguments.include_detail);
     assert.equal(lists[0].arguments.limit, 20);
     assert.ok(lists.length <= pages.length * 5 + 1);
     assert.ok(lists.every(request => request.arguments.limit <= 20));
@@ -249,7 +249,7 @@ test('a notes page that is only documents continues past them instead of coming 
     assert.equal(first.total, 3);
     // The scan stops at its read budget: a short page that still points at the rows it did not read.
     assert.deepEqual([first.items.length, first.next], [0, 'o100']);
-    assert.ok(requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document').length <= 5);
+    assert.ok(requests.filter(request => request.method === 'note_list' && request.arguments.category !== 'document' && !request.arguments.include_detail).length <= 5);
     const second = await service.notes({ ...base, limit: 10, after: first.next });
     assert.deepEqual([second.items.map(item => item.id), second.next, second.total], [['note-5', 'note-6', 'note-7'], null, 3]);
     assert.equal(requests.some(request => request.method === 'show' && /^note-1\d{3}$/.test(request.arguments.reference)), false);
@@ -309,8 +309,9 @@ test('the workspace notes counters, including the unverified badge, count notes 
     assert.deepEqual(notes.categories, plainSummary.categories);
     assert.equal(notes.oldest, null);
     // Only the unverified document count and the stale documents were read besides status.
-    assert.deepEqual(requests.filter(request => request.method === 'note_list').map(request => [request.arguments.state, request.arguments.category, request.arguments.limit]),
-      [['unverified', 'document', 1], ['stale', 'document', 20]]);
+    assert.deepEqual(requests.filter(request => request.method === 'note_list')
+      .map(request => [request.arguments.state, request.arguments.category, request.arguments.limit]).sort(),
+      [['stale', 'document', 20], ['unverified', 'document', 1]]);
   });
   await withResident(canaryDocuments(CLOCK), async service => {
     const notes = (await service.overview()).workspaces[0].workspace?.notes;
@@ -374,4 +375,77 @@ test('the HTTP notes route hides documents and its response decodes through the 
     assert.ok(page.items.every(item => item.category !== 'document'));
     assert.equal((await route(service, '/api/v1/memory/notes?workspace=canary-main&category=document')).status, 400);
   });
+});
+
+test('experiment notes retain state, fields and dependency traces through the HTTP list', async () => {
+  const base = find('note-31');
+  const item: NoteItem = {
+    ...base, category: 'experiment',
+    dependency_warnings: [{ issue: 19, possible: true, target: 'dataset:v3', reason: 'Possible missing rows',
+      trace: [{ source: 'note-32@2', kind: 'source', target: 'dataset:v3' }] }],
+    detail: { ...base.detail!, fields: [
+      { name: 'metrics', value: '{"returns":{"source":"note-31","value":2}}' },
+      { name: 'subject', value: 'Sample run' },
+    ] },
+  };
+  const fake = await serveResident(notesResident({ notes: [item] }));
+  try {
+    const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: [] }));
+    const response = await route(service, '/api/v1/memory/notes?workspace=canary-main&category=experiment');
+    assert.equal(response.status, 200);
+    const decoded = API_RESPONSES.memoryNotes(response.body).data?.items[0];
+    assert.equal(decoded?.state, item.state);
+    assert.deepEqual(decoded?.dependency_warnings, item.dependency_warnings);
+    assert.deepEqual(decoded?.detail?.fields, item.detail?.fields);
+    assert.deepEqual(fake.requests.map(request => request.method), ['note_list', 'show']);
+  } finally { await fake.close(); }
+});
+
+test('native notes-only list, summary and digest use exact producer results without per-note reads', async () => {
+  const summary = parseNotesLine(notesLine(canary))!;
+  const item = find('note-31');
+  const first = { ...item, detail: { ...item.detail!, body: 'Notes at https://token@docs.example/item\u0000.' } };
+  const last = find('note-57');
+  const fake = await serveResident(request => {
+    const data = (body: unknown) => ({ version: 1, result: { text: 'Unused producer display', cursor: null, data: body } });
+    if (request.method === 'status') return { version: 1, result: {
+      text: 'Workspace canary-main\nService ready\n' + notesLine(canaryMixed(CLOCK)), cursor: null, data: { notes_summary: summary },
+    } };
+    if (request.method === 'note_list') {
+      assert.equal(request.arguments.notes_only, true);
+      if (request.arguments.state === 'unverified') return data({ notes_only: true, total: 4, items: [], cursor: null });
+      assert.equal(request.arguments.include_detail, true);
+      return request.cursor === 'o1' ? data({ notes_only: true, total: 2, items: [last] })
+        : data({ notes_only: true, total: 2, items: [first], cursor: 'o1' });
+    }
+    assert.equal(request.method, 'review_digest');
+    assert.deepEqual(request.arguments, { notes_only: true });
+    return data({ notes_only: true, unverified: 4, oldest_at: '2026-11-08T03:41:00Z', batch: null,
+      sample: [{ id: 'note-31', category: item.category, title: item.title, reason: null }], notify: false, why: null });
+  });
+  const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main'] }));
+  try {
+    assert.deepEqual((await service.overview()).workspaces[0].workspace?.notes, summary);
+    const pages = await walk(service, { limit: 2 });
+    assert.deepEqual(pages.map(page => [page.total, page.next, page.items.map(note => note.id)]),
+      [[2, 'o1', ['note-31']], [2, null, ['note-57']]]);
+    assert.equal(pages[0].items[0].detail?.body, 'Notes at https://docs.example/item .');
+    assert.deepEqual(pages[1].items[0].detail?.anchors, last.detail?.anchors);
+    const digest = await service.digest('canary-main');
+    assert.deepEqual([digest.unverified, digest.oldestAt, digest.notify, digest.why], [4, '2026-11-08T03:41:00Z', false, null]);
+    assert.deepEqual(fake.requests.map(request => request.method), ['status', 'note_list', 'note_list', 'note_list', 'review_digest']);
+  } finally { await fake.close(); }
+});
+
+test('native notes-only empty digest never opens a writer or falls back to document counts', async () => {
+  const fake = await serveResident(request => {
+    assert.equal(request.method, 'note_list');
+    assert.deepEqual(request.arguments, { state: 'unverified', limit: 1, notes_only: true });
+    return { version: 1, result: { text: '', cursor: null, data: { notes_only: true, total: 0, items: [] } } };
+  });
+  try {
+    const service = createMemoryService(async () => ({ socket: fake.path, uid: null, workspaces: ['canary-main'] }));
+    assert.equal((await service.digest('canary-main')).unverified, 0);
+    assert.equal(fake.requests.length, 1);
+  } finally { await fake.close(); }
 });

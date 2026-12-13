@@ -1,13 +1,7 @@
-/**
- * Compact top card of the Memory duplicates view: the latest semantic check of the chosen corpus (date, models that actually
- * judged, pairs reviewed, confirmed duplicates), its state, and the one manual "measure again" control.
- *
- * Nothing starts by itself. The start button exists only after the user presses it, is enabled only when the Hub says
- * `canStart`, and is disabled while any check is in flight or a request of this page is still outstanding.
- */
+/** One explicit combined scan, with independent last successful results for code and documents. */
 import { useContext, useEffect, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import type { DuplicateCheck, DuplicateCheckStarted, DuplicateCorpus } from '@agent-hub/domain';
+import type { DuplicateCheck, DuplicateCheckStarted, DuplicateCheckCorpus } from '@agent-hub/domain';
 import { DUPLICATE_CORPORA } from '@agent-hub/domain';
 import { actualModels, checkInFlight, checkSignature, checkTone, confirmedDuplicates, duplicateCard, duplicateStartGate, type DuplicateCheckCardInput } from '../../packages/view-model/src/index';
 import type { DuplicateCheckView } from '../../packages/client/src/duplicates';
@@ -17,7 +11,7 @@ import { Panel } from '../components/hub-primitives';
 import { HubHttpError } from './client';
 import { LiveContext, duplicatesClient, useRead } from './data';
 import { Loading } from './loading';
-import { ReadState, SegmentedFilter, useWebText } from './ui';
+import { ReadState, useWebText } from './ui';
 
 /** A running check moves as its agents finish; the card reads on this period while one is in flight. */
 const RUNNING_POLL_MS = 10_000;
@@ -70,8 +64,8 @@ export function useDuplicateStart(workspace: string, page: DuplicateCheckCardInp
     return () => window.clearTimeout(timer);
   }, [state]);
 
-  /** Sends the request for the chosen corpus; a second call while one is outstanding is ignored. */
-  async function start(corpus: DuplicateCorpus) {
+  /** Sends the request for the two corpora; a second call while one is outstanding is ignored. */
+  async function start(scope: DuplicateCheckCorpus) {
     if (sending.current) return;
     sending.current = true;
     const own = new AbortController();
@@ -80,7 +74,7 @@ export function useDuplicateStart(workspace: string, page: DuplicateCheckCardInp
     setState({ phase: 'working' });
     let next: StartState;
     try {
-      next = startAccepted(await duplicatesClient.start(workspace, corpus, own.signal), baseline);
+      next = startAccepted(await duplicatesClient.start(workspace, scope, own.signal), baseline);
     } catch (error) {
       if (own.signal.aborted) { sending.current = false; return; }
       next = startFailure(error, baseline);
@@ -96,13 +90,16 @@ export function useDuplicateStart(workspace: string, page: DuplicateCheckCardInp
 function CheckFacts({ check }: { check: DuplicateCheck }) {
   const { label, n, clock } = useWebText();
   const when = check.finishedAtMs ?? check.startedAtMs;
-  const models = actualModels(check);
+  const models = check.pairs ? actualModels(check) : [];
+  const seconds = check.startedAtMs !== null && check.finishedAtMs !== null && check.finishedAtMs >= check.startedAtMs
+    ? Math.round((check.finishedAtMs - check.startedAtMs) / 1000) : null;
   const confirmed = confirmedDuplicates(check);
   return <dl className="web-facts dup-card-facts">
-    <div><dt>{label('Duplicates measure date')}</dt><dd>{clock(when)}</dd></div>
-    <div><dt>{label('Duplicates measure model')}</dt><dd>{models.length ? models.join(' → ') : '—'}</dd></div>
     <div><dt>{label('Duplicates measure reviewed')}</dt><dd>{n(check.labelled)}{check.labelled < check.pairs && <span className="web-muted"> / {n(check.pairs)}</span>}</dd></div>
     <div><dt>{label('Duplicates measure confirmed')}</dt><dd>{confirmed === null ? '—' : n(confirmed)}</dd></div>
+    <div><dt>{label('Duplicates measure duration')}</dt><dd>{seconds === null ? '—' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')}</dd></div>
+    <div className="dup-card-date"><dt>{label('Duplicates measure date')}</dt><dd>{clock(when)}</dd></div>
+    <div className="dup-card-model"><dt>{label('Duplicates measure model')}</dt><dd>{models.length ? models.join(' → ') : '—'}</dd></div>
   </dl>;
 }
 
@@ -113,34 +110,40 @@ export function CheckState({ check }: { check: Pick<DuplicateCheck, 'status'> })
     {label(checkInFlight(check) ? 'Duplicates measure in progress' : 'Duplicates check ' + check.status)}</Badge>;
 }
 
-/** The card for one read of the latest check; the parent owns the corpus choice and the start request. */
-export function CheckCardView({ page, corpus, setCorpus, start, onStart }: {
-  page: DuplicateCheckView; corpus: DuplicateCorpus; setCorpus: (corpus: DuplicateCorpus) => void; start: StartState; onStart: () => void;
+/** Display both completed measurements even while a later attempt is running or failed. */
+export function CheckCardView({ page, start, onStart }: {
+  page: DuplicateCheckView; start: StartState; onStart: (scope: DuplicateCheckCorpus) => void;
 }) {
-  const { label } = useWebText();
-  const card = duplicateCard(page, corpus);
+  const { label, n } = useWebText();
   const gate = duplicateStartGate(page, start.phase === 'working' || start.phase === 'held');
-  // The state of the latest attempt of this corpus, or of the completed check when the latest belongs to the other corpus.
-  const shown = card.latest ?? card.completed;
-  const showing = card.latest && card.latest.status !== 'done' ? card.latest : null;
+  const current = page.check;
+  const busy = checkInFlight(current);
+  const supported = page.supportsCombined === true;
   const note = (key: string, tone = 'web-muted') => <p className={tone + ' dup-card-note'} role="status">{label(key)}</p>;
-  const badge = page.check && checkInFlight(page.check) ? <CheckState check={page.check} /> : undefined;
-  return <Panel title={label('Duplicates measure')} extra={<>{badge}<SegmentedFilter label={label('Duplicates corpus')} value={corpus}
-    options={DUPLICATE_CORPORA.map((name): [string, string] => [name, label('Duplicates corpus ' + name)])} onChange={value => setCorpus(value === 'docs' ? 'docs' : 'code')} /></>} className="dup-card">
+  const partial = current?.status === 'done' && current.labelled < current.pairs;
+  const badge = partial ? <Badge variant="outline">{label('Duplicates measure partial')}</Badge>
+    : current && <CheckState check={current} />;
+  return <Panel title={label('Duplicates measure')} extra={badge} className="dup-card">
     <div className="web-panel-body" aria-busy={gate === 'busy' || undefined}>
-      {shown && <div className="dup-card-state">
-        {!checkInFlight(shown) && <CheckState check={shown} />}
-        <span className="web-muted">{label('Duplicates check corpus ' + shown.corpus)}</span>
-        {showing?.error && <span className="web-warning dup-card-error">{showing.error}</span>}
-      </div>}
-      {card.completed
-        ? <>{showing && <h3 className="dup-card-completed">{label('Duplicates measure completed')}</h3>}<CheckFacts check={card.completed} /></>
-        : !showing && note('Duplicates measure none')}
-      {card.busyElsewhere && note('Duplicates measure elsewhere')}
+      {current && busy && <span role="status">{label('Duplicates measure reviewed')} · {n(current.labelled)} / {n(current.pairs)}</span>}
+      {partial && note('Duplicates measure incomplete', 'web-warning')}
+      {current?.error && <span role="alert" className="web-warning dup-card-error">{current.error}</span>}
+      {current && current.status !== 'done' && DUPLICATE_CORPORA.some(name => duplicateCard(page, name).completed) &&
+        <p className="dup-card-completed">{label('Duplicates measure completed')}</p>}
+      <div className="dup-card-columns">{DUPLICATE_CORPORA.map(name => {
+        const { completed } = duplicateCard(page, name);
+        return <section key={name} className="dup-card-column">
+          <h3>{label('Duplicates corpus ' + name)}</h3>
+          {completed ? <CheckFacts check={completed} /> : note(supported ? 'Duplicates measure none' : 'Duplicates measure unavailable')}
+        </section>;
+      })}</div>
       <div className="dup-card-actions">
-        <Button type="button" variant="outline" size="sm" disabled={gate !== 'ready'} aria-busy={start.phase === 'working' || undefined} onClick={onStart}>
-          {start.phase === 'working' && <LoaderCircle className="web-spin" aria-hidden="true" />}{label('Duplicates measure retry')}</Button>
-        <span className="web-muted dup-card-cost">{label(gate === 'old' ? 'Duplicates measure old' : gate === 'denied' ? 'Duplicates measure denied' : gate === 'busy' && checkInFlight(page.check) ? 'Duplicates measure busy' : 'Duplicates measure cost')}</span>
+        {supported
+          ? <Button type="button" variant="outline" size="sm" disabled={gate !== 'ready'} aria-busy={start.phase === 'working' || undefined} onClick={() => onStart('all')}>
+            {start.phase === 'working' && <LoaderCircle className="web-spin" aria-hidden="true" />}{label('Duplicates measure retry')}</Button>
+          : DUPLICATE_CORPORA.map(scope => <Button key={scope} type="button" variant="outline" size="sm"
+            disabled={gate !== 'ready'} onClick={() => onStart(scope)}>{label('Duplicates legacy ' + scope)}</Button>)}
+        <span className="web-muted dup-card-cost">{label(!supported ? 'Duplicates measure upgrade' : gate === 'old' ? 'Duplicates measure old' : gate === 'denied' ? 'Duplicates measure denied' : gate === 'busy' && checkInFlight(page.check) ? 'Duplicates measure busy' : 'Duplicates measure cost')}</span>
       </div>
       {start.phase === 'held' && note(start.kind === 'accepted' ? 'Duplicates measure accepted' : 'Duplicates measure unknown')}
       {start.phase === 'failed' && note('Duplicates measure error ' + start.reason, 'web-warning')}
@@ -149,7 +152,7 @@ export function CheckCardView({ page, corpus, setCorpus, start, onStart }: {
 }
 
 /** Reads the latest check (with `canStart` and the last completed one) and renders the card; polls faster while a check is in flight. */
-export function DuplicateCheckCard({ workspace, corpus, setCorpus }: { workspace: string; corpus: DuplicateCorpus; setCorpus: (corpus: DuplicateCorpus) => void }) {
+export function DuplicateCheckCard({ workspace }: { workspace: string }) {
   const [fast, setFast] = useState(false);
   const read = useRead('memory-duplicate-check-card:' + workspace, signal => duplicatesClient.check({ workspace }, signal), undefined, fast ? RUNNING_POLL_MS : IDLE_POLL_MS);
   const data = read.value?.data ?? null;
@@ -158,6 +161,6 @@ export function DuplicateCheckCard({ workspace, corpus, setCorpus }: { workspace
   const busy = checkInFlight(usable?.check) || state.phase === 'held';
   useEffect(() => setFast(busy), [busy]);
   return <ReadState read={read} pending={<Loading />}>
-    {() => usable ? <CheckCardView page={usable} corpus={corpus} setCorpus={setCorpus} start={state} onStart={() => void start(corpus)} /> : null}
+    {() => usable ? <CheckCardView page={usable} start={state} onStart={scope => void start(scope)} /> : null}
   </ReadState>;
 }
