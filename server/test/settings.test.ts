@@ -35,6 +35,7 @@ function handler(socket: string, config: Pick<MemoryConfig, 'workspaces' | 'disc
   const memory = createMemoryService(async () => ({ socket, uid: null, ...config }));
   const http = createHttp(observer, { localHost: 'localhost', publicOrigin: ORIGIN, release: '0.0.0', webRoot: '/nonexistent', memory });
   return {
+    http,
     close: http.close,
     send(input: unknown = GET, options: { headers?: Record<string, string>; transport?: Transport; method?: string; query?: string; signal?: AbortSignal } = {}) {
       const method = options.method ?? 'POST';
@@ -53,8 +54,6 @@ test('settings sends exactly one versioned call for each allowed action and retu
   const actions = [
     { action: 'get' },
     { action: 'save', revision: 'r1', limits: LIMITS },
-    { action: 'migrate', revision: 'r1', hours: 24 },
-    { action: 'end', revision: 'r1' },
     { action: 'reset', revision: 'r1' },
   ];
   try {
@@ -70,17 +69,63 @@ test('settings sends exactly one versioned call for each allowed action and retu
   } finally { await http.close(); await resident.close(); }
 });
 
+test('a snapshot from the suspended mode passes through unchanged and a mistyped flag is an unreadable reply', async () => {
+  const suspended = { ...SNAPSHOT, migration_mode: true,
+    effective: { ...LIMITS, adds_per_hour: 0, mutations_per_hour: 0, adds_per_day: 0 } };
+  let reply: unknown = page(suspended);
+  const resident = await serveResident(() => reply);
+  const http = handler(resident.path);
+  try {
+    const response = await http.send();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), suspended);
+    assert.deepEqual(resident.requests, [{ version: 1, method: 'workspace_settings', selection: { workspace: WORKSPACE }, arguments: { action: 'get' } }]);
+    reply = page({ ...suspended, migration_mode: 'true' });
+    const invalid = await http.send();
+    // The read of a mistyped flag is an unreadable snapshot, never a zero or unlimited rate.
+    assert.equal(invalid.status, 502);
+    assert.doesNotMatch(await invalid.text(), /migration_mode|adds_per_hour/);
+  } finally { await http.close(); await resident.close(); }
+});
+
+test('the retired migration route is gone and no Memory request reaches a resident for it', async () => {
+  const resident = await serveResident(() => page(SNAPSHOT));
+  const http = handler(resident.path);
+  const body = { workspace: WORKSPACE, action: 'scan' };
+  const headers = { origin: ORIGIN, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', 'x-agent-hub-duplicates': '1' };
+  try {
+    const retired = 'http://localhost/api/v1/memory/migration';
+    const unknown = 'http://localhost/api/v1/memory/retired-probe';
+    const responses = await Promise.all([retired, unknown].flatMap(path => [
+      http.http.fetch(new Request(path + '?workspace=' + WORKSPACE, { headers }), undefined, 'unix'),
+      http.http.fetch(new Request(path, { method: 'POST', headers, body: JSON.stringify(body) }), undefined, 'unix'),
+    ]));
+    // The retired path answers exactly like any unknown API path: a generic refusal, never the old preview or action.
+    const bodies = await Promise.all(responses.map(response => response.json()));
+    for (const body of bodies) assert.equal(body.error.code, 'invalid_request');
+    assert.deepEqual(bodies[0].error.message, bodies[2].error.message);
+    assert.deepEqual(bodies[1].error.message, bodies[3].error.message);
+    assert.equal(resident.requests.length, 0);
+    assert.deepEqual(resident.requests, []);
+    for (const request of [ { ...GET, action: 'markdown_migration', revision: 'r1' }, { ...GET, action: 'status', revision: 'r1' }]) {
+      assert.equal((await http.send(request)).status, 400);
+    }
+    assert.deepEqual(resident.requests, []);
+  } finally { await http.close(); await resident.close(); }
+});
+
 test('the private settings guard refuses invalid authority, body or workspace before sending a resident request', async () => {
   const resident = await serveResident(() => page(SNAPSHOT));
   const http = handler(resident.path);
-  const migrate = { workspace: WORKSPACE, action: 'migrate', revision: 'r1' };
   const save = { workspace: WORKSPACE, action: 'save', revision: 'r1', limits: LIMITS };
+  const timed = { workspace: WORKSPACE, action: 'migrate', revision: 'r1' };
   const { max_live: _omit, ...partial } = LIMITS;
   const invalidBodies = [
     'null', '[]', '{', { ...GET, ignored: true }, { ...GET, workspace: '../other' }, { ...GET, action: 'status' },
-    { ...GET, revision: 'r1' }, { ...GET, action: 'reset' }, { ...GET, action: 'end', revision: '' },
-    { ...GET, action: 'end', revision: 'x'.repeat(129) }, { ...GET, action: 'reset', revision: 'r1', hours: 1 },
-    { ...migrate, hours: 2 }, { ...migrate, hours: '24' }, migrate, { ...migrate, hours: 24, limits: LIMITS },
+    { ...GET, revision: 'r1' }, { ...GET, action: 'reset' }, { ...GET, action: 'reset', revision: '' },
+    { ...GET, action: 'reset', revision: 'x'.repeat(129) }, { ...GET, action: 'reset', revision: 'r1', hours: 1 },
+    { ...timed, hours: 24 }, { ...timed, hours: 2 },
+    { workspace: WORKSPACE, action: 'end', revision: 'r1' },
     { ...save, hours: 24 }, { ...save, limits: partial }, { ...save, limits: { ...LIMITS, unknown: 1 } },
     { ...save, limits: { ...LIMITS, max_live: 0 } }, { ...save, limits: { ...LIMITS, max_live: 100_001 } },
     { ...save, limits: { ...LIMITS, adds_per_hour: 1.5 } },

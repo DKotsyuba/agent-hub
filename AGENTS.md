@@ -5,7 +5,7 @@ Agent Hub is an observation server with a web interface and a terminal client. I
 ## Constraints to preserve
 
 - Default scope is observation; do not describe Hub as read-only without naming the actions. The application must not launch agents or models, mutate pools, change service configuration or add placeholder management buttons. No agent launches, task generation, runtime control or worktree mutations.
-- Authorized actions are the only writes, each behind the same-origin mutation guard in `server/src/http.ts`: the web Quota reset-credit redemption (`server/src/redeem.ts`), owner quota priority and plan controls (`server/src/priority.ts`, `server/src/plan.ts`), Docker actions (`server/src/docker.ts`), the Agent Memory duplicate-check start, Markdown migration (`server/src/memory-migration.ts`, which writes notes and leaves files in Git) and workspace settings (`server/src/memory-settings.ts`). Each is sent only on an explicit user action, at most once, and the producer alone decides whether it is allowed. Never trigger one automatically, retry it, or send it from a test against a real resident.
+- Authorized actions are the only writes, each behind the same-origin mutation guard in `server/src/http.ts`: the web Quota reset-credit redemption (`server/src/redeem.ts`), owner quota priority and plan controls (`server/src/priority.ts`, `server/src/plan.ts`), Docker actions (`server/src/docker.ts`), the Agent Memory duplicate-check start and workspace settings (`server/src/settings.ts`). Markdown migration has no Hub route or screen; the project CLI alone owns it, and timed note write rate limits are switched only by that CLI, never from Hub. Each is sent only on an explicit user action, at most once, and the producer alone decides whether it is allowed. Never trigger one automatically, retry it, or send it from a test against a real resident.
 - The observer (`server/observer/`) and the terminal client are read-only; every action starts from the web interface.
 - A failed live source never becomes demonstration data. Demo and fixture modes require an explicit selection.
 - Preserve the split list/detail layout at widths of 1024 px and above, full-screen details with Back below that, and browser Back/Forward behaviour. Read the document-code skill and the relevant frontend skills. Document first-party named declarations.
@@ -21,7 +21,7 @@ Agent Hub is an observation server with a web interface and a terminal client. I
 | `server/src/http.ts` | HTTP routing, Host/Origin validation, mutation guard, static assets |
 | `server/src/reads.ts`, `projection.ts`, `observations.ts`, `events.ts`, `cursor.ts` | Observer reads, coalescing, API projection, SSE, signed cursors |
 | `server/src/run.ts`, `pool.ts`, `tasks.ts`, `quota-control.ts`, `plan.ts`, `priority.ts`, `redeem.ts` | Run sessions, pools, statistics, Quota reads and guarded writes |
-| `server/src/memory*.ts`, `transcripts.ts` | Agent Memory reads, duplicate check start, migration, settings, transcripts |
+| `server/src/memory*.ts`, `transcripts.ts` | Agent Memory reads, duplicate check start, settings, transcripts |
 | `server/src/system.ts`, `disk-tree.ts`, `docker.ts` | Processes, disk tree, Docker inventory and actions |
 | `server/observer/` | Rust crate `agent-hub-observer`: finite one-shot reads over the Run, Pool, Quota and Bridge sockets and local collectors (`unsafe_code = "forbid"`) |
 | `server/systemd/agent-hub.service` | Reference unit shipped in the release |

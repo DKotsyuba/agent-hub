@@ -63,10 +63,14 @@ These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-
 | `GET /quota/priority`, `/quota/priority/audit`, `/quota/plans` | none | none | Priority state, 20-entry audit pages, quota plans (`server/src/plan.ts`) |
 | `POST /quota/plans/set`, `/clear` | same guard | See `server/src/plan.ts` and `packages/domain/src/plan.ts` | Applied plan |
 | `POST /memory/duplicates/check/start` | `X-Agent-Hub-Duplicates: 1` | `{workspace, corpus}` (`code`, `docs`, `all`) | 202 with the recorded check; progress through `GET /memory/duplicates/check` |
-| `POST /memory/migration` | `X-Agent-Hub-Duplicates: 1` | `{workspace, action: scan}` or `{workspace, action: apply, plan}` | Migration preview, or an applied plan; 409 for a stale plan |
-| `POST /api/memory/settings` | `X-Agent-Hub-Settings: 1` | Workspace note limit with the current revision | Settings snapshot; conflicts are kept for review (`packages/domain/src/memory-settings.ts`) |
+| `POST /api/memory/settings` | `X-Agent-Hub-Settings: 1` | `{workspace, action: save, revision, limits}` or `{workspace, action: reset, revision}` | Settings snapshot; conflicts are kept for review (`packages/domain/src/memory-settings.ts`) |
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
+
+The settings snapshot can include `migration_mode: true`. While it is set,
+Memory suspends the three note write rates and reports their effective values
+as zero. Storage limits and saved quotas still apply to their usual scopes.
+The CLI controls this mode. A zero value alone never indicates suspension.
 
 Field-level requirements and every refusal code are in [`server/README.md`](../server/README.md). No route launches agents, cancels sessions or changes pools.
 

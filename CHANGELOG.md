@@ -4,6 +4,13 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.49] - 2026-12-14
+
+### Removed
+
+- Remove the Markdown migration card, its `GET` and `POST /api/v1/memory/migration` routes and the `markdown_migration` call. The primary agent now handles transfers.
+- Remove the timed migration quota controls from Memory settings. Hub keeps the ordinary note quota editor and usage view. Use the Memory CLI to suspend and restore note write rate limits.
+
 ## [0.4.48] - 2026-12-13
 
 ### Changed
@@ -910,6 +917,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.49
 [0.4.48]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.48
 [0.4.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.47
 [0.4.46]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.46

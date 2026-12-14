@@ -13,11 +13,10 @@ export interface SettingsLimits {
   max_unverified: number;
 }
 
-/** Fields for an explicit edit before it is tied to a revision. */
+/** Changes to the saved workspace limits. */
 export type SettingsMutation =
   | { action: 'save'; limits: SettingsLimits }
-  | { action: 'migrate'; hours: number }
-  | { action: 'end' | 'reset' };
+  | { action: 'reset' };
 
 /** A read or a write carrying the previous snapshot's revision. */
 export type SettingsOperation = { action: 'get' } | (SettingsMutation & { revision: string });
@@ -25,7 +24,9 @@ export type SettingsOperation = { action: 'get' } | (SettingsMutation & { revisi
 /** Exact request body of the settings endpoint. */
 export type SettingsRequest = { workspace: string } & SettingsOperation;
 
-/** Revisioned limits and rolling usage snapshot for one workspace. Times are Unix milliseconds. */
+/** Revisioned limits and rolling usage snapshot for one workspace. Times are Unix milliseconds. `expires_at_ms` is when a
+ * timed limit override set outside Hub ends; Hub only reads it and never starts or ends one. `migration_mode` is present only
+ * while `agent-memory mode migration` suspends the three note write rates. */
 export interface SettingsSnapshot {
   workspace: string;
   revision: string;
@@ -33,11 +34,10 @@ export interface SettingsSnapshot {
   base: SettingsLimits;
   effective: SettingsLimits;
   expires_at_ms: number | null;
+  migration_mode?: true;
   usage: SettingsLimits & { hour_release_ms: number | null; day_release_ms: number | null };
 }
 
-/** Supported temporary override periods in hours. */
-export const SETTINGS_MIGRATION_HOURS: readonly number[] = [1, 4, 12, 24, 48, 72];
 /** Maximum value accepted for a saved quota. */
 export const SETTINGS_LIMIT_MAX = 100_000;
 const U32_MAX = 0xffff_ffff;
@@ -71,19 +71,16 @@ function counts(value: unknown, min: number, max: number): SettingsLimits | null
 export function decodeSettingsRequest(value: unknown): SettingsRequest {
   const body = object(value);
   if (!body) throw new TypeError('Invalid workspace settings request.');
-  const { workspace: rawWorkspace, action, revision, limits, hours, ...extra } = body;
+  const { workspace: rawWorkspace, action, revision, limits, ...extra } = body;
   const workspace = resourceId(rawWorkspace);
   if (Object.keys(extra).length > 0) throw new TypeError('Invalid workspace settings request.');
-  if (action === 'get' && revision === undefined && limits === undefined && hours === undefined) return { workspace, action };
+  if (action === 'get' && revision === undefined && limits === undefined) return { workspace, action };
   if (!isRevision(revision)) throw new TypeError('Invalid workspace settings request.');
-  if (action === 'save' && hours === undefined) {
+  if (action === 'save') {
     const saved = counts(limits, 1, SETTINGS_LIMIT_MAX);
     if (saved) return { workspace, action, revision, limits: saved };
   }
-  if (action === 'migrate' && limits === undefined && typeof hours === 'number' && SETTINGS_MIGRATION_HOURS.includes(hours)) {
-    return { workspace, action, revision, hours };
-  }
-  if ((action === 'end' || action === 'reset') && limits === undefined && hours === undefined) return { workspace, action, revision };
+  if (action === 'reset' && limits === undefined) return { workspace, action, revision };
   throw new TypeError('Invalid workspace settings request.');
 }
 
@@ -96,7 +93,8 @@ function timestamp(value: unknown): value is number | null {
 export function decodeSettingsSnapshot(workspace: string, value: unknown): SettingsSnapshot {
   const data = object(value);
   if (!data) throw new TypeError('Invalid workspace settings snapshot.');
-  const { workspace: echoed, revision, defaults, base, effective, expires_at_ms, usage, ...extra } = data;
+  const { workspace: echoed, revision, defaults, base, effective, expires_at_ms, migration_mode, usage, ...extra } = data;
+  if (migration_mode !== undefined && typeof migration_mode !== 'boolean') throw new TypeError('Invalid workspace mode.');
   const defaultLimits = counts(defaults, 0, U32_MAX);
   const baseLimits = counts(base, 0, U32_MAX);
   const effectiveLimits = counts(effective, 0, U32_MAX);
@@ -107,5 +105,5 @@ export function decodeSettingsSnapshot(workspace: string, value: unknown): Setti
   const used = counts(counters, 0, Number.MAX_SAFE_INTEGER);
   if (!used || !timestamp(hour_release_ms) || !timestamp(day_release_ms)) throw new TypeError('Invalid workspace settings snapshot.');
   return { workspace, revision, defaults: defaultLimits, base: baseLimits, effective: effectiveLimits,
-    expires_at_ms, usage: { ...used, hour_release_ms, day_release_ms } };
+    expires_at_ms, ...(migration_mode ? { migration_mode } : {}), usage: { ...used, hour_release_ms, day_release_ms } };
 }
