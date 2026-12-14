@@ -67,6 +67,14 @@ function editLimits(fields: Fields): Limits | null {
   return limits;
 }
 
+/** The three note write rates suspended in migration mode. */
+const suspendedRates: readonly Quota[] = ['adds_per_hour', 'mutations_per_hour', 'adds_per_day'];
+
+/** True only when the resident reports the suspended mode and the effective rate is 0; a 0 alone stays a plain zero. */
+export function unlimitedRate(snapshot: Pick<Snapshot, 'migration_mode' | 'effective'>, key: Quota): boolean {
+  return snapshot.migration_mode === true && suspendedRates.includes(key) && snapshot.effective[key] === 0;
+}
+
 /** Initializes untouched form fields from the saved base. */
 function limitFields(limits: Limits): Fields {
   return Object.fromEntries(quotas.map(([key]) => [key, String(limits[key])])) as Fields;
@@ -204,6 +212,9 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
       {result === 'saved' && !stale && <p role="status">{ru ? 'Настройки обновлены.' : 'Settings updated.'}</p>}
       {!snapshot && !readError && <p role="status">{ru ? 'Загрузка настроек…' : 'Loading settings…'}</p>}
       {snapshot && fields && <>
+        {snapshot.migration_mode === true && <p className="web-muted" role="status">{ru
+          ? 'Лимиты записи заметок отключены. Чтобы вернуть их, выполните в папке проекта '
+          : 'Note write rate limits are off. To restore them, run this command in the project directory '}<code>agent-memory mode default</code></p>}
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))' }}>
           {quotas.map(([key, en, localized]) => <div key={key} className="grid min-w-0 content-start gap-2 rounded-md border p-3">
             <label className="grid gap-1 font-medium">
@@ -221,7 +232,7 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
             </label>
             <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 text-sm">
               <dt>{ru ? 'Сейчас используется' : 'Current usage'}</dt><dd>{number.format(snapshot.usage[key])}</dd>
-              <dt>{ru ? 'Действующий лимит' : 'Effective quota'}</dt><dd>{number.format(snapshot.effective[key])}</dd>
+              <dt>{ru ? 'Действующий лимит' : 'Effective quota'}</dt><dd>{unlimitedRate(snapshot, key) ? (ru ? 'Без ограничений' : 'Unlimited') : number.format(snapshot.effective[key])}</dd>
               <dt>{ru ? 'По умолчанию' : 'Default'}</dt><dd>{number.format(snapshot.defaults[key])}</dd>
             </dl>
           </div>)}

@@ -69,6 +69,25 @@ test('settings sends exactly one versioned call for each allowed action and retu
   } finally { await http.close(); await resident.close(); }
 });
 
+test('a snapshot from the suspended mode passes through unchanged and a mistyped flag is an unreadable reply', async () => {
+  const suspended = { ...SNAPSHOT, migration_mode: true,
+    effective: { ...LIMITS, adds_per_hour: 0, mutations_per_hour: 0, adds_per_day: 0 } };
+  let reply: unknown = page(suspended);
+  const resident = await serveResident(() => reply);
+  const http = handler(resident.path);
+  try {
+    const response = await http.send();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), suspended);
+    assert.deepEqual(resident.requests, [{ version: 1, method: 'workspace_settings', selection: { workspace: WORKSPACE }, arguments: { action: 'get' } }]);
+    reply = page({ ...suspended, migration_mode: 'true' });
+    const invalid = await http.send();
+    // The read of a mistyped flag is an unreadable snapshot, never a zero or unlimited rate.
+    assert.equal(invalid.status, 502);
+    assert.doesNotMatch(await invalid.text(), /migration_mode|adds_per_hour/);
+  } finally { await http.close(); await resident.close(); }
+});
+
 test('the retired migration route is gone and no Memory request reaches a resident for it', async () => {
   const resident = await serveResident(() => page(SNAPSHOT));
   const http = handler(resident.path);

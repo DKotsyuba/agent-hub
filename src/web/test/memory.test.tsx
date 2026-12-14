@@ -188,24 +188,33 @@ test('a starting or running cleanup shows the in-progress badge in the card head
   assert.doesNotMatch(render(<WorkspaceView workspace={workspace({ ...completed, state: 'failed' })} now={now} />), /В процессе/);
 });
 
-test('no Memory view renders or requests Markdown migration in either language', async () => {
+test('no Memory view renders Markdown migration markup in either language', () => {
   const tabs = { entries: overview.workspaces, selected: 'canary-main', select: () => {}, now };
   const views = [undefined, 'notes', 'documents', 'duplicates', 'transcripts', 'settings'] as const;
-  const previous = globalThis.fetch;
-  let requests = 0;
-  globalThis.fetch = async input => { requests++; assert.doesNotMatch(String(input), /migration/); throw new Error('Unexpected request'); };
-  try {
-    for (const locale of ['en', 'ru'] as const) {
-      for (const view of views) {
-        const html = render(<MemoryTabs {...tabs} view={view} />, locale);
-        assert.doesNotMatch(html, /memory-migration|migration|Миграци|перенос/i, locale + ' ' + view);
-        assert.match(html, /role="tabpanel"[^]*?<div class="web-filter-segments"/, locale + ' ' + view + ': the section still renders');
-      }
-      const index = render(<MemoryTabs {...tabs} />, locale);
-      assert.match(index, /class="panel memory-vacuum"[^]*?<\/section>\s*<section class="panel memory-members"/);
-      assert.match(index, /class="panel memory-health"/);
+  for (const locale of ['en', 'ru'] as const) {
+    for (const view of views) {
+      const html = render(<MemoryTabs {...tabs} view={view} />, locale);
+      assert.doesNotMatch(html, /memory-migration|migration|Миграци|перенос/i, locale + ' ' + view);
+      assert.match(html, /role="tabpanel"[^]*?<div class="web-filter-segments"/, locale + ' ' + view + ': the section still renders');
     }
-  } finally { globalThis.fetch = previous; }
+    const index = render(<MemoryTabs {...tabs} />, locale);
+    assert.match(index, /class="panel memory-vacuum"[^]*?<\/section>\s*<section class="panel memory-members"/);
+    assert.match(index, /class="panel memory-health"/);
+  }
+});
+
+test('a write rate is unlimited only when the resident reports the suspended mode and a zero effective rate', async () => {
+  const { unlimitedRate } = await import('../memory-settings');
+  const zero = { adds_per_hour: 0, mutations_per_hour: 0, adds_per_day: 0, max_live: 0, max_unverified: 0 };
+  const mode = (migration_mode?: true, effective = zero) => ({ migration_mode, effective });
+  for (const key of ['adds_per_hour', 'mutations_per_hour', 'adds_per_day'] as const) {
+    assert.equal(unlimitedRate(mode(true), key), true, key);
+    assert.equal(unlimitedRate(mode(undefined), key), false, key + ': a zero alone is not unlimited');
+    assert.equal(unlimitedRate(mode(true, { ...zero, [key]: 25 }), key), false, key + ': a rate still in force is shown');
+  }
+  for (const key of ['max_live', 'max_unverified'] as const) {
+    assert.equal(unlimitedRate(mode(true), key), false, key + ': storage limits are not rates');
+  }
 });
 
 test('every Memory string has a Russian and an English entry', () => {

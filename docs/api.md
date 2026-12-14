@@ -67,6 +67,11 @@ These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
 
+The settings snapshot can include `migration_mode: true`. While it is set,
+Memory suspends the three note write rates and reports their effective values
+as zero. Storage limits and saved quotas still apply to their usual scopes.
+The CLI controls this mode. A zero value alone never indicates suspension.
+
 Field-level requirements and every refusal code are in [`server/README.md`](../server/README.md). No route launches agents, cancels sessions or changes pools.
 
 ## Terminal client
