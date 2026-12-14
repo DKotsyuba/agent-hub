@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, redeemRecord } from '@agent-hub/domain';
 import { createHttp } from '../src/http.ts';
-import { createQuotaRedeemClient, createRedeemService, resolveQuotaEndpoint, resolveRedeemEndpoint } from '../src/redeem.ts';
+import { createQuotaRedeemClient, createRedeemService, resolveQuotaEndpoint, resolveRedeemEndpoint, snapshotProvesCredit } from '../src/redeem.ts';
 import { HubError } from '../src/errors.ts';
 import type { NativeResponse, ObservationClient } from '../src/observer.ts';
 
@@ -341,7 +341,7 @@ test('without a quota.redeem block the redeem endpoint is the ordinary Quota end
     // A split block never changes the endpoint of reads, priority and plan.
     const split = await configured({ quota: { socket: '/run/custom/q.sock', server_uid: 42, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 43 } } });
     assert.deepEqual(await split.quota(), { socket: '/run/custom/q.sock', uid: 42 });
-    assert.deepEqual(await split.redeem(), { socket: '/run/quota-redeem/quota.sock', uid: 43 });
+    assert.deepEqual(await split.redeem(), { socket: '/run/quota-redeem/quota.sock', uid: 43, split: true });
     await split.close();
   } finally { await Promise.all([plain.close(), absent.close(), other.close()]); }
 });
@@ -354,24 +354,28 @@ test('a malformed or non-split quota.redeem block disables the action instead of
     { ...good, redeem: { socket: 'relative.sock', server_uid: 43 } },
     { ...good, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: '43' } },
     { ...good, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: -1 } },
+    { ...good, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 0 } },
     { ...good, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 999 } },
     { ...good, redeem: { ...good } },
-    { ...good, redeem: 'yes' }, { ...good, redeem: null }, { ...good, redeem: [] }, { ...good, redeem: true },
+    { ...good, redeem: { ...good, server_uid: 43 } },
+    // The same path under another UID, written plainly or unnormalized.
+    { ...good, redeem: { socket: '/run/custom/q.sock', server_uid: 43 } },
+    { ...good, redeem: { socket: '/run/custom/./q.sock', server_uid: 43 } },
+    { ...good, redeem: { socket: '/run/custom/x/../q.sock', server_uid: 43 } },
+    // Another path under the ordinary UID.
+    { ...good, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 42 } },
+    { ...good, redeem: 'yes' }, { ...good, redeem: null }, { ...good, redeem: [] }, { ...good, redeem: true }, { ...good, redeem: 0 },
     { socket: '/run/custom/q.sock', redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 43 } },
     { socket: 'relative.sock', server_uid: 42, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 43 } },
   ];
   const defaultSplit = { socket: '/run/quota-redeem/quota.sock', server_uid: 43 };
   const accepted: unknown[] = [
-    // The ordinary endpoint may be the Linux default.
+    // The ordinary endpoint may be the Linux default (UID 999).
     { redeem: defaultSplit },
     { socket: '/run/custom/q.sock', server_uid: 42, redeem: defaultSplit },
-    // Same socket path under another UID is a different endpoint.
-    { socket: '/run/quota-redeem/quota.sock', server_uid: 42, redeem: { ...defaultSplit, server_uid: 43 } },
-    { ...good, redeem: { ...good, server_uid: 43 } },
-    // Another socket path under the same UID is a different endpoint.
-    { ...good, redeem: { socket: '/run/quota-redeem/quota.sock', server_uid: 42 } },
+    { ...good, redeem: { socket: '/run/custom/../quota-redeem/quota.sock', server_uid: 43 } },
   ];
-  const splitOf = (quota: { redeem: { socket: string; server_uid: number } }) => ({ socket: quota.redeem.socket, uid: quota.redeem.server_uid });
+  const splitOf = (quota: { redeem: { socket: string; server_uid: number } }) => ({ socket: quota.redeem.socket, uid: quota.redeem.server_uid, split: true });
   try {
     for (const quota of rejected) {
       const item = await configured({ quota });
@@ -395,72 +399,175 @@ test('with no connection file the redeem endpoint is the same default as the ord
   assert.deepEqual(await resolveRedeemEndpoint(env, 'linux'), ordinary);
 });
 
-test('a split endpoint receives redeem and status only, and the ordinary socket is never contacted', async () => {
+const methods = (requests: Record<string, unknown>[]) => requests.map(request => request.method);
+
+/** Native v1 snapshot envelope for one account, as Agent Quota frames it. */
+function snapshot(accounts: unknown[]) {
+  return { version: 1, result: { schema_version: 2, revision: 1, evaluated_at: 100, coverage: { state: 'complete' }, accounts } };
+}
+
+/** A snapshot row whose single credit is usable now. */
+function creditRow(overrides: Record<string, unknown> = {}, credit: Record<string, unknown> = {}) {
+  return { account: 'acct-test', reset_credits: { known: true, available_count: 1, observed_at: 100, credits: [
+    { id: 'credit-1', provider_kind: 'codex', label: 'Banked reset', scope: 'all', resets_left: 2, usable_now: true, granted_at: 80, expires_at: 200, ...credit },
+  ] }, ...overrides };
+}
+
+test('only an exact native snapshot proves a credit', () => {
+  const proves = (reply: unknown) => snapshotProvesCredit(reply, 'acct-test', 'credit-1');
+  assert.equal(proves(snapshot([creditRow()])), true);
+  assert.equal(proves(snapshot([creditRow({ account: 'other' }), creditRow()])), true);
+  const refused: unknown[] = [
+    null, 'x', [], {}, { version: 2, result: snapshot([]).result }, { result: snapshot([]).result },
+    { ...snapshot([]), error: 'forbidden' }, { version: 1 }, { version: 1, result: snapshot([]).result, extra: 1 },
+    { version: 1, error: 'unknown_account' }, { version: 1, error: 'forbidden' },
+    { version: 1, result: { schema_version: 1, accounts: [creditRow()] } }, { version: 1, result: { schema_version: 2, accounts: {} } },
+    { version: 1, result: { schema_version: 2, accounts: [creditRow()] } },
+    { version: 1, result: { schema_version: 2, accounts: [creditRow({ account: 'other' })] } },
+    // A duplicated or missing account is not a unique exact match.
+    snapshot([creditRow({ account: 'other' })]), snapshot([]), snapshot([creditRow(), creditRow()]), snapshot([null, 'x']),
+    // Unknown, empty or malformed inventory.
+    snapshot([creditRow({ reset_credits: undefined })]), snapshot([creditRow({ reset_credits: { known: false } })]),
+    snapshot([creditRow({ reset_credits: { known: true, available_count: 0, observed_at: 100, credits: [] } })]),
+    snapshot([creditRow({ reset_credits: { known: true, available_count: null, observed_at: 100, credits: [{ id: 'credit-1', usable_now: true }] } })]),
+    snapshot([creditRow({ reset_credits: { known: true, available_count: 1, credits: [{ id: 'credit-1', usable_now: true }] } })]),
+    snapshot([creditRow({ reset_credits: { known: true, available_count: 1, observed_at: -1, credits: [{ id: 'credit-1', usable_now: true }] } })]),
+    snapshot([creditRow({ reset_credits: { known: true, available_count: 1, observed_at: '100', credits: [{ id: 'credit-1', usable_now: true }] } })]),
+    snapshot([creditRow({ reset_credits: { known: true, available_count: 1, observed_at: 100, credits: {} } })]),
+    // The requested credit must exist once, be usable now and unspent.
+    snapshot([creditRow({}, { id: 'credit-2' })]), snapshot([creditRow({}, { usable_now: false })]), snapshot([creditRow({}, { usable_now: 'true' })]),
+    snapshot([creditRow({}, { resets_left: 0 })]), snapshot([creditRow({ reset_credits: { known: true, available_count: 2, observed_at: 100,
+      credits: [{ id: 'credit-1', usable_now: true }, { id: 'credit-1', usable_now: true }] } })]),
+  ];
+  for (const reply of refused) assert.equal(proves(reply), false, JSON.stringify(reply)?.slice(0, 90));
+  assert.equal(snapshotProvesCredit(snapshot([creditRow()]), 'acct-tes', 'credit-1'), false);
+});
+
+test('a split endpoint proves the credit with one snapshot, then receives redeem and status only', async () => {
   const ordinary = await fakeQuota(lifecycle({ state: 'redeemed' }));
-  const split = await fakeQuota(lifecycle({ state: 'redeemed' }));
-  const config = await configured({ quota: { socket: ordinary.path, server_uid: ordinary.uid, redeem: { socket: split.path, server_uid: split.uid } } });
-  // The fakes share one UID, so the split must differ by socket as it would on a host.
+  const writes = lifecycle({ state: 'redeemed' });
+  const split = await fakeQuota((request, socket) => request.method === 'snapshot' ? snapshot([creditRow()]) : writes(request, socket));
+  // The split names another path and another UID than the ordinary endpoint, as the configuration requires.
+  const config = await configured({ quota: { socket: ordinary.path, server_uid: split.uid + 1000, redeem: { socket: split.path, server_uid: split.uid } } });
   const redeem = createRedeemService(createQuotaRedeemClient(config.redeem, 1000));
   try {
     const first = await redeem.submit('acct-test', 'credit-1');
     assert.equal(first.state, 'pending');
     assert.equal((await redeem.status(first.request_id)).state, 'redeemed');
-    assert.deepEqual(ordinary.requests, []);
-    assert.deepEqual(split.requests.map(request => request.method), ['redeem_reset_credit', 'redeem_status']);
+    assert.equal(ordinary.requests.length, 0);
+    assert.deepEqual(methods(split.requests), ['snapshot', 'redeem_reset_credit', 'redeem_status']);
+    assert.deepEqual(split.requests[0], { version: 1, method: 'snapshot', accounts: ['acct-test'] });
+    // The submission goes to the same resolved protected socket, with the unchanged request shape.
+    assert.deepEqual(Object.keys(split.requests[1]!).sort(), ['account', 'credit_id', 'method', 'request_id', 'version']);
     // Reads, priority and plan keep the ordinary endpoint from the same file.
-    assert.deepEqual(await config.quota(), { socket: ordinary.path, uid: ordinary.uid });
+    assert.deepEqual(await config.quota(), { socket: ordinary.path, uid: split.uid + 1000 });
   } finally { await config.close(); await split.close(); await ordinary.close(); }
+});
+
+test('without a split the client never asks for a snapshot', async () => {
+  const quota = await fakeQuota(lifecycle({ state: 'redeemed' }));
+  try {
+    const redeem = createRedeemService(createQuotaRedeemClient(async () => ({ socket: quota.path, uid: quota.uid }), 1000));
+    const first = redeemRecord(await redeem.submit('acct-test', 'credit-1'));
+    await redeem.status(first.request_id);
+    assert.deepEqual(methods(quota.requests), ['redeem_reset_credit', 'redeem_status']);
+  } finally { await quota.close(); }
+});
+
+test('a split submission that the protected snapshot does not prove is refused without a redeem', async () => {
+  const refused: [string, unknown][] = [
+    ['wrong account', snapshot([creditRow({ account: 'other' })])],
+    ['duplicated account', snapshot([creditRow(), creditRow()])],
+    ['credit not usable now', snapshot([creditRow({}, { usable_now: false })])],
+    ['other credit is usable', snapshot([creditRow({}, { id: 'credit-2' })])],
+    ['spent credit', snapshot([creditRow({}, { resets_left: 0 })])],
+    ['unknown inventory', snapshot([creditRow({ reset_credits: { known: false } })])],
+    ['empty inventory', snapshot([creditRow({ reset_credits: { known: true, available_count: 0, observed_at: 100, credits: [] } })])],
+    ['no observation time', snapshot([creditRow({ reset_credits: { known: true, available_count: 1, credits: [{ id: 'credit-1', usable_now: true }] } })])],
+    ['other schema', { version: 1, result: { schema_version: 1, accounts: [creditRow()] } }],
+    ['unknown account', { version: 1, error: 'unknown_account' }],
+    ['unsupported method', { version: 1, error: 'unsupported_method' }],
+    ['result and error', { ...snapshot([creditRow()]), error: 'forbidden' }],
+  ];
+  for (const [name, reply] of refused) {
+    const ordinary = await fakeQuota(lifecycle({ state: 'redeemed' }));
+    const writes = lifecycle({ state: 'redeemed' });
+    const split = await fakeQuota((request, socket) => request.method === 'snapshot' ? reply : writes(request, socket));
+    const config = await configured({ quota: { socket: ordinary.path, server_uid: split.uid + 1000, redeem: { socket: split.path, server_uid: split.uid } } });
+    try {
+      const record = await createRedeemService(createQuotaRedeemClient(config.redeem, 1000)).submit('acct-test', 'credit-1');
+      assert.equal(record.state, 'failed', name);
+      assert.equal(record.reason, 'credit_unavailable', name);
+      assert.deepEqual(methods(split.requests), ['snapshot'], name);
+      assert.equal(ordinary.requests.length, 0, name);
+    } finally { await config.close(); await split.close(); await ordinary.close(); }
+  }
 });
 
 test('a refused, silent or untrusted split endpoint never falls back to the ordinary socket', async () => {
   const cases: [Behavior, (service: ReturnType<typeof createRedeemService>, requestId: string) => Promise<unknown>][] = [
-    // A refusal answers 403 on submit as on status, with one request each.
+    // The caller is refused: 403 on the snapshot, so no redeem; status is refused too, one request each.
     [() => ({ version: 1, error: 'forbidden' }), async (service, requestId) => {
       const denied = (error: unknown) => error instanceof HubError && error.code === 'forbidden';
       assert.equal(await service.submit('acct-test', 'credit-1').then(() => false, denied), true);
       assert.equal(await service.status(requestId).then(() => false, denied), true);
       return requestId;
     }],
-    // A silent split endpoint times out as unknown, on submit as on status.
+    // A silent split endpoint: the unanswered snapshot sends nothing; the failed attempt is not remembered, so
+    // asking about it stays 503 like any unknown request.
     [() => 'hang', async service => {
       const record = redeemRecord(await service.submit('acct-test', 'credit-1'));
-      assert.equal(record.state, 'unknown');
-      assert.equal(record.reason, 'quota_unreachable');
-      const later = redeemRecord(await service.status(record.request_id));
-      assert.equal(later.state, 'unknown');
+      assert.equal(record.state, 'failed');
+      assert.equal(record.reason, 'quota_unavailable');
+      const unknown = (error: unknown) => error instanceof HubError && error.code === 'source_unavailable';
+      assert.equal(await service.status(record.request_id).then(() => false, unknown), true);
+      return record.request_id;
+    }],
+    // A dropped or unreadable snapshot reply: nothing is sent and no record is invented.
+    [(request, socket) => { if (request.method === 'snapshot') { socket.destroy(); return 'close'; } return record(request, 'pending'); },
+      async service => {
+      const record = redeemRecord(await service.submit('acct-test', 'credit-1'));
+      assert.equal(record.state, 'failed');
+      assert.equal(record.reason, 'quota_unavailable');
       return record.request_id;
     }],
   ];
   for (const [behavior, exercise] of cases) {
     const ordinary = await fakeQuota(lifecycle({ state: 'redeemed' }));
     const split = await fakeQuota(behavior);
-    const quota = { socket: ordinary.path, server_uid: ordinary.uid };
+    const quota = { socket: ordinary.path, server_uid: split.uid + 1000 };
     /** One connection file with the given split block, and a redeem service using its real resolver. */
     const wire = async (redeem: { socket: string; server_uid: number }) => {
       const config = await configured({ quota: { ...quota, redeem } });
       return { config, redeem: createRedeemService(createQuotaRedeemClient(config.redeem, 1000)) };
     };
+    const unavailable = (record: { state: string; reason: string | null }) => { assert.equal(record.state, 'failed'); assert.equal(record.reason, 'quota_unavailable'); };
     try {
       // Another UID owns the socket: nothing is sent anywhere.
-      const wrongOwner = await wire({ socket: split.path, server_uid: split.uid + 1000 });
-      try { assert.equal((await wrongOwner.redeem.submit('acct-test', 'credit-1')).reason, 'quota_unavailable'); } finally { await wrongOwner.config.close(); }
+      const wrongOwner = await wire({ socket: split.path, server_uid: split.uid + 1 });
+      try { unavailable(await wrongOwner.redeem.submit('acct-test', 'credit-1')); } finally { await wrongOwner.config.close(); }
       // Missing socket: nothing is sent anywhere.
       const missing = await wire({ socket: split.path + '.absent', server_uid: split.uid });
-      try { assert.equal((await missing.redeem.submit('acct-test', 'credit-1')).reason, 'quota_unavailable'); } finally { await missing.config.close(); }
+      try { unavailable(await missing.redeem.submit('acct-test', 'credit-1')); } finally { await missing.config.close(); }
       // Reachable by others: not trusted, nothing is sent.
       await chmod(split.path, 0o666);
       const open = await wire({ socket: split.path, server_uid: split.uid });
-      try { assert.equal((await open.redeem.submit('acct-test', 'credit-1')).reason, 'quota_unavailable'); } finally { await chmod(split.path, 0o660); await open.config.close(); }
-      assert.deepEqual(split.requests, []);
-      assert.deepEqual(ordinary.requests, []);
-      // Trusted split endpoint: one redeem goes there and the failure is not retried.
+      try { unavailable(await open.redeem.submit('acct-test', 'credit-1')); } finally { await chmod(split.path, 0o660); await open.config.close(); }
+      assert.equal(split.requests.length, 0);
+      assert.equal(ordinary.requests.length, 0);
+      // Trusted split endpoint: one snapshot, then at most one redeem; a failure is not retried.
       const trusted = await wire({ socket: split.path, server_uid: split.uid });
       try {
         const first = await exercise(trusted.redeem, '00000000-0000-4000-8000-000000000000');
         assert.match(String(first), uuid4);
-        assert.deepEqual(split.requests.map(request => request.method), ['redeem_reset_credit', 'redeem_status']);
       } finally { await trusted.config.close(); }
-      assert.deepEqual(ordinary.requests, []);
+      const sent = methods(split.requests);
+      assert.equal(sent[0], 'snapshot');
+      // No failed snapshot authorizes a redemption.
+      assert.equal(sent.filter(method => method === 'redeem_reset_credit').length, 0);
+      assert.equal(sent.filter(method => method === 'snapshot').length, 1);
+      assert.ok(sent.every(method => method === 'snapshot' || method === 'redeem_reset_credit' || method === 'redeem_status'), JSON.stringify(sent));
+      assert.equal(ordinary.requests.length, 0);
     } finally { await split.close(); await ordinary.close(); }
   }
 });

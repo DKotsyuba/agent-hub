@@ -8,11 +8,18 @@ The native observer stays read-only. The reset-credit client
 on the Quota socket resolved from the same connection
 configuration (`AGENT_HUB_CONFIG`, per-user, `/etc/agent-hub/connections.json`,
 Linux default `/run/agent-quota/quota.sock`, UID 999). With an opt-in
-`quota.redeem` block in the same connection file, these two operations go
+`quota.redeem` block in the same connection file (another socket path and a
+nonzero UID other than 999 and the ordinary one), these two operations go
 only to that separate protected socket (`resolveRedeemEndpoint`), never to the
-ordinary one; a missing, untrusted, refused or silent split endpoint disables
-or fails the action without fallback or retry. Quota reads, priority and plan
-always use the ordinary socket. See
+ordinary one. Before each split submission the Hub reads one fresh native
+`snapshot` for the account on that socket and sends the redeem only when
+`snapshotProvesCredit` accepts the reply (exactly one row for the account,
+known credits, positive `available_count`, valid `observed_at`, the requested
+credit with `usable_now: true`); otherwise it answers `failed` with
+`credit_unavailable`. A missing, untrusted, refused or silent split endpoint
+disables or fails the action without fallback or retry. Without the block no
+snapshot query is added. Quota reads, priority and plan always use the
+ordinary socket. See
 [Split redeem endpoint](../docs/configuration.md#split-redeem-endpoint).
 
 - `POST /api/v1/quota/redeem` with JSON `{"account","credit_id"}` returns the
