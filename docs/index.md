@@ -16,7 +16,7 @@ Outside this directory: [server README](../server/README.md), [terminal README](
 
 ## Supported and unsupported
 
-- Supported: Linux x86-64 with glibc 2.39 or newer, release 0.4.48.
+- Supported: Linux x86-64 with glibc 2.39 or newer, release 0.4.49.
 - Source-only: building and running the server and terminal client on other platforms is untested.
 - Parked: the Tauri desktop prototype in `src-tauri/` and its native check scripts.
 - Not read any more: Agent Worktree. A `worktree` section in the connection file is accepted and ignored.
