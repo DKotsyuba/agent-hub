@@ -3,6 +3,12 @@
  *
  * The native observer stays strictly read-only. This module owns a separate, narrow Quota socket client
  * that can send exactly two operations (`redeem_reset_credit`, `redeem_status`) and nothing else.
+ *
+ * Eligibility stays a read on the ordinary endpoint: a credit is offered only when the v1 `snapshot` names the
+ * account in `accounts[].account` with `reset_credits.known`, lists the credit in `credits[].id` with
+ * `usable_now === true`, and the account has `available_count` and `observed_at` (`packages/view-model/src/quota.ts`).
+ * With an opt-in `quota.redeem` connection block those two operations go to that separate protected socket
+ * instead; the reads never do.
  */
 import { createConnection } from 'node:net';
 import { lstat, readFile } from 'node:fs/promises';
@@ -42,9 +48,15 @@ export interface QuotaRedeemClient {
 /** Trusted Quota socket and its service uid. */
 export interface QuotaEndpoint { socket: string; uid: number }
 
-/** Mirrors the observer's connection config: AGENT_HUB_CONFIG, then per-user, then host-wide, then Linux default. */
-export async function resolveQuotaEndpoint(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): Promise<QuotaEndpoint | null> {
-  const fallback: QuotaEndpoint | null = platform === 'linux' ? { socket: '/run/agent-quota/quota.sock', uid: 999 } : null;
+/** UID of the default, shared Quota service; a split redeem endpoint must be owned by another account. */
+const SHARED_QUOTA_UID = 999;
+
+/** The `quota` section of a connection file, with its optional `redeem` split. */
+interface QuotaSection { socket?: unknown; server_uid?: unknown; redeem?: unknown }
+
+/** Reads the first connection file like the observer does and hands its `quota` section to `pick`. */
+async function connectionEndpoint(env: NodeJS.ProcessEnv, platform: string, pick: (quota: QuotaSection, fallback: QuotaEndpoint | null) => QuotaEndpoint | null): Promise<QuotaEndpoint | null> {
+  const fallback: QuotaEndpoint | null = platform === 'linux' ? { socket: '/run/agent-quota/quota.sock', uid: SHARED_QUOTA_UID } : null;
   const explicit = env.AGENT_HUB_CONFIG;
   let paths: string[];
   if (explicit !== undefined) {
@@ -63,15 +75,51 @@ export async function resolveQuotaEndpoint(env: NodeJS.ProcessEnv = process.env,
     }
     if (bytes.length > CONFIG_LIMIT) return null;
     try {
-      const quota = (JSON.parse(bytes.toString('utf8')) as { quota?: { socket?: unknown; server_uid?: unknown } }).quota ?? {};
-      if (quota.socket === undefined && quota.server_uid === undefined) return fallback;
-      if (typeof quota.socket === 'string' && isAbsolute(quota.socket) && Number.isSafeInteger(quota.server_uid) && (quota.server_uid as number) >= 0) {
-        return { socket: quota.socket, uid: quota.server_uid as number };
-      }
+      const parsed: unknown = JSON.parse(bytes.toString('utf8'));
+      if (!parsed || typeof parsed !== 'object') throw new Error('config');
+      const quota: QuotaSection = (parsed as { quota?: QuotaSection | null }).quota ?? {};
+      return pick(quota, fallback);
     } catch { /* A malformed config disables the action rather than guessing another endpoint. */ }
     return null;
   }
-  return fallback;
+  return pick({}, fallback);
+}
+
+/** A socket and UID given together as an absolute path and a non-negative safe integer. */
+function pair(section: QuotaSection): QuotaEndpoint | null {
+  const { socket, server_uid } = section;
+  return typeof socket === 'string' && isAbsolute(socket) && Number.isSafeInteger(server_uid) && (server_uid as number) >= 0
+    ? { socket, uid: server_uid as number } : null;
+}
+
+/** The ordinary Quota socket for reads, priority and plan: absent fields mean the Linux default. */
+function ordinary(quota: QuotaSection, fallback: QuotaEndpoint | null): QuotaEndpoint | null {
+  if (quota.socket === undefined && quota.server_uid === undefined) return fallback;
+  return pair(quota);
+}
+
+/** Mirrors the observer's connection config: AGENT_HUB_CONFIG, then per-user, then host-wide, then Linux default. */
+export async function resolveQuotaEndpoint(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): Promise<QuotaEndpoint | null> {
+  return connectionEndpoint(env, platform, ordinary);
+}
+
+/**
+ * Endpoint for `redeem_reset_credit` and `redeem_status` only. Without an opt-in `quota.redeem` block it is the
+ * ordinary Quota endpoint. With one, it is that separate socket, which must be owned by a UID other than the
+ * shared service UID 999 and name a different socket or UID than the ordinary Quota endpoint; anything else
+ * disables the action rather than falling back to the ordinary endpoint.
+ */
+export async function resolveRedeemEndpoint(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): Promise<QuotaEndpoint | null> {
+  return connectionEndpoint(env, platform, (quota, fallback) => {
+    if (quota.redeem === undefined) return ordinary(quota, fallback);
+    // A malformed ordinary endpoint disables the action even when the split itself is well formed.
+    const shared = (quota.socket !== undefined || quota.server_uid !== undefined) && pair(quota) === null;
+    if (shared) return null;
+    const split = typeof quota.redeem === 'object' ? pair(quota.redeem as QuotaSection) : null;
+    if (!split || split.uid === SHARED_QUOTA_UID) return null;
+    const main = ordinary(quota, fallback);
+    return main?.socket === split.socket && main.uid === split.uid ? null : split;
+  });
 }
 
 /** Checks the socket owner and permissions like the observer does before trusting the endpoint. */
@@ -159,7 +207,7 @@ function decodeReply(reply: unknown, expect: { request_id: string; account?: str
 }
 
 /** Creates the narrow Quota client. The endpoint is resolved per call so configuration changes apply without restart. */
-export function createQuotaRedeemClient(resolve: () => Promise<QuotaEndpoint | null> = () => resolveQuotaEndpoint(), timeoutMs = 10_000): QuotaRedeemClient {
+export function createQuotaRedeemClient(resolve: () => Promise<QuotaEndpoint | null> = () => resolveRedeemEndpoint(), timeoutMs = 10_000): QuotaRedeemClient {
   return {
     async redeem(input) {
       const endpoint = await resolve();

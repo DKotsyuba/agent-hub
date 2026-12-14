@@ -7,7 +7,13 @@ The native observer stays read-only. The reset-credit client
 (`server/src/redeem.ts`) sends `redeem_reset_credit` and `redeem_status`
 on the Quota socket resolved from the same connection
 configuration (`AGENT_HUB_CONFIG`, per-user, `/etc/agent-hub/connections.json`,
-Linux default `/run/agent-quota/quota.sock`, UID 999).
+Linux default `/run/agent-quota/quota.sock`, UID 999). With an opt-in
+`quota.redeem` block in the same connection file, these two operations go
+only to that separate protected socket (`resolveRedeemEndpoint`), never to the
+ordinary one; a missing, untrusted, refused or silent split endpoint disables
+or fails the action without fallback or retry. Quota reads, priority and plan
+always use the ordinary socket. See
+[Split redeem endpoint](../docs/configuration.md#split-redeem-endpoint).
 
 - `POST /api/v1/quota/redeem` with JSON `{"account","credit_id"}` returns the
   Quota record `{request_id, account, credit_id, state, reason, created_at,
