@@ -86,6 +86,16 @@ test('a stale revision or another note is refused before any write is sent', asy
   } finally { await http.close(); }
 });
 
+test('a mismatched note or workspace in the show reply never authorizes a write', async () => {
+  for (const text of ['note-999 · task · active · rev 1 · canary-main', TASK.id + ' · task · active · rev 1 · other']) {
+    const http = await handler({ workspaces: [WORKSPACE] }, () => ({ version: 1, result: { text, data: {} } }));
+    try {
+      assert.equal((await http.send()).status, 502);
+      assert.deepEqual(http.resident.requests.map(request => request.method), ['show']);
+    } finally { await http.close(); }
+  }
+});
+
 test('the private guard refuses invalid authority, body or workspace before sending a resident request', async () => {
   const http = await handler();
   const invalidBodies = [
@@ -156,6 +166,7 @@ test('envelope refusals keep a safe code too', async () => {
 test('a reply that is not a complete success about this task is an unknown outcome, never a saved change', async () => {
   const good = { action: 'updated', id: Number(TASK.id.slice(5)), category: 'task', revision: TASK.detail!.revision! + 1 };
   const shapes: unknown[] = [
+    { error: null }, { error: {} }, { error: { code: 7 } }, { ...good, error: { code: 'note_conflict' } },
     { ...good, id: good.id + 1 }, { ...good, category: 'fact' }, { ...good, action: 'failed' }, { ...good, revision: 'r2' }, { ...good, revision: null },
     { action: 'updated' }, {}, { action: 'unchanged', id: 'note-101', category: 'task', revision: 2 },
   ];
@@ -229,11 +240,7 @@ test('tasks are listed in priority order across pages and no sort argument is se
   try {
     const first = await memory.notes({ route: 'memoryNotes', workspace: WORKSPACE, state: 'active', category: 'task', label: null, status: null, assignee: null, after: null, limit: 2 } as never);
     const second = await memory.notes({ route: 'memoryNotes', workspace: WORKSPACE, state: 'active', category: 'task', label: null, status: null, assignee: null, after: first.next, limit: 2 } as never);
-    const priorities = [...first.items, ...second.items].map(item => item.detail?.priority ?? 'none');
-    assert.ok(priorities.length >= 2, 'the canary set has tasks');
-    const rank = (value: string) => ['p0', 'p1', 'p2', 'p3'].indexOf(value as 'p0');
-    const ranks = priorities.map(value => (rank(value) < 0 ? 9 : rank(value)));
-    assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b));
+    assert.deepEqual([...first.items, ...second.items].map(item => item.id), ['note-102', 'note-101', 'note-103', 'note-104']);
     assert.equal(http.resident.requests.filter(request => request.method === 'note_list').some(request => 'sort' in (request.arguments ?? {})), false);
   } finally { await http.close(); }
 });

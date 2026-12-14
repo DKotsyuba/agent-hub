@@ -818,7 +818,9 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       try {
         const shown = await call(active, { selection, method: 'show', arguments: { reference: id } });
         // The page head is `note-N · category · state · rev N · workspace`.
-        if (!/^note-\d+ · task · /.test(shown.text)) throw new HubError('invalid_request');
+        const head = shown.text.split('\n', 1)[0]?.split(' · ');
+        if (!head || head[0] !== id || head[4] !== workspace) throw new HubError('invalid_projection');
+        if (head[1] !== 'task') throw new HubError('invalid_request');
         const detail = parseNoteShow(shown.text);
         if (!detail) throw new HubError('invalid_projection');
         current = detail;
@@ -830,7 +832,7 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         throw memoryManagementError(error);
       }
       if (current.revision === null || current.revision !== input.expect_revision) throw new NotePriorityError('priority_conflict');
-      console.error(JSON.stringify({ event: 'memory_note_priority', workspace, note: id, outcome: 'sent' }));
+      auditNotePriority(workspace, id, 'attempted');
       let raw: unknown;
       try {
         raw = await exchange(owner, { version: 1, selection, method: 'note_update', arguments: { id, expect_revision: input.expect_revision, fields: { priority: input.priority } } }, timeoutMs, undefined, signal);
@@ -844,21 +846,23 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         throw new HubError('source_unavailable');
       }
       let reply: Reply;
-      try { reply = unwrap(raw); }
+      try { reply = unwrap(raw, true); }
       catch (error) {
         const code = error instanceof MemoryError ? error.code : 'invalid';
         if (code === 'invalid' || code === 'incompatible') {
-          // An unreadable reply after sending may hide a saved change.
           auditNotePriority(workspace, id, 'outcome_unknown');
           throw new NotePriorityError('outcome_unknown');
         }
         auditNotePriority(workspace, id, 'refused:' + code);
         throw priorityRefusal(code);
       }
-      // The resident refuses a note write inside a well-formed envelope, as `result.data.error.code`.
-      try { refused(reply.data); }
-      catch (error) {
-        const code = error instanceof MemoryError ? error.code : 'invalid';
+      // Only a well-formed refusal proves that a dispatched write was rejected.
+      if ('error' in reply.data) {
+        const code = record(reply.data.error).code;
+        if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(code) || 'action' in reply.data) {
+          auditNotePriority(workspace, id, 'outcome_unknown');
+          throw new NotePriorityError('outcome_unknown');
+        }
         auditNotePriority(workspace, id, 'refused:' + code);
         throw priorityRefusal(code, true);
       }
