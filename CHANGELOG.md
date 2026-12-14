@@ -4,7 +4,11 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.50] - 2026-12-14
+
 ### Added
+
+- Optionally route quota reset requests and status checks to a separate service. Hub checks the selected credit there before submitting a reset. Ordinary usage views continue to use the main Quota service.
 
 - Set, change and clear the priority (`p0`–`p3`) of an existing task from the Agent notes page, behind the same guard as the other Agent Memory actions. Hub re-reads the task and sends one `note_update` of the `priority` field only; a stale revision is refused and a lost reply is never resent.
 
@@ -925,6 +929,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.50]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.50
 [0.4.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.49
 [0.4.48]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.48
 [0.4.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.47
