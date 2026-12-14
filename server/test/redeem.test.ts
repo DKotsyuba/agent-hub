@@ -416,6 +416,10 @@ function creditRow(overrides: Record<string, unknown> = {}, credit: Record<strin
 test('only an exact native snapshot proves a credit', () => {
   const proves = (reply: unknown) => snapshotProvesCredit(reply, 'acct-test', 'credit-1');
   assert.equal(proves(snapshot([creditRow()])), true);
+  assert.equal(proves(snapshot([creditRow({}, { resets_left: null })])), true);
+  for (const resets_left of [undefined, -1, 0.5, '1', 2 ** 32]) {
+    assert.equal(proves(snapshot([creditRow({}, { resets_left })])), false);
+  }
   assert.equal(proves(snapshot([creditRow({ account: 'other' }), creditRow()])), true);
   const refused: unknown[] = [
     null, 'x', [], {}, { version: 2, result: snapshot([]).result }, { result: snapshot([]).result },

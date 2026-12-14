@@ -153,7 +153,10 @@ export function snapshotProvesCredit(reply: unknown, account: string, creditId: 
   const credits = report.credits.filter(credit => !!credit && typeof credit === 'object' && (credit as Record<string, unknown>).id === creditId);
   if (credits.length !== 1) return false;
   const credit = credits[0] as Record<string, unknown>;
-  return credit.usable_now === true && credit.resets_left !== 0;
+  // Quota emits null for a usable grant with no explicit count, otherwise a u32.
+  const remaining = credit.resets_left;
+  return credit.usable_now === true && (remaining === null ||
+    (typeof remaining === 'number' && Number.isInteger(remaining) && remaining > 0 && remaining <= 0xffff_ffff));
 }
 
 /** Whether a snapshot envelope that proves nothing is a refusal of the calling uid. */
