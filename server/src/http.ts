@@ -29,6 +29,8 @@ import { PlanError, planErrorResponse, type PlanOutcome, type PlanService } from
 import { readMemory, type MemoryService } from './memory.ts';
 import { DuplicateStartError, duplicateStartErrorResponse } from './memory-duplicates.ts';
 import { MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, parseSettingsRequest, SettingsError, settingsErrorResponse } from './settings.ts';
+import { NOTE_PRIORITY_HEADER, NOTE_PRIORITY_HEADER_VALUE, NOTE_PRIORITY_PATH, notePriorityWriteRequest } from '@agent-hub/domain';
+import { NotePriorityError, notePriorityErrorResponse } from './note-priority.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -195,6 +197,12 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return json(await options.memory!.settings(input, AbortSignal.any([request.signal, shutdown.signal])));
   }
 
+  /** Sends one task priority change under the same request authority as a settings write. */
+  async function memoryNotePriority(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
+    const body = await memoryMutationBody(request, url, host, transport, NOTE_PRIORITY_HEADER, NOTE_PRIORITY_HEADER_VALUE);
+    return json(await options.memory!.taskPriority(parseInput(() => notePriorityWriteRequest(body)), AbortSignal.any([request.signal, shutdown.signal])));
+  }
+
   /**
    * Accepts a Memory management `Origin` whose host is the request `Host`, or exactly the configured public HTTPS origin with the
    * local `Host` when the request arrived on the private Unix listener: the private gateway in front of it rewrites `Host` to the
@@ -255,7 +263,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         throw new HubError('invalid_request');
       }
       const url = new URL(request.url);
-      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH;
+      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH || url.pathname === NOTE_PRIORITY_PATH;
       if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH || memoryManagement ? 'forbidden' : 'invalid_request');
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
       if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
@@ -272,8 +280,8 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
           response.headers.set('Allow', 'POST');
           return response;
         }
-        return await redeemAdmitted(() => url.pathname === MEMORY_SETTINGS_PATH
-          ? memorySettings(request, url, host, transport) : duplicateCheckStart(request, url, host, transport));
+        return await redeemAdmitted(() => url.pathname === NOTE_PRIORITY_PATH ? memoryNotePriority(request, url, host, transport)
+          : url.pathname === MEMORY_SETTINGS_PATH ? memorySettings(request, url, host, transport) : duplicateCheckStart(request, url, host, transport));
       }
       if (url.pathname === DOCKER_ACTION_PATH) {
         if (request.method !== 'POST') {
@@ -389,6 +397,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     } catch (error) {
       return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId)
         : error instanceof DuplicateStartError ? duplicateStartErrorResponse(error, requestId)
+          : error instanceof NotePriorityError ? notePriorityErrorResponse(error, requestId)
           : error instanceof SettingsError ? settingsErrorResponse(error, requestId) : errorResponse(error, requestId);
     }
     finally { if (admitted) finite--; }

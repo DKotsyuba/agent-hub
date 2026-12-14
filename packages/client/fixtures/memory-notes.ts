@@ -1,6 +1,6 @@
 /** Deterministic Agent Memory notes for explicit fixture mode and render tests; every value is synthetic canary data. */
 import type { ApiRequest, MemoryNotesDigest, MemoryNotesPage, MemoryNotesSummary, NoteAnchor, NoteDetail, NoteItem, Observation } from '../../domain/src/index.ts';
-import { NOTE_CATEGORIES } from '../../domain/src/index.ts';
+import { NOTE_CATEGORIES, NOTE_PRIORITIES } from '../../domain/src/index.ts';
 import type { FixtureScenario } from './catalog.ts';
 
 type Notes = Extract<NonNullable<ApiRequest>, { route: 'memoryNotes' }>;
@@ -135,13 +135,22 @@ export function notesSummary(notes: readonly NoteItem[]): MemoryNotesSummary {
   };
 }
 
+/** The task's place in the resident's default order: `p0` first, a priority it does not know or none last. */
+function taskRank(item: NoteItem): number {
+  const index = NOTE_PRIORITIES.findIndex(priority => priority === item.detail?.priority);
+  return index < 0 ? NOTE_PRIORITIES.length : index;
+}
+
 /** The notes one request selects, newest change first, with the resident's `o<offset>` continuation. */
 function select(notes: readonly NoteItem[], query: Notes): MemoryNotesPage {
   const matching = notes.filter(item => (query.category === null || item.category === query.category)
     && (query.state === 'stale' ? item.stale !== null : item.state === query.state)
     && (query.label === null || item.labels.includes(query.label)) && (query.status === null || item.status === query.status)
     && (query.assignee === null || item.detail?.assignee === query.assignee))
-    .sort((a, b) => b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5)));
+    .sort(query.category === 'task'
+      // The resident's default task order: priority first, unset last; it holds across pages.
+      ? (a, b) => taskRank(a) - taskRank(b) || b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5))
+      : (a, b) => b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5)));
   const offset = query.after ? Number(query.after.slice(1)) : 0;
   const items = matching.slice(offset, offset + query.limit);
   const end = offset + items.length;

@@ -1,7 +1,8 @@
-/** Memory notes view: read-only counters, the unverified review queue and per-category lists of agent notes with anchors and tasks. */
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+/** Memory notes view: read-only counters, the unverified review queue and per-category lists of agent notes with anchors, tasks and the task priority editor. */
+import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { MemoryNotesDigest, MemoryNotesPage, MemoryWorkspace, NoteAnchor, NoteItem, NoteStateFilter } from '@agent-hub/domain';
-import { NOTE_STATES, NOTE_LIMITS } from '@agent-hub/domain';
+import { NOTE_STATES, NOTE_LIMITS, NOTE_PRIORITIES } from '@agent-hub/domain';
+import type { NotePriority } from '@agent-hub/domain';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -9,9 +10,10 @@ import { Panel } from '../components/hub-primitives';
 import { CollapsiblePanel } from './collapsible-panel';
 import {
   anchorTone, knownNoteCategory, noteAgeDays, noteCategoryCounts, notePriorityTone, noteStateTone, noteStatusTone, noteStatuses, notesNoticeKey,
-  sortTasks, splitAnchorTarget, type NoteTone,
+  splitAnchorTarget, type NoteTone,
 } from '../../packages/view-model/src/index';
 import { client, useRead } from './data';
+import { NotePriorityError, requestNotePriority, type PriorityOutcome } from './note-priority';
 import { EmptyState } from './empty';
 import { DependencyBadges, DependencyWarningList } from './memory-dependency-warnings';
 import { Loading } from './loading';
@@ -75,6 +77,57 @@ function TaskFacts({ item }: { item: NoteItem }) {
   </span>;
 }
 
+/** Where a task priority may be written: the listed workspace and the list's reload after a saved change. Absent on a list that only reads. */
+export const PriorityScope = createContext<{ workspace: string; changed: () => void } | null>(null);
+
+/** The priority of a task as this page last read it; a value outside `p0`–`p3` is shown but cannot be chosen again. */
+function currentPriority(item: NoteItem): NotePriority | null {
+  const value = item.detail?.priority;
+  return NOTE_PRIORITIES.find(priority => priority === value) ?? null;
+}
+
+/**
+ * Sets or clears the priority of one task. The choice alone sends nothing: the button is the explicit action, disabled while
+ * a request is in flight. A saved change, or one with an unknown outcome, reloads the list; a refusal keeps the form and says so.
+ */
+function PriorityEditor({ item }: { item: NoteItem }) {
+  const { label } = useWebText();
+  const scope = useContext(PriorityScope);
+  const [draft, setDraft] = useState<NotePriority | ''>(currentPriority(item) ?? '');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<'quota' | 'conflict' | 'forbidden' | 'failed' | null>(null);
+  const current = currentPriority(item);
+  const revision = item.detail?.revision ?? null;
+  const pending = draft !== (current ?? '');
+  const save = async () => {
+    if (!scope || busy || !pending || revision === null) return;
+    setBusy(true);
+    let outcome: 'saved' | 'unknown' | PriorityOutcome;
+    try {
+      await requestNotePriority({ workspace: scope.workspace, id: item.id, expect_revision: revision, priority: draft || null }, AbortSignal.timeout(15_000));
+      outcome = 'saved';
+    } catch (error) {
+      outcome = error instanceof NotePriorityError ? error.outcome : 'unknown';
+    }
+    // A saved or unknown change reloads the list, so a next choice starts from the task's new revision; a refusal keeps the form and its message.
+    if (outcome === 'saved' || outcome === 'unknown') scope.changed();
+    else setResult(outcome === 'quota' || outcome === 'conflict' || outcome === 'forbidden' ? outcome : 'failed');
+    setBusy(false);
+  };
+  if (!scope) return null;
+  const message = { quota: 'Notes priority quota', conflict: 'Notes priority conflict', forbidden: 'Notes priority forbidden', failed: 'Notes priority failed' } as const;
+  return <form className="note-priority" aria-label={label('Notes priority')} onSubmit={event => { event.preventDefault(); void save(); }}>
+    <label htmlFor={'priority-' + item.id}>{label('Notes priority')}</label>
+    <select id={'priority-' + item.id} className="note-priority-choice" value={draft} disabled={busy || revision === null}
+      onChange={event => { setDraft(event.target.value as NotePriority | ''); setResult(null); }}>
+      <option value="">{label('Notes priority none')}</option>
+      {NOTE_PRIORITIES.map(priority => <option key={priority} value={priority}>{priority}</option>)}
+    </select>
+    <Button type="submit" variant="outline" disabled={busy || !pending || revision === null}>{label('Notes priority save')}</Button>
+    {result && <p className="web-muted note-priority-result" role="alert">{label(message[result])}</p>}
+  </form>;
+}
+
 /** Expanded detail of a note: its text, remaining fields, every anchor, history and attribution. */
 function NoteDetailView({ item, now }: { item: NoteItem; now: number }) {
   const { label } = useWebText();
@@ -82,6 +135,7 @@ function NoteDetailView({ item, now }: { item: NoteItem; now: number }) {
   const date = useNoteDate(now);
   if (!info) return <p className="web-muted">{label('Notes detail unavailable')}</p>;
   return <div className="note-detail">
+    {item.category === 'task' && <PriorityEditor key={item.id + ':' + (info.revision ?? '')} item={item} />}
     {info.body && <p className="note-body" aria-label={label('Notes body')}>{info.body}</p>}
     {info.fields.length > 0 && <dl className="web-facts note-fields">
       {info.fields.map(field => <div key={field.name}><dt>{FIELD_LABELS.includes(field.name) ? label('Notes field ' + field.name) : field.name}</dt><dd>{field.value}</dd></div>)}
@@ -144,15 +198,18 @@ export function NoteRow({ item, now, showCategory }: { item: NoteItem; now: numb
 }
 
 /** One page of the list for the given filters; a later page renders below it. */
-function NotesPage({ workspace, filters, cursor, now, more, unsupported }: {
+function NotesPage({ workspace, filters, cursor, now, more, unsupported, scope }: {
   workspace: string; filters: NotesFilters; cursor: string | null; now: number; more: ((cursor: string) => void) | undefined; unsupported?: () => void;
+  scope: { workspace: string; changed: () => void } | null;
 }) {
   const read = useRead(['memory-notes', workspace, filters.category, filters.state, filters.label, filters.status, filters.assignee, cursor].join(':'),
     signal => client.get('memoryNotes', { query: {
       workspace, state: filters.state, category: filters.category, label: filters.label || null, status: filters.status, assignee: filters.assignee || null,
       after: cursor, limit: NOTE_LIMITS.default }, signal }));
   return <ReadState read={read} pending={<Loading />}>
-    {({ data, observations }) => <NotesPageBody data={data} code={observations[0]?.issue?.code} filters={filters} first={cursor === null} now={now} more={more} unsupported={unsupported} />}
+    {({ data, observations }) => <PriorityScope.Provider value={scope}>
+      <NotesPageBody data={data} code={observations[0]?.issue?.code} filters={filters} first={cursor === null} now={now} more={more} unsupported={unsupported} />
+    </PriorityScope.Provider>}
   </ReadState>;
 }
 
@@ -174,7 +231,8 @@ export function NotesPageBody({ data, code, filters, first, now, more, unsupport
     const unfiltered = filters.category === null && filters.state === 'active' && !filters.label && !filters.status && !filters.assignee;
     return unfiltered ? <EmptyState title="Notes empty" description="Notes empty description" /> : <EmptyState title="Notes none" description="Notes none description" />;
   }
-  const items = filters.category === 'task' ? sortTasks(data.items) : data.items;
+  // Tasks arrive in the resident's default priority order, which holds across pages; a page is never reordered here.
+  const items = data.items;
   return <>
     {first && data.total !== null && <p className="web-muted note-total">{label('Notes total').replace('{count}', n(data.total))}</p>}
     <ul className="notes" aria-label={label('Notes list')}>{items.map(item => <NoteRow key={item.id} item={item} now={now} showCategory={filters.category === null} />)}</ul>
@@ -183,11 +241,16 @@ export function NotesPageBody({ data, code, filters, first, now, more, unsupport
 }
 
 /** Pages loaded so far for one filter set; the parent keys it by the filters so a new filter starts again at the first page. */
-export function NotesPages({ workspace, filters, now, unsupported }: { workspace: string; filters: NotesFilters; now: number; unsupported?: () => void }) {
+export function NotesPages({ workspace, filters, now, unsupported, priority }: {
+  workspace: string; filters: NotesFilters; now: number; unsupported?: () => void;
+  /** Enables the task priority editor; absent keeps the list read-only. */
+  priority?: { changed: () => void };
+}) {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const add = (next: string) => setCursors(old => old.includes(next) ? old : [...old, next]);
+  const scope = priority ? { workspace, changed: priority.changed } : null;
   // Only the last loaded page offers the next one.
-  return <>{cursors.map((cursor, index) => <NotesPage key={cursor ?? 'first'} workspace={workspace} filters={filters} cursor={cursor} now={now} unsupported={unsupported}
+  return <>{cursors.map((cursor, index) => <NotesPage key={cursor ?? 'first'} workspace={workspace} filters={filters} cursor={cursor} now={now} unsupported={unsupported} scope={scope}
     more={index === cursors.length - 1 ? add : undefined} />)}</>;
 }
 
@@ -287,13 +350,16 @@ export function NotesView({ workspace, now }: { workspace: MemoryWorkspace; now:
   });
   const unverified = workspace.notes?.unverified ?? 0;
   const key = JSON.stringify(filters);
+  // Bumped after a priority write: the list is read again from its first page, with the tasks' new order and revisions.
+  const [version, setVersion] = useState(0);
   return <div className="notes-view">
     {!older && <NotesSummaryPanel workspace={workspace} filters={filters} apply={apply} />}
     {!older && unverified > 0 && <ReviewQueue workspace={workspace.name} count={unverified} now={now} />}
     <Panel title={label(older ? 'Notes' : 'Notes list')} className="notes-list">
       <div className="web-panel-body">
         {!older && <NotesFilterBar key={filters.category ?? 'all'} filters={filters} apply={apply} reset={() => setFilters(NOTES_DEFAULT)} />}
-        <NotesPages key={workspace.name + key} workspace={workspace.name} filters={filters} now={now} unsupported={() => setOlder(true)} />
+        <NotesPages key={workspace.name + key + ':' + version} workspace={workspace.name} filters={filters} now={now} unsupported={() => setOlder(true)}
+          priority={{ changed: () => setVersion(old => old + 1) }} />
       </div>
     </Panel>
   </div>;

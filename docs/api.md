@@ -64,6 +64,7 @@ These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-
 | `POST /quota/plans/set`, `/clear` | same guard | See `server/src/plan.ts` and `packages/domain/src/plan.ts` | Applied plan |
 | `POST /memory/duplicates/check/start` | `X-Agent-Hub-Duplicates: 1` | `{workspace, corpus}` (`code`, `docs`, `all`) | 202 with the recorded check; progress through `GET /memory/duplicates/check` |
 | `POST /api/memory/settings` | `X-Agent-Hub-Settings: 1` | `{workspace, action: save, revision, limits}` or `{workspace, action: reset, revision}` | Settings snapshot; conflicts are kept for review (`packages/domain/src/memory-settings.ts`) |
+| `POST /api/memory/notes/priority` | `X-Agent-Hub-Note-Priority: 1` | `{workspace, id: note-N, expect_revision, priority: p0..p3 or null}` | `{workspace, id, priority}`; the only note write (`packages/domain/src/memory-note-priority.ts`) |
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
 
@@ -71,6 +72,24 @@ The settings snapshot can include `migration_mode: true`. While it is set,
 Memory suspends the three note write rates and reports their effective values
 as zero. Storage limits and saved quotas still apply to their usual scopes.
 The CLI controls this mode. A zero value alone never indicates suspension.
+
+The task priority route changes only the `priority` field of an existing task,
+and only in a workspace that is configured or that opt-in discovery lists now,
+like the settings route. Hub has no route that creates a note or edits any other
+field. Before the write, Hub reads `show note-N` in that workspace again and
+sends one `note_update` only when the note is still a task at `expect_revision`.
+A stale revision is `priority_conflict` (409) and nothing is sent; a note of
+another category is `invalid_request`. The resident's own refusals keep their
+meaning: `note_conflict` is `priority_conflict` (409), `note_forbidden` is
+`forbidden` (403) and `note_quota` is `priority_quota` (429); any other note
+refusal is `priority_refused` (503). Agent Memory alone
+decides whether the caller may write, and Hub shows only that the change was not
+allowed. A reply is applied only when it is a complete success about this task
+(`action` `updated` or `unchanged`, the note's number, category `task`, an
+integer revision); a lost, unreadable or mismatched reply is `outcome_unknown`
+(502). Nothing is ever resent; the page then reloads the list. Tasks are listed
+in Agent Memory's default priority order, which holds across pages; Hub sends no
+sort argument and does not reorder a page.
 
 Field-level requirements and every refusal code are in [`server/README.md`](../server/README.md). No route launches agents, cancels sessions or changes pools.
 

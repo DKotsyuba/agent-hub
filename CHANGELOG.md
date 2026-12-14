@@ -4,6 +4,14 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Set, change and clear the priority (`p0`–`p3`) of an existing task from the Agent notes page, behind the same guard as the other Agent Memory actions. Hub re-reads the task and sends one `note_update` of the `priority` field only; a stale revision is refused and a lost reply is never resent.
+
+### Changed
+
+- Tasks keep Agent Memory's default priority order across pages; Hub no longer sorts a page by status.
+
 ## [0.4.49] - 2026-12-14
 
 ### Removed

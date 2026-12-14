@@ -1390,6 +1390,12 @@ button.disk-folder:hover .disk-folder-chevron { opacity: 1; }
 .note-fields { margin: 0; }
 .note-trail { margin: 0; overflow-wrap: anywhere; }
 .notes-more { justify-self: start; }
+/* Task priority editor in a task's detail: label, choice and the explicit save action on one wrapping row. */
+.note-priority { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: .875rem; }
+.note-priority-choice { height: 2rem; min-width: 7rem; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font: inherit; }
+.note-priority-choice:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.note-priority-choice:disabled { opacity: .5; }
+.note-priority-result { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 /* Failed credential probe (Agent Quota 0.5.2): a prominent badge on the account card, an attention row on Overview, and dimmed numbers. */
 .web-probe-failure, .web-probe-attention { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 7px; min-width: 0;
   border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--background));

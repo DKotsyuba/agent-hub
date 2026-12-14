@@ -3,7 +3,7 @@
  *
  * It renders the canary notes of the Hub fixtures in the resident's own wire shapes: the `Notes:` status line, the
  * structured `note_list` page (`data.items`), the `show note-N` text and the `review_digest` data. Every request is
- * recorded so a test can assert that Hub sent only read methods. `older` models a resident that predates the note
+ * recorded so a test can assert which methods Hub sent: reads, and `note_update` only from the task priority route. `older` models a resident that predates the note
  * methods: it still answers status, and closes the connection on anything else, as serde rejection does.
  */
 import { createServer, type Server } from 'node:net';
@@ -11,7 +11,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canaryNotes, notesSummary } from '../../packages/client/fixtures/memory-notes.ts';
-import type { NoteItem } from '../../packages/domain/src/index.ts';
+import { NOTE_PRIORITIES, type NoteItem } from '../../packages/domain/src/index.ts';
 
 /** The fixture clock the canary notes are dated against. */
 export const CLOCK = 1_800_000_000_000;
@@ -75,6 +75,8 @@ export interface NotesResidentOptions {
   refuse?: string;
   /** Models a resident that predates documents: `note_list` with `category: "document"` is refused as an invalid category. */
   withoutDocuments?: boolean;
+  /** Refuse `note_update` with this safe error code, as `result.data.error.code`. */
+  refuseUpdate?: string;
 }
 
 /** The request handler: a reply object, or `'close'` to drop the connection. */
@@ -98,9 +100,13 @@ export function notesResident(options: NotesResidentOptions = {}) {
       const args = request.arguments ?? {};
       if (options.withoutDocuments && args.category === 'document') return { version: 1, error: 'request_unavailable' };
       const state: string = args.state ?? 'active';
+      // Like the resident's default task order: priority first (`p0` before `p1`, unset last), which holds across pages.
+      const rank = (item: NoteItem) => { const index = NOTE_PRIORITIES.findIndex(priority => priority === item.detail?.priority); return index < 0 ? NOTE_PRIORITIES.length : index; };
+      const order = args.category === 'task' ? (a: NoteItem, b: NoteItem) => rank(a) - rank(b) || b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5))
+        : (a: NoteItem, b: NoteItem) => b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5));
       const matching = notes.filter(item => (!args.category || item.category === args.category) && (state === 'all' || (state === 'stale' ? item.stale !== null : item.state === state))
         && (!args.label || item.labels.includes(args.label)) && (!args.status || item.status === args.status) && (!args.assignee || item.detail?.assignee === args.assignee))
-        .sort((a, b) => b.updated.localeCompare(a.updated) || Number(b.id.slice(5)) - Number(a.id.slice(5)));
+        .sort(order);
       const offset = request.cursor ? Number(String(request.cursor).slice(1)) : 0;
       const limit: number = args.limit ?? 10;
       const items = matching.slice(offset, offset + limit).map(({ detail: _detail, ...item }) => item);
@@ -122,8 +128,25 @@ export function notesResident(options: NotesResidentOptions = {}) {
       };
       return { version: 1, result: { text: `${queue.length} unverified notes; notify: true\n`, cursor: null, data } };
     }
+    if (method === 'note_update') {
+      const args = request.arguments ?? {};
+      const item = notes.find(candidate => candidate.id === args.id);
+      if (options.refuseUpdate) return noteRefused(options.refuseUpdate);
+      if (!item) return noteRefused('note_conflict');
+      if (item.detail!.revision !== args.expect_revision) return noteRefused('note_conflict');
+      const unchanged = (item.detail!.priority ?? null) === (args.fields?.priority ?? null);
+      item.detail = { ...item.detail!, revision: item.detail!.revision! + (unchanged ? 0 : 1), priority: args.fields?.priority ?? null };
+      // The resident's success data: the note's number, its category and its revision.
+      return { version: 1, result: { text: `${item.id} ${unchanged ? 'unchanged' : 'updated'}\n`, cursor: null,
+        data: { action: unchanged ? 'unchanged' : 'updated', id: Number(item.id.slice('note-'.length)), category: item.category, revision: item.detail.revision } } };
+    }
     return { version: 1, error: 'request_unavailable' };
   };
+}
+
+/** A note refusal as the resident sends it: a well-formed envelope whose `result.data.error.code` names the refusal. */
+export function noteRefused(code: string) {
+  return { version: 1, result: { text: `${code}\n`, cursor: null, data: { error: { code, message: 'Private diagnostic' } } } };
 }
 
 /** A listening fake resident socket owned by the current user, with every received request recorded. */
