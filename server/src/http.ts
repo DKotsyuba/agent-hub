@@ -28,7 +28,6 @@ import { PriorityError, priorityErrorResponse, type PriorityOutcome, type Priori
 import { PlanError, planErrorResponse, type PlanOutcome, type PlanService } from './plan.ts';
 import { readMemory, type MemoryService } from './memory.ts';
 import { DuplicateStartError, duplicateStartErrorResponse } from './memory-duplicates.ts';
-import { MEMORY_MIGRATION_PATH, MigrationError, migrationErrorResponse, parseMigrationAction, parseMigrationQuery } from './memory-migration.ts';
 import { MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, parseSettingsRequest, SettingsError, settingsErrorResponse } from './settings.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
@@ -190,16 +189,6 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return json(duplicateCheckStarted(await options.memory!.startCheck(input)), 202);
   }
 
-  /** Reads a migration preview or dispatches one explicit scan or apply through the duplicate action guard. */
-  async function memoryMigration(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
-    const input = request.method === 'GET'
-      ? parseMigrationQuery(url.searchParams)
-      : parseMigrationAction(await memoryMutationBody(request, url, host, transport));
-    if (!options.memory) throw new HubError('unsupported_capability');
-    if (shutdown.signal.aborted) throw new HubError('source_unavailable');
-    return json(await options.memory.migration(input, shutdown.signal));
-  }
-
   /** Proxies a revisioned settings action under the same request authority as a duplicate-check start. */
   async function memorySettings(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
     const input = parseSettingsRequest(await memoryMutationBody(request, url, host, transport, MEMORY_SETTINGS_HEADER, '1'));
@@ -266,8 +255,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         throw new HubError('invalid_request');
       }
       const url = new URL(request.url);
-      const migration = url.pathname === MEMORY_MIGRATION_PATH;
-      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH || migration;
+      const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH;
       if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH || memoryManagement ? 'forbidden' : 'invalid_request');
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
       if (request.method === 'POST' && (url.pathname === PRIORITY_PATH + '/set' || url.pathname === PRIORITY_PATH + '/clear')) {
@@ -279,12 +267,9 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         return await redeemAdmitted(() => quotaWrite(request, url, action, PLAN_HEADER, PLAN_HEADER_VALUE, options.plan, planWriteRequest));
       }
       if (memoryManagement) {
-        if (migration && (request.method === 'GET' || request.method === 'POST')) {
-          return await redeemAdmitted(() => memoryMigration(request, url, host, transport));
-        }
         if (request.method !== 'POST') {
           const response = errorResponse(new HubError('method_not_allowed'), requestId);
-          response.headers.set('Allow', migration ? 'GET, POST' : 'POST');
+          response.headers.set('Allow', 'POST');
           return response;
         }
         return await redeemAdmitted(() => url.pathname === MEMORY_SETTINGS_PATH
@@ -404,7 +389,6 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     } catch (error) {
       return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId)
         : error instanceof DuplicateStartError ? duplicateStartErrorResponse(error, requestId)
-          : error instanceof MigrationError ? migrationErrorResponse(error, requestId)
           : error instanceof SettingsError ? settingsErrorResponse(error, requestId) : errorResponse(error, requestId);
     }
     finally { if (admitted) finite--; }

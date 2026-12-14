@@ -113,19 +113,8 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
   503 `check_unavailable`, 422 `check_no_candidates`, and a reply lost or unreadable after sending 502 `outcome_unknown`
   (read the check before acting again). Only `source_unavailable` is marked retryable. Each attempt logs one
   `memory_duplicate_check_start` JSON line (workspace, corpus, outcome); no caller identity or resident text is logged.
-- `GET /api/v1/memory/migration?workspace=NAME[&offset=0]` reads the current Markdown migration preview. The
-  optional offset defaults to zero. Use the returned `next` offset for the next page. It returns plain JSON
-  `{workspace, state, plan, can_scan, can_apply, files, sections, adds, duplicates, review, protected, rows, next, error}`.
-  Rows contain `{repo, path, line, heading, category, title, action, reason, note, protected}`.
-  A workspace must be explicitly configured or present in the opt-in discovered list.
-- `POST /api/v1/memory/migration` accepts exactly `{"workspace":"NAME","action":"scan"}` or
-  `{"workspace":"NAME","action":"apply","plan":"<64 hex digits>"}`. It shares the duplicate start's origin
-  checks, `X-Agent-Hub-Duplicates: 1` header, 1 KiB JSON body limit and mutation admission. Each POST dispatches
-  at most one action. Before apply, Hub requests fresh status and requires a ready plan with `can_apply: true`
-  and the exact submitted token. The resident must also check the plan atomically when it applies it. A stale
-  plan returns 409. Producer failures return a non-2xx response with a server-owned error code and message.
-  An uncertain mutation returns 502 `outcome_unknown`; read status before taking another action. Hub uses
-  only `markdown_migration` with `status`, `scan` or `apply` and exposes no file deletion or cleanup route.
+- Markdown migration has no route. `GET` or `POST /api/v1/memory/migration` gets the generic refusal of any unknown
+  API path without reaching a resident, and Hub never sends `markdown_migration`; the primary agent handles transfers.
 - A resident older than 0.8.0 still answers `status` but closes the connection on the note methods; the notes
   route then answers `support: "unsupported"` with an `incompatible` observation instead of an error or an
   empty list.
@@ -133,8 +122,7 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
   `invalid`) when the resident socket is absent, refuses the caller or speaks another protocol version.
   The server sends only `status`, `search`, `note_list`, `show` of a `note-N` reference, `review_digest`
   without `ack`, the duplicate reads `duplicate_summary`, `duplicates`, `duplicate_candidates` and `duplicate_check`, and
-  `duplicate_check_start` from the guarded start POST above. For Markdown migration it uses the dedicated method described
-  above. Other capabilities such as `refresh`, `register`, `unregister` and individual note write methods are unavailable here.
+  `duplicate_check_start` from the guarded start POST above. Other capabilities such as `refresh`, `register`, `unregister` and individual note write methods are unavailable here.
 - Configuration: the optional `memory` block of the connection file (`socket`, `server_uid`, `workspaces`).
   The default socket is `/run/agent-memory/memory.sock`; the socket and its directory must not be writable by
   others, and the socket owner must own its directory.

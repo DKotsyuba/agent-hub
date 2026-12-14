@@ -188,16 +188,24 @@ test('a starting or running cleanup shows the in-progress badge in the card head
   assert.doesNotMatch(render(<WorkspaceView workspace={workspace({ ...completed, state: 'failed' })} now={now} />), /В процессе/);
 });
 
-test('Markdown migration is an Index card beside note cleanup in English and Russian', () => {
+test('no Memory view renders or requests Markdown migration in either language', async () => {
   const tabs = { entries: overview.workspaces, selected: 'canary-main', select: () => {}, now };
-  for (const [locale, title] of [['en', 'Markdown migration'], ['ru', 'Миграция Markdown']] as const) {
-    const index = render(<MemoryTabs {...tabs} />, locale);
-    assert.match(index, /class="panel memory-vacuum"[^]*?<\/div><\/section><section class="panel memory-migration"/);
-    assert.ok(text(index).includes(title));
-    const documents = render(<MemoryTabs {...tabs} view="documents" />, locale);
-    const reader = render(<MemoryTabs {...tabs} view="documents" query={new URLSearchParams({ document: 'note-1' })} />, locale);
-    for (const html of [documents, reader]) assert.doesNotMatch(html, /class="panel memory-migration"/);
-  }
+  const views = [undefined, 'notes', 'documents', 'duplicates', 'transcripts', 'settings'] as const;
+  const previous = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async input => { requests++; assert.doesNotMatch(String(input), /migration/); throw new Error('Unexpected request'); };
+  try {
+    for (const locale of ['en', 'ru'] as const) {
+      for (const view of views) {
+        const html = render(<MemoryTabs {...tabs} view={view} />, locale);
+        assert.doesNotMatch(html, /memory-migration|migration|Миграци|перенос/i, locale + ' ' + view);
+        assert.match(html, /role="tabpanel"[^]*?<div class="web-filter-segments"/, locale + ' ' + view + ': the section still renders');
+      }
+      const index = render(<MemoryTabs {...tabs} />, locale);
+      assert.match(index, /class="panel memory-vacuum"[^]*?<\/section>\s*<section class="panel memory-members"/);
+      assert.match(index, /class="panel memory-health"/);
+    }
+  } finally { globalThis.fetch = previous; }
 });
 
 test('every Memory string has a Russian and an English entry', () => {

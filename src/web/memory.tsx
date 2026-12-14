@@ -20,7 +20,6 @@ import { MemorySettings } from './memory-settings';
 import { MemoryTranscripts } from './memory-transcripts';
 import { NotesView } from './memory-notes';
 import { DuplicatesView } from './memory-duplicates';
-import { MemoryMigration } from './memory-migration';
 import { Facts, Link, ReadState, SegmentedFilter, relativeTime, useWebText } from './ui';
 
 /** Load the Markdown renderer only when the documents view is opened. */
@@ -258,13 +257,11 @@ function HealthPanel({ workspace }: { workspace: MemoryWorkspace }) {
 
 /** Index cards and maintenance actions for one served workspace. */
 export function WorkspaceView({ workspace, now }: { workspace: MemoryWorkspace; now: number }) {
-  const { locale } = useWebText();
   return <div className="memory-grid">
     <StatusPanel workspace={workspace} />
     <BuildPanel workspace={workspace} now={now} />
     <EmbeddingPanel workspace={workspace} />
     <VacuumPanel workspace={workspace} now={now} />
-    <MemoryMigration workspace={workspace.name} ru={locale === 'ru'} />
     <MembersPanel workspace={workspace} now={now} />
     <HealthPanel workspace={workspace} />
   </div>;

@@ -1,5 +1,5 @@
 /** Workspace quota editor backed by the resident's revision-checked settings endpoint. */
-import { decodeSettingsSnapshot, MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, SETTINGS_LIMIT_MAX, SETTINGS_MIGRATION_HOURS,
+import { decodeSettingsSnapshot, MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, SETTINGS_LIMIT_MAX,
   type SettingsLimits as Limits, type SettingsMutation as Mutation, type SettingsOperation as Request, type SettingsSnapshot as Snapshot } from '@agent-hub/domain';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
@@ -7,11 +7,11 @@ import { Input } from '../components/ui/input';
 import { Panel } from '../components/hub-primitives';
 
 const quotas = [
-  ['adds_per_hour', 'Adds per author per hour', 'Добавления автора за час', 2500],
-  ['mutations_per_hour', 'Changes per author per hour', 'Изменения автора за час', 5000],
-  ['adds_per_day', 'Workspace adds per day', 'Добавления в проект за сутки', 3000],
-  ['max_live', 'Live notes', 'Активные заметки', 10000],
-  ['max_unverified', 'Unverified notes', 'Непроверенные заметки', 3000],
+  ['adds_per_hour', 'Adds per author per hour', 'Добавления автора за час'],
+  ['mutations_per_hour', 'Changes per author per hour', 'Изменения автора за час'],
+  ['adds_per_day', 'Workspace adds per day', 'Добавления в проект за сутки'],
+  ['max_live', 'Live notes', 'Активные заметки'],
+  ['max_unverified', 'Unverified notes', 'Непроверенные заметки'],
 ] as const;
 type Quota = typeof quotas[number][0];
 type Fields = Record<Quota, string>;
@@ -76,7 +76,6 @@ function limitFields(limits: Limits): Fields {
 export function MemorySettings({ workspace, ru }: { workspace: string; ru: boolean }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [readError, setReadError] = useState(false);
@@ -167,11 +166,11 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
     }
   }
 
-  /** Confirms clearing both saved limits and any active temporary override. */
+  /** Confirms clearing the saved limits. */
   function reset() {
     if (window.confirm(ru
-      ? 'Сбросить сохранённые лимиты и завершить временное повышение?'
-      : 'Reset the saved quotas to defaults and clear any temporary increase?')) {
+      ? 'Сбросить сохранённые лимиты к значениям по умолчанию?'
+      : 'Reset the saved quotas to their defaults?')) {
       void mutate({ action: 'reset' });
     }
   }
@@ -248,27 +247,11 @@ export function MemorySettings({ workspace, ru }: { workspace: string; ru: boole
         </div>
 
         <section className="grid gap-2 border-t pt-3">
-          <h3 className="font-medium">{ru ? 'Временные лимиты для переноса' : 'Temporary migration quotas'}</h3>
-          <p className="web-muted">{ru ? 'Действует больший из двух лимитов: базовый или лимит для переноса.' : 'The effective quota is the higher of the base quota and the migration quota.'}</p>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {quotas.map(([key, en, localized, floor]) => <li key={key}>{ru ? localized : en} · {number.format(floor)}</li>)}
-          </ul>
-          <p>{snapshot.expires_at_ms === null ? (ru ? 'Временное повышение не действует.' : 'No temporary increase is active.')
-            : <>{ru ? 'Окончание временного повышения' : 'Temporary increase expires'} · {time(snapshot.expires_at_ms)}</>}</p>
+          {snapshot.expires_at_ms !== null && <p className="web-muted">{ru
+            ? 'Временное повышение лимитов ещё действует.'
+            : 'A temporary increase is still active.'}{' '}
+            {ru ? 'Окончание повышения' : 'Increase expires'} · {time(snapshot.expires_at_ms)}</p>}
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 text-sm">
-              {ru ? 'Длительность' : 'Duration'}
-              <select className="h-9 rounded-md border bg-background px-2" value={hours} disabled={busy || refreshing}
-                onChange={event => setHours(Number(event.currentTarget.value))}>
-                {SETTINGS_MIGRATION_HOURS.map(value => <option key={value} value={value}>{value} {ru ? 'ч' : 'h'}</option>)}
-              </select>
-            </label>
-            <Button type="button" variant="outline" disabled={blocked || !!draft}
-              onClick={() => void mutate({ action: 'migrate', hours })}>{snapshot.expires_at_ms === null
-                ? (ru ? 'Начать перенос' : 'Start migration preset')
-                : (ru ? 'Обновить срок переноса' : 'Restart migration timer')}</Button>
-            {snapshot.expires_at_ms !== null && <Button type="button" variant="outline" disabled={blocked || !!draft}
-              onClick={() => void mutate({ action: 'end' })}>{ru ? 'Завершить досрочно' : 'End early'}</Button>}
             <Button type="button" variant="outline" disabled={blocked || !!draft} onClick={reset}>
               {ru ? 'Сбросить к значениям по умолчанию' : 'Reset to defaults'}
             </Button>

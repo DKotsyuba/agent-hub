@@ -6,7 +6,6 @@ export * from './memory-notes.ts';
 export * from './memory-dependency-warnings.ts';
 export * from './memory-documents.ts';
 export * from './memory-duplicates.ts';
-export * from './memory-migration.ts';
 export * from './memory-settings.ts';
 export * from './common.ts';
 export * from './events.ts';

@@ -7,7 +7,7 @@ Hub reads each service only through allowlisted read methods and trusts a value 
 | Agent Run | Unix JSON-RPC socket | Identity and capabilities, agent inventory, status, transcript and subagents, initial task, result and answer chunks, models, limits, legacy pools, run processes |
 | Agent Pool | Read-only group observer socket, or the owner observer program | Identity, list, get with sections, run proof, inventory snapshot, completion record |
 | Agent Quota | Unix socket | `status`, `snapshot`, the pace view, reset-credit and priority calls |
-| Agent Memory | Unix socket | `status`, `search`, `note_list`, `show`, `review_digest` (never `ack`), the duplicate reads, documents and migration status |
+| Agent Memory | Unix socket | `status`, `search`, `note_list`, `show`, `review_digest` (never `ack`), the duplicate reads, documents and workspace settings |
 | Agent Bridge | Diagnostics observer | Overview, delivery and incident pages |
 | Host | Local collectors | Process list, disk tree, Docker inventory |
 

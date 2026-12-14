@@ -7,9 +7,8 @@
  * `memory.workspaces` list when the resident is unavailable or predates the method), for notes `note_list`, `show` of a
  * `note-N` reference and `review_digest` without `ack`, and for duplicates `duplicate_summary`, `duplicates`,
  * `duplicate_candidates` and `duplicate_check`. The guarded owner routes send `duplicate_check_start` after a fresh
- * `duplicate_check` read reported `can_start: true`. The `workspace_settings` and `markdown_migration` methods require an
- * explicitly eligible workspace. Migration status is read-only and an apply must match the resident's current plan. Never
- * `refresh`, `register`, `unregister` or any note write. Documents share the resident's note listing but belong to the
+ * `duplicate_check` read reported `can_start: true`. The `workspace_settings` method requires an explicitly eligible
+ * workspace. Hub has no Markdown migration route and never sends `markdown_migration`. Never `refresh`, `register`, `unregister` or any note write. Documents share the resident's note listing but belong to the
  * Documents view. A capable resident filters notes at the source, with bounded fallbacks for older releases.
  * The reply is projected into typed DTOs here. A resident older
  * than the `Progress {json}` status line, or one that omits a report field, still projects: every missing field
@@ -24,7 +23,6 @@ import { LINE_LIMIT, clean, code, finite, record, str, whole } from './memory-te
 import { DOCUMENT_CATEGORY, SHOW_CONCURRENCY, dropDocuments, isDocumentRow, mapLimited, noteRows, parseDigest, parseNoteList, parseNoteRow, parseNoteShow, parseNotesSummary } from './memory-notes.ts';
 import { exchange, QuotaRedeemError, type QuotaEndpoint } from './redeem.ts';
 import { DuplicateStartError, parseDuplicateCandidates, parseDuplicateCheck, parseDuplicateGroups, parseDuplicateStart, parseDuplicateSummary, unsupportedDuplicates } from './memory-duplicates.ts';
-import { MIGRATION_REPLY_LIMIT, MigrationError, parseMigrationPage, type MigrationArguments, type MigrationPage, type MigrationRequest } from './memory-migration.ts';
 import { parseSettingsSnapshot, SettingsError, settingsRefusal, type SettingsRequest } from './settings.ts';
 
 /** The resident answers within its own read deadline; one status page is small. */
@@ -565,23 +563,6 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       || (await workspacesOf(config)).names.includes(workspace));
   }
 
-  /** Sends one migration action and projects its reply. A lost or invalid mutation reply may hide a completed action. */
-  async function migrationPage(owner: QuotaEndpoint, workspace: string, args: MigrationArguments): Promise<MigrationPage> {
-    const mutating = args.action !== 'status';
-    const request = { version: 1, method: 'markdown_migration', selection: { workspace }, arguments: args };
-    try {
-      const raw = await exchange(owner, request, mutating ? startTimeoutMs : timeoutMs, MIGRATION_REPLY_LIMIT);
-      const page = parseMigrationPage(workspace, args.action === 'status' ? args.offset : 0, unwrap(raw, true).data);
-      if (args.action === 'apply' && page.plan !== null && page.plan !== args.plan) throw new MigrationError('outcome_unknown');
-      return page;
-    } catch (error) {
-      if (mutating && uncertainMemoryWrite(error)) throw new MigrationError('outcome_unknown');
-      if (error instanceof QuotaRedeemError) throw new HubError(error.failure === 'forbidden' ? 'forbidden' : 'source_unavailable');
-      if (error instanceof MemoryError && error.code === 'stale_plan') throw new MigrationError('stale_boundary');
-      throw error instanceof MigrationError ? error : memoryManagementError(error);
-    }
-  }
-
   return {
     /** Status of every configured and, when opted in, freshly discovered workspace, or of the one workspace a single-workspace resident serves. */
     async overview(): Promise<MemoryOverview> {
@@ -805,24 +786,6 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
         audit(input, error instanceof DuplicateStartError ? error.code : 'outcome_unknown');
         throw error instanceof DuplicateStartError ? error : new DuplicateStartError('outcome_unknown');
       }
-    },
-
-    /**
-     * Reads status or runs one explicitly requested action. Recheck the plan with the same trusted endpoint before apply.
-     * The resident still owns the atomic stale-plan check because its state can change between the two requests.
-     */
-    async migration({ workspace, ...args }: MigrationRequest, signal: AbortSignal): Promise<MigrationPage> {
-      const config = await resolve();
-      if (!config) throw new HubError('source_unavailable');
-      if (!await explicitlyAllowedWorkspace(config, workspace)) throw new HubError('not_found');
-      const owner = await endpoint(config);
-      if (signal.aborted) throw new HubError('source_unavailable');
-      if (args.action === 'apply') {
-        const current = await migrationPage(owner, workspace, { action: 'status', offset: 0 });
-        if (current.state !== 'ready' || !current.can_apply || current.plan !== args.plan) throw new MigrationError('stale_boundary');
-        if (signal.aborted) throw new HubError('source_unavailable');
-      }
-      return migrationPage(owner, workspace, args);
     },
 
     /** Sends one settings action with a dispatch boundary, preserving uncertainty after a write. */
