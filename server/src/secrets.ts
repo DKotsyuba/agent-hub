@@ -17,7 +17,7 @@ export interface SecretsConfig {
 /** Maps exact producer and Hub error codes to HTTP statuses. */
 export const SECRETS_ERRORS = {
   invalid_request: 400, forbidden: 403, not_found: 404, conflict: 409,
-  unavailable: 503, upstream: 502, expired: 410, unauthorized: 401,
+  unavailable: 503, expired: 410, unauthorized: 401,
 } as const;
 
 /** Safe management error. Hub generates unauthorized and the daemon can deny access with forbidden. */

@@ -25,7 +25,6 @@ const errors: Record<VaultFailure, string> = {
   not_found: 'The secret no longer exists. Refresh the list.',
   conflict: 'The name already exists or the secret changed. Refresh the list.',
   expired: 'The secret has expired.',
-  upstream: 'The upstream service failed.',
   unavailable: 'Agent Secrets is unavailable or has not been configured.',
   offline: 'Hub is offline or did not respond in time.',
   invalid_reply: 'Hub returned an unexpected response.',

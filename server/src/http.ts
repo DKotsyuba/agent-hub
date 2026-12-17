@@ -244,7 +244,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     return new URL(origin).host === host;
   }
 
-  /** Returns a fixed Secrets error without disclosing any submitted or upstream content. */
+  /** Returns a fixed Secrets error without disclosing any submitted or producer content. */
   function secretsFailure(error: SecretsError, status: number = SECRETS_ERRORS[error]): Response {
     return json({ ok: false, error }, status);
   }

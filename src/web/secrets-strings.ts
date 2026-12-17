@@ -142,7 +142,6 @@ export const secretsRu = {
   'The secret no longer exists. Refresh the list.': 'Секрет больше не существует. Обновите список.',
   'The name already exists or the secret changed. Refresh the list.': 'Имя уже занято или секрет изменился. Обновите список.',
   'The secret has expired.': 'Срок действия секрета истёк.',
-  'The upstream service failed.': 'Внешняя служба вернула ошибку.',
   'Agent Secrets is unavailable or has not been configured.': 'Agent Secrets недоступна или ещё не настроена.',
   'Hub is offline or did not respond in time.': 'Hub недоступен или не ответил вовремя.',
   'Hub returned an unexpected response.': 'Hub вернул неожиданный ответ.',

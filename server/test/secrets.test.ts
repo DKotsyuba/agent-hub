@@ -95,7 +95,7 @@ function handler(secrets?: SecretsConfig) {
   };
 }
 
-/** Checks a fixed uncached JSON error without relying on upstream messages. */
+/** Checks a fixed uncached JSON error without relying on producer messages. */
 async function refused(response: Response, status: number, error: string) {
   assert.equal(response.status, status);
   assert.equal(response.headers.get('cache-control'), 'no-store');

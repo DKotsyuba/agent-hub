@@ -27,7 +27,7 @@ type OwnerRequest = SecretMutation | { op: 'list' } | { op: 'audit' };
 /** UI failures are fixed codes, with no producer text. */
 const errorStatus = {
   invalid_request: 400, unauthorized: 401, forbidden: 403, not_found: 404,
-  conflict: 409, expired: 410, upstream: 502, unavailable: 503,
+  conflict: 409, expired: 410, unavailable: 503,
 } as const;
 
 /** A failure safe to display through a local translation. */
