@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.54] - 2026-12-17
+
+### Added
+
+- Activate the Agent Secrets vault with a passkey and recovery code, manage passkeys, sign out of a session or lock the vault for everyone. Upgrade Agent Secrets to 0.1.2 first and retire older Hub instances before activation.
+
 ## [0.4.53] - 2026-12-17
 
 ### Fixed
@@ -947,6 +953,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.54]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.54
 [0.4.53]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.53
 [0.4.52]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.52
 [0.4.51]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.51

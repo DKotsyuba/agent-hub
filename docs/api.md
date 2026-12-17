@@ -54,7 +54,7 @@ The event stream sends `ready`, `changed` and `source-state` frames and a heartb
 
 ## Actions
 
-The producer decides who may act. Guarded JSON writes require a matching `Origin`, `Content-Type: application/json` and the route's action header. The ordinary JSON body limit is 1 KiB. Agent Secrets uses its own owner proof and frame limit. Hub records structured action outcomes and never retries a write after a lost reply.
+The producer decides who may act. Guarded JSON writes require a matching `Origin`, `Content-Type: application/json` and the action header specified below, where applicable. The ordinary JSON body limit is 1 KiB. Agent Secrets uses its own proof rules and frame limit. Hub records structured action outcomes and never retries a write after a lost reply.
 
 | Route | Header | Body | Result |
 | --- | --- | --- | --- |
@@ -67,9 +67,9 @@ The producer decides who may act. Guarded JSON writes require a matching `Origin
 | `POST /api/memory/notes/priority` | `X-Agent-Hub-Note-Priority: 1` | `{workspace, id: note-N, expect_revision, priority: p0..p3 or null}` | `{workspace, id, priority}`; the only note write (`packages/domain/src/memory-note-priority.ts`) |
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
-| `POST /secrets` | `X-Secrets-Token: <64 lowercase hex characters>` | Owner-only `list`, `audit`, `put`, `rotate`, `grant` or `revoke` | Agent Secrets envelope; see [Agent Secrets](secrets.md) |
+| `POST /secrets` | `X-Secrets-Token` with the legacy token or vault session, except for status and unlock | Vault access, passkeys, recovery, metadata, audit and secret management | Agent Secrets envelope; see [Agent Secrets](secrets.md) |
 
-Agent Secrets uses the same explicit Origin guard and its own owner proof, JSON envelope and frame limit for reads and writes. The details and error codes are in [Agent Secrets](secrets.md#http-contract).
+Agent Secrets enforces the explicit Origin guard even for `vault_status` and `vault_unlock`. Activation requires a verified legacy token. Once activated, only a daemon-issued session can authorize management. See the [HTTP contract](secrets.md#http-contract) for exact operations, envelope, frame limit and errors.
 
 The settings snapshot can include `migration_mode: true`. While it is set,
 Memory suspends the three note write rates and reports their effective values

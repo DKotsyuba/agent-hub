@@ -87,8 +87,10 @@ test('keyboard focus never draws an outline or ring and no container takes focus
   const sources = readdirSync(new URL('..', import.meta.url)).filter(name => /\.tsx$/.test(name));
   const focusable = sources.flatMap(name => {
     const source = readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-    const withoutRouteHeading = name === 'Secrets.tsx' ? source.replace(/<h2[^>]*tabIndex=\{-1\} data-secrets-detail>/, '') : source;
-    return [...withoutRouteHeading.matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name);
+    const withoutNavigationHeadings = name === 'Secrets.tsx'
+      ? source.replace(/<h2[^>]*tabIndex=\{-1\} data-secrets-detail>/, '')
+      : name === 'SecretsVault.tsx' ? source.replace(/<h3 ref=\{heading\} tabIndex=\{-1\}>/g, '') : source;
+    return [...withoutNavigationHeadings.matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name);
   });
   assert.deepEqual(focusable.sort(), ['DockerActions.tsx', 'SystemStorage.tsx']);
 });

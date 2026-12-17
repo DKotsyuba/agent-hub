@@ -31,7 +31,7 @@ import { DuplicateStartError, duplicateStartErrorResponse } from './memory-dupli
 import { MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, parseSettingsRequest, SettingsError, settingsErrorResponse } from './settings.ts';
 import { NOTE_PRIORITY_HEADER, NOTE_PRIORITY_HEADER_VALUE, NOTE_PRIORITY_PATH, notePriorityWriteRequest } from '@agent-hub/domain';
 import { NotePriorityError, notePriorityErrorResponse } from './note-priority.ts';
-import { SECRETS_ERRORS, decodeSecretsReply, exchangeSecrets, secretsAuthorization, type SecretsConfig, type SecretsError } from './secrets.ts';
+import { SECRETS_ERRORS, decodeSecretsReply, exchangeSecrets, prepareSecretsFrame, type SecretsConfig, type SecretsError } from './secrets.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -101,7 +101,7 @@ export interface HttpOptions {
   plan?: PlanService;
   /** Enables the Agent Memory page and its guarded owner actions. */
   memory?: MemoryService;
-  /** Enables token-gated Agent Secrets management. */
+  /** Enables the guarded Agent Secrets vault and owner operations. */
   secrets?: SecretsConfig;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
@@ -262,23 +262,20 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     const config = options.secrets;
     if (!config || finite >= FINITE_LIMIT || shutdown.signal.aborted) return secretsFailure('unavailable');
     return redeemAdmitted(async () => {
-      const error = await secretsAuthorization(config, request.headers.get(SECRETS_TOKEN_HEADER));
-      if (error) return secretsFailure(error);
       if (url.href.includes('?') || !jsonContentType(request.headers.get('content-type'))) return secretsFailure('invalid_request');
       const length = request.headers.get('content-length');
       if (length !== null && (!/^\d{1,7}$/.test(length) || Number(length) >= SECRETS_FRAME_LIMIT)) return secretsFailure('invalid_request');
       let input;
-      let frame;
       try {
         input = secretsRequest(await actionJson(request, SECRETS_FRAME_LIMIT - 1, new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })));
-        frame = JSON.stringify(input) + '\n';
-        if (Buffer.byteLength(frame) > SECRETS_FRAME_LIMIT) return secretsFailure('invalid_request');
       } catch { return secretsFailure('invalid_request'); }
+      const prepared = await prepareSecretsFrame(config, input, request.headers.get(SECRETS_TOKEN_HEADER));
+      if ('error' in prepared) return secretsFailure(prepared.error);
       let reply: unknown;
-      try { reply = await exchangeSecrets(config, frame, AbortSignal.any([request.signal, shutdown.signal])); }
+      try { reply = await exchangeSecrets(config, prepared.frame, AbortSignal.any([request.signal, shutdown.signal])); }
       catch { /* Missing producer replies use the fixed unavailable error, with no retry. */ }
       const result = decodeSecretsReply(input, reply);
-      if ('name' in input) {
+      if (input.op !== 'list' && input.op !== 'audit' && input.op !== 'vault_status' && input.op !== 'vault_keys') {
         console.error(JSON.stringify({ event: 'secrets_management', op: input.op, outcome: result.ok ? 'ok' : result.error }));
       }
       return result.ok ? json(result) : secretsFailure(result.error);

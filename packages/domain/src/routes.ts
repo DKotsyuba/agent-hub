@@ -41,7 +41,7 @@ export const API_ROUTES = {
 /** A supported v1 route name. */
 export type RouteName = keyof typeof API_ROUTES;
 
-/** Owner-only endpoint and the header carrying its transient proof. */
+/** Secrets endpoint and the header carrying a legacy token or vault session when required. */
 export const SECRETS_PATH = API_PREFIX + API_ROUTES.secrets;
 export const SECRETS_TOKEN_HEADER = 'x-secrets-token';
 
@@ -107,8 +107,36 @@ function secretsTarget<T extends { mode: 'protected' | 'trusted'; url: string | 
   };
 }
 
-/** The owner-only request allowlist. Value retrieval and protected requests stay in the producer's protocol. */
+const vaultHex = matching(/^[0-9a-f]{64}$/, '32 bytes in lowercase hex');
+const vaultMaterial = matching(/^(?!0{64}$)[0-9a-f]{64}$/, 'nonzero vault material');
+
+/** Keeps a public identifier and each new wrapping key distinct within an enrollment. */
+function enrollment<T extends { id: string; key: string; recovery?: string }>(decode: Decoder<T>): Decoder<T> {
+  return (value, path = '$') => {
+    const row = decode(value, path);
+    if (row.id === row.key || row.id === row.recovery || row.key === row.recovery) return invalid(path, 'distinct vault fields');
+    return row;
+  };
+}
+
+/** Bounds the returned passkey list and rejects duplicate identifiers. */
+const vaultIds: Decoder<string[]> = (value, path = '$') => {
+  if (!Array.isArray(value) || !value.length || value.length > 8) return invalid(path, 'one to eight passkeys');
+  const ids = array(vaultMaterial)(value, path);
+  return new Set(ids).size === ids.length ? ids : invalid(path, 'unique passkey identifiers');
+};
+
+/** Exact HTTP allowlist. Session fields, wire wrappers and value retrieval stay outside this contract. */
 export const secretsRequest = tagged('op', {
+  vault_status: secretsObject({ op: oneOf('vault_status') }),
+  vault_unlock: secretsObject({ op: oneOf('vault_unlock'), key: vaultHex }),
+  vault_activate: enrollment(secretsObject({ op: oneOf('vault_activate'), id: vaultMaterial, key: vaultMaterial, recovery: vaultMaterial })),
+  vault_keys: secretsObject({ op: oneOf('vault_keys') }),
+  vault_add: enrollment(secretsObject({ op: oneOf('vault_add'), id: vaultMaterial, key: vaultMaterial })),
+  vault_remove: secretsObject({ op: oneOf('vault_remove'), id: vaultMaterial }),
+  vault_recovery: secretsObject({ op: oneOf('vault_recovery'), recovery: vaultMaterial }),
+  vault_logout: secretsObject({ op: oneOf('vault_logout') }),
+  vault_lock: secretsObject({ op: oneOf('vault_lock') }),
   list: secretsObject({ op: oneOf('list') }),
   audit: secretsObject({ op: oneOf('audit') }),
   put: secretsTarget(secretsObject({ op: oneOf('put'), ...secretsShared, value: secretsValue })),
@@ -121,9 +149,15 @@ export const secretsRequest = tagged('op', {
 export type SecretsRequest = Decoded<typeof secretsRequest>;
 
 const secretsMutation = secretsObject({ ok: oneOf(true), data: secretsObject({ name: secretsName }) });
+const vaultSession = secretsObject({ ok: oneOf(true), data: secretsObject({ session: vaultHex }) });
+const vaultDone = secretsObject({ ok: oneOf(true), data: secretsObject({ done: oneOf(true) }) });
 
 /** Operation-specific successful envelopes with exact field projection. */
 export const SECRETS_SUCCESSES = {
+  vault_status: secretsObject({ ok: oneOf(true), data: secretsObject({ mode: oneOf('legacy', 'passkey'), locked: bool }) }),
+  vault_unlock: vaultSession, vault_activate: vaultSession,
+  vault_keys: secretsObject({ ok: oneOf(true), data: secretsObject({ ids: vaultIds }) }),
+  vault_add: vaultDone, vault_remove: vaultDone, vault_recovery: vaultDone, vault_logout: vaultDone, vault_lock: vaultDone,
   list: secretsObject({ ok: oneOf(true), data: array(secretsTarget(secretsObject({ ...secretsShared, revision: count }))) }),
   audit: secretsObject({ ok: oneOf(true), data: array(secretsObject({
     at: count, uid: secretsUid, op: oneOf('list', 'audit', 'put', 'rotate', 'grant', 'revoke', 'request', 'env'),
@@ -132,11 +166,19 @@ export const SECRETS_SUCCESSES = {
   put: secretsMutation, rotate: secretsMutation, grant: secretsMutation, revoke: secretsMutation,
 };
 
-/** A success from the route, with the payload determined by the submitted operation. */
+/** Validates any Secrets success envelope when the submitted operation is unknown. */
 function secretsSuccess(value: unknown, path = '$') {
   const data = (value as { data?: unknown } | null)?.data;
-  if (!Array.isArray(data)) return secretsMutation(value, path);
-  return data[0] && Object.hasOwn(data[0], 'at') ? SECRETS_SUCCESSES.audit(value, path) : SECRETS_SUCCESSES.list(value, path);
+  if (Array.isArray(data)) {
+    return data[0] && Object.hasOwn(data[0], 'at') ? SECRETS_SUCCESSES.audit(value, path) : SECRETS_SUCCESSES.list(value, path);
+  }
+  if (data && typeof data === 'object') {
+    if (Object.hasOwn(data, 'mode')) return SECRETS_SUCCESSES.vault_status(value, path);
+    if (Object.hasOwn(data, 'session')) return vaultSession(value, path);
+    if (Object.hasOwn(data, 'ids')) return SECRETS_SUCCESSES.vault_keys(value, path);
+    if (Object.hasOwn(data, 'done')) return vaultDone(value, path);
+  }
+  return secretsMutation(value, path);
 }
 
 /** Successful JSON response validators. Events have their own decoder in events.ts. */

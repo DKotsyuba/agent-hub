@@ -8,16 +8,21 @@ import { API_RESPONSES, SECRETS_FRAME_LIMIT, SECRETS_PATH, SECRETS_TOKEN_HEADER,
 import { createHttp, type Transport } from '../src/http.ts';
 import { listen } from '../src/main.ts';
 import type { ObservationClient } from '../src/observer.ts';
-import { secretsConfig } from '../src/secrets.ts';
+import { secretsConfig, type SecretsConfig } from '../src/secrets.ts';
 
 const TOKEN = 'a'.repeat(64);
+const SESSION = 'b'.repeat(64);
+const ACTIVATE = { op: 'vault_activate', id: 'c'.repeat(64), key: 'd'.repeat(64), recovery: 'e'.repeat(64) };
+const UNLOCK = { op: 'vault_unlock', key: ACTIVATE.key };
+const STATUS = { op: 'vault_status' };
+const KEYS = { op: 'vault_keys' };
 const ORIGIN = 'https://hub.example.test';
 const METADATA = {
   name: 'TEST_KEY', description: 'Fixture metadata', project: 'demo-1',
-  mode: 'protected', method: 'POST', url: 'https://service.example.test/path?a=1',
+  mode: 'protected', method: 'POST', url: 'https://api.example.com/fixture',
   uids: [1234], expires_at: null,
 };
-const SECRET = 'synthetic secret value';
+const SECRET = 'synthetic-secret-value';
 const LIST = { op: 'list' };
 
 /** Provides no observation path for Secrets management to call. */
@@ -36,9 +41,7 @@ async function fixture() {
   await writeFile(tokenFile, TOKEN + '\n', { mode: 0o600 });
   const requests: Record<string, unknown>[] = [];
   let connections = 0;
-  let respond = (request: Record<string, unknown>): string | Buffer => JSON.stringify({
-    ok: true, data: request.op === 'list' ? [{ ...METADATA, revision: 1 }] : { name: METADATA.name },
-  }) + '\n';
+  let respond: (request: Record<string, unknown>) => string | Buffer = () => '{"ok":false,"error":"forbidden"}\n';
   const resident = createServer(client => {
     connections++;
     let frame = '';
@@ -66,7 +69,7 @@ async function fixture() {
 }
 
 /** Constructs the production handler, with the private HTTPS gateway's request headers by default. */
-function handler(secrets?: Awaited<ReturnType<typeof fixture>>['config']) {
+function handler(secrets?: SecretsConfig) {
   const http = createHttp(observer, { localHost: 'localhost', publicOrigin: ORIGIN, release: 'test', webRoot: '/nonexistent', secrets });
   return {
     http,
@@ -103,6 +106,8 @@ test('the optional configuration and exact POST route fail closed', async () => 
   assert.equal(secretsConfig({}), undefined);
   assert.equal(secretsConfig({ ...config, AGENT_HUB_SECRETS_SERVER_UID: '4294967296' }), undefined);
   assert.equal(secretsConfig({ ...config, AGENT_HUB_SECRETS_TOKEN_FILE: 'relative' }), undefined);
+  assert.deepEqual(secretsConfig({ ...config, AGENT_HUB_SECRETS_TOKEN_FILE: undefined }),
+    { socket: config.AGENT_HUB_SECRETS_SOCKET, uid: 1234, tokenFile: undefined });
   assert.deepEqual(secretsConfig(config), { socket: config.AGENT_HUB_SECRETS_SOCKET, uid: 1234, tokenFile: config.AGENT_HUB_SECRETS_TOKEN_FILE });
   assert.equal(parseApiRequest(new URL('http://localhost' + SECRETS_PATH)), null);
   const api = handler();
@@ -120,17 +125,32 @@ test('the guard refuses bad origin, proof, fields, contents and framing before a
   try {
     const badOrigins: Record<string, string | null>[] = [{ origin: null }, { origin: 'https://elsewhere.test' }, { 'sec-fetch-site': 'same-site' }];
     for (const headers of badOrigins) {
-      await refused(await api.send(LIST, { headers }), 403, 'forbidden');
+      for (const body of [LIST, STATUS, UNLOCK, ACTIVATE, KEYS]) {
+        await refused(await api.send(body, { headers }), 403, 'forbidden');
+      }
     }
     await refused(await api.send(LIST, { transport: 'loopback' }), 403, 'forbidden');
-    for (const token of [null, 'bad', TOKEN.toUpperCase(), 'b'.repeat(64), TOKEN + ', ' + TOKEN]) {
-      await refused(await api.send(LIST, { headers: { [SECRETS_TOKEN_HEADER]: token } }), 401, 'unauthorized');
+    await refused(await api.send(UNLOCK, { transport: 'loopback' }), 403, 'forbidden');
+    for (const token of [null, 'bad', TOKEN.toUpperCase(), TOKEN + ', ' + TOKEN]) {
+      for (const body of [LIST, ACTIVATE, KEYS]) {
+        await refused(await api.send(body, { headers: { [SECRETS_TOKEN_HEADER]: token } }), 401, 'unauthorized');
+      }
     }
+    await refused(await api.send(ACTIVATE, { headers: { [SECRETS_TOKEN_HEADER]: SESSION } }), 401, 'unauthorized');
+    await refused(await api.send({ ...ACTIVATE, key: SESSION }, { headers: { [SECRETS_TOKEN_HEADER]: SESSION } }), 401, 'unauthorized');
     await refused(await api.send(LIST, { headers: { 'content-type': 'text/plain' } }), 400, 'invalid_request');
     await refused(await api.send(LIST, { query: '?name=TEST_KEY' }), 400, 'invalid_request');
     const put = { op: 'put', ...METADATA, value: SECRET };
     for (const body of [
       '{', null, [], { ...LIST, unexpected: true }, { op: 'env', name: METADATA.name },
+      { op: 'hub', session: null, request: LIST }, { ...LIST, session: null }, { ...STATUS, session: SESSION },
+      { ...UNLOCK, id: ACTIVATE.id }, { ...UNLOCK, key: 'x'.repeat(64) }, { ...UNLOCK, key: ACTIVATE.key + '\n' },
+      { ...ACTIVATE, recovery: ACTIVATE.key }, { ...ACTIVATE, id: ACTIVATE.key }, { ...ACTIVATE, id: ACTIVATE.recovery },
+      { ...ACTIVATE, id: TOKEN }, { ...ACTIVATE, key: TOKEN }, { ...ACTIVATE, recovery: TOKEN },
+      { ...ACTIVATE, key: '0'.repeat(64) }, { ...ACTIVATE, recovery: null }, { ...ACTIVATE, id: ACTIVATE.id.toUpperCase() },
+      { ...KEYS, session: SESSION }, { op: 'vault_add', id: ACTIVATE.id, key: ACTIVATE.id },
+      { op: 'vault_remove', id: ACTIVATE.id.slice(1) }, { op: 'vault_recovery', recovery: '0'.repeat(64) },
+      { op: 'vault_logout', session: SESSION }, { op: 'vault_lock', force: true },
       { op: 'request', name: METADATA.name, body: null }, { ...put, revision: 0 },
       { ...put, url: 'https://user:test@service.example.test/' }, { ...put, url: 'http://service.example.test/' },
       { ...put, mode: 'trusted' }, { ...put, project: 'a/b' },
@@ -145,7 +165,7 @@ test('the guard refuses bad origin, proof, fields, contents and framing before a
   } finally { await api.http.close(); await resident.close(); }
 });
 
-test('the live listener accepts bounded owner operations, including values larger than the other Hub routes allow', async () => {
+test('the listener wraps all six owner operations for legacy and session access without changing success data', async () => {
   const resident = await fixture();
   const api = handler(resident.config);
   const socket = join(resident.directory, 'h');
@@ -153,57 +173,140 @@ test('the live listener accepts bounded owner operations, including values large
   const audit = [{ at: 1_800_000_000, uid: 1234, op: 'grant', name: METADATA.name, ok: true }];
   const ops = [
     LIST, { op: 'audit' },
-    { op: 'put', ...METADATA, value: '界'.repeat(2730) },
+    { op: 'put', ...METADATA, name: 'NEW_KEY', value: SECRET },
+    { op: 'put', ...METADATA, name: 'TRUSTED_KEY', mode: 'trusted', method: null, url: null, value: '界'.repeat(2730) },
     { op: 'rotate', name: METADATA.name, revision: 1, value: SECRET },
     { op: 'grant', name: METADATA.name, revision: 2, uids: [] },
     { op: 'revoke', name: METADATA.name, revision: 3 },
   ];
-  resident.respondWith(request => JSON.stringify({ ok: true,
-    data: request.op === 'list' ? [{ ...METADATA, revision: 1 }] : request.op === 'audit' ? audit : { name: METADATA.name },
-  }) + '\n');
+  /** Returns the existing operation-specific success data for the synthetic daemon. */
+  function success({ op, name }: { op: string; name?: string }) {
+    return { ok: true, data: op === 'list' ? [{ ...METADATA, revision: 1 }] : op === 'audit' ? audit : { name } };
+  }
+  resident.respondWith(({ request }) => JSON.stringify(success(request as typeof ops[number])) + '\n');
   const log = console.error;
   const lines: string[] = [];
   console.error = (line: string) => { lines.push(line); };
   try {
-    for (const request of ops) {
+    for (const proof of [TOKEN, SESSION]) for (const request of ops) {
       const init = { unix: socket, method: 'POST', headers: { origin: ORIGIN, 'sec-fetch-site': 'same-origin',
-        'content-type': 'application/json', [SECRETS_TOKEN_HEADER]: TOKEN }, body: JSON.stringify(request) };
+        'content-type': 'application/json', [SECRETS_TOKEN_HEADER]: proof }, body: JSON.stringify(request) };
       const response = await fetch('http://localhost' + SECRETS_PATH, init);
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('cache-control'), 'no-store');
       const result = await response.json();
       assert.deepEqual(API_RESPONSES.secrets(result), result);
-      assert.deepEqual(result, { ok: true,
-        data: request.op === 'list' ? [{ ...METADATA, revision: 1 }] : request.op === 'audit' ? audit : { name: METADATA.name },
-      });
+      assert.deepEqual(result, success(request));
     }
-    assert.deepEqual(resident.requests, ops);
-    assert.equal(resident.connections(), ops.length);
-    assert.deepEqual(lines.map(line => JSON.parse(line)), ops.slice(2).map(({ op }) => ({ event: 'secrets_management', op, outcome: 'ok' })));
+    assert.deepEqual(resident.requests, [null, SESSION].flatMap(session => ops.map(request => ({ op: 'hub', session, request }))));
+    assert.equal(resident.connections(), 2 * ops.length);
+    const mutations = ops.slice(2).map(({ op }) => ({ event: 'secrets_management', op, outcome: 'ok' }));
+    assert.deepEqual(lines.map(line => JSON.parse(line)), [...mutations, ...mutations]);
   } finally { console.error = log; await listener.stop(); await resident.close(); }
 });
 
-test('private token file and socket checks fail before any producer connection', async () => {
+test('vault operations send exact private frames and expose only checked data and fixed log fields', async () => {
+  const resident = await fixture();
+  const api = handler(resident.config);
+  const log = console.error;
+  const lines: string[] = [];
+  console.error = (line: string) => { lines.push(line); };
+  try {
+    const calls = [
+      [ACTIVATE, TOKEN, { session: SESSION }],
+      [STATUS, null, { mode: 'passkey', locked: true }],
+      [UNLOCK, null, { session: SESSION }],
+      [{ op: 'vault_unlock', key: ACTIVATE.recovery }, TOKEN, { session: SESSION }],
+      [KEYS, SESSION, { ids: [ACTIVATE.id] }],
+      [{ op: 'vault_add', id: ACTIVATE.id, key: ACTIVATE.key }, SESSION, { done: true }],
+      [{ op: 'vault_remove', id: ACTIVATE.id }, SESSION, { done: true }],
+      [{ op: 'vault_recovery', recovery: ACTIVATE.recovery }, SESSION, { done: true }],
+      [{ op: 'vault_logout' }, SESSION, { done: true }],
+      [{ op: 'vault_lock' }, SESSION, { done: true }],
+      [LIST, SESSION, []],
+    ] as const;
+    for (const [body, proof, data] of calls) {
+      const expected = { ok: true, data };
+      resident.respondWith(() => JSON.stringify(expected) + '\n');
+      const response = await api.send(body, { headers: { [SECRETS_TOKEN_HEADER]: proof } });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const result = await response.json();
+      assert.deepEqual(result, expected);
+      assert.deepEqual(API_RESPONSES.secrets(result), expected);
+      if (body === ACTIVATE) await rm(resident.config.tokenFile);
+    }
+    assert.deepEqual(resident.requests, calls.map(([body, proof]) => body === LIST
+      ? { op: 'hub', session: SESSION, request: LIST } : proof === SESSION ? { ...body, session: proof } : body));
+    assert.equal(resident.connections(), calls.length);
+    assert.deepEqual(lines.map(line => JSON.parse(line)), calls.filter(([body]) => body !== STATUS && body !== KEYS && body !== LIST)
+      .map(([body]) => ({ event: 'secrets_management', op: body.op, outcome: 'ok' })));
+  } finally { console.error = log; await api.http.close(); await resident.close(); }
+});
+
+test('only the daemon authorizes sessions and legacy wrappers, with no fallback on denial', async () => {
+  const resident = await fixture();
+  const api = handler(resident.config);
+  try {
+    await refused(await api.send(LIST), 403, 'forbidden');
+    await refused(await api.send(LIST, { headers: { [SECRETS_TOKEN_HEADER]: SESSION } }), 403, 'forbidden');
+    await refused(await api.send(KEYS), 403, 'forbidden');
+    await refused(await api.send(UNLOCK, { headers: { [SECRETS_TOKEN_HEADER]: null } }), 403, 'forbidden');
+    await chmod(resident.config.tokenFile, 0o640);
+    await refused(await api.send(LIST), 403, 'forbidden');
+    assert.deepEqual(resident.requests, [
+      { op: 'hub', session: null, request: LIST }, { op: 'hub', session: SESSION, request: LIST },
+      { ...KEYS, session: TOKEN }, UNLOCK, { op: 'hub', session: TOKEN, request: LIST },
+    ]);
+    assert.equal(resident.connections(), resident.requests.length);
+  } finally { await api.http.close(); await resident.close(); }
+});
+
+test('vault replies cannot add fields, expose key material in diagnostics or substitute another operation', async () => {
+  const resident = await fixture();
+  const api = handler({ socket: resident.config.socket, uid: resident.config.uid });
+  try {
+    await refused(await api.send(ACTIVATE), 503, 'unavailable');
+    const cases = [
+      [STATUS, { mode: 'legacy', locked: false, ids: [ACTIVATE.id] }], [STATUS, { mode: 'passkey', locked: 1 }],
+      [UNLOCK, { session: SESSION, key: ACTIVATE.key }], [UNLOCK, { session: SESSION.toUpperCase() }],
+      [UNLOCK, { session: ACTIVATE.key }],
+      [KEYS, { session: SESSION }], [KEYS, { ids: [ACTIVATE.id, ACTIVATE.id] }], [KEYS, { ids: [] }],
+      [KEYS, { ids: Array.from({ length: 9 }, (_, i) => String(i + 1).repeat(64)) }],
+      [{ op: 'vault_lock' }, { done: false }], [{ op: 'vault_logout' }, { name: METADATA.name }],
+    ];
+    for (const [body, data] of cases) {
+      resident.respondWith(() => JSON.stringify({ ok: true, data }) + '\n');
+      await refused(await api.send(body), 503, 'unavailable');
+    }
+    resident.respondWith(() => JSON.stringify({ ok: false, error: 'forbidden', message: ACTIVATE.key }) + '\n');
+    await refused(await api.send(UNLOCK), 503, 'unavailable');
+    assert.equal(resident.connections(), cases.length + 1);
+  } finally { await api.http.close(); await resident.close(); }
+});
+
+test('activation requires a private token file and all operations require a protected socket', async () => {
   const resident = await fixture();
   const config = { ...resident.config };
   const api = handler(config);
   try {
     await chmod(config.tokenFile, 0o640);
-    await refused(await api.send(), 503, 'unavailable');
+    await refused(await api.send(ACTIVATE), 503, 'unavailable');
     await chmod(config.tokenFile, 0o600);
     await writeFile(config.tokenFile, TOKEN + '\n\n');
-    await refused(await api.send(), 503, 'unavailable');
+    await refused(await api.send(ACTIVATE), 503, 'unavailable');
     await writeFile(config.tokenFile, TOKEN + '\n');
     const symlinkPath = join(resident.directory, 'link');
     await symlink(config.tokenFile, symlinkPath);
     config.tokenFile = symlinkPath;
-    await refused(await api.send(), 503, 'unavailable');
+    await refused(await api.send(ACTIVATE), 503, 'unavailable');
     config.tokenFile = resident.config.tokenFile;
     const wrongUid = config.uid + 1;
     config.uid = wrongUid;
-    await refused(await api.send(), 503, 'unavailable');
+    await refused(await api.send(UNLOCK), 503, 'unavailable');
     config.uid = resident.config.uid;
     await chmod(config.socket, 0o666);
+    await refused(await api.send(STATUS), 503, 'unavailable');
     await refused(await api.send(), 503, 'unavailable');
     assert.equal(resident.connections(), 0);
   } finally { await api.http.close(); await resident.close(); }

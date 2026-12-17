@@ -46,8 +46,13 @@ export const secretName = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** Shape of the owner token accepted by Hub. */
 export const ownerToken = /^[a-f0-9]{64}$/;
 
+/** Validates exact lowercase hexadecimal encoding of 32 bytes. */
+export function isHex32(value: unknown): value is string {
+  return typeof value === 'string' && value.length === 64 && ownerToken.test(value);
+}
+
 /** Checks exact fields before allowing data into view state. */
-function record(value: unknown, fields: string): value is Record<string, unknown> {
+export function record(value: unknown, fields: string): value is Record<string, unknown> {
   const keys = fields.split(' ');
   return typeof value === 'object' && value !== null && Object.keys(value).length === keys.length
     && keys.every(key => Object.hasOwn(value, key));
@@ -123,14 +128,28 @@ export function sendSecret(token: string, request: { op: 'audit' }, signal: Abor
 export function sendSecret(token: string, request: SecretMutation, signal: AbortSignal): Promise<{ name: string }>;
 /** Sends one guarded same-origin request, treating any 401 or 403 as an access refusal. */
 export async function sendSecret(token: string, request: OwnerRequest, signal: AbortSignal) {
-  if (!ownerToken.test(token)) throw new SecretsError('unauthorized');
+  if (!isHex32(token)) throw new SecretsError('unauthorized');
   if (!['list', 'audit', 'put', 'rotate', 'grant', 'revoke'].includes(request.op)) throw new SecretsError('invalid_request');
+  const data = await postSecrets(request, token, signal);
+  if (request.op === 'list') {
+    if (Array.isArray(data) && data.every(metadata)) return data;
+  } else if (request.op === 'audit') {
+    if (Array.isArray(data) && data.every(audit)) return data;
+  } else if (record(data, 'name') && data.name === request.name) {
+    return { name: request.name };
+  }
+  throw new SecretsError('invalid_reply');
+}
+
+/** Shares transport and envelope validation across owner and lifecycle clients. */
+export async function postSecrets(request: object, token: string | null, signal: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch('/api/v1/secrets', {
       method: 'POST', mode: 'same-origin', credentials: 'same-origin',
       cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json', 'X-Secrets-Token': token },
+      headers: token === null ? { 'Content-Type': 'application/json' }
+        : { 'Content-Type': 'application/json', 'X-Secrets-Token': token },
       body: JSON.stringify(request),
       signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
     });
@@ -147,14 +166,7 @@ export async function sendSecret(token: string, request: OwnerRequest, signal: A
     if (response.status === errorStatus[code]) throw new SecretsError(code);
   }
   if (response.status === 200 && record(reply, 'ok data') && reply.ok === true) {
-    const { data } = reply;
-    if (request.op === 'list') {
-      if (Array.isArray(data) && data.every(metadata)) return data;
-    } else if (request.op === 'audit') {
-      if (Array.isArray(data) && data.every(audit)) return data;
-    } else if (record(data, 'name') && data.name === request.name) {
-      return { name: request.name };
-    }
+    return reply.data;
   }
   throw new SecretsError('invalid_reply');
 }

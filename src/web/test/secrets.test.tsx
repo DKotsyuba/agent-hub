@@ -209,7 +209,7 @@ test('protected endpoint validation requires public DNS HTTPS syntax without mak
   }
 });
 
-test('deep-link view remains locked and fixture mode offers no credential entry', () => {
+test('deep-link view checks mode before offering credentials and fixtures stay isolated', () => {
   const query = new URLSearchParams('name=EXAMPLE');
   /** Renders the initial route under a chosen preference without contacting Hub. */
   const render = (mode: 'live' | 'fixture', locale = 'en') => {
@@ -219,13 +219,8 @@ test('deep-link view remains locked and fixture mode offers no credential entry'
     return renderToStaticMarkup(<LocaleProvider><Secrets mode={mode} query={query} back={() => {}} /></LocaleProvider>);
   };
   const locked = render('live');
-  assert.match(locked, /type="password"/);
-  assert.match(locked, /autoComplete="off"/i);
-  assert.match(locked, /cat ~\/\.config\/agent-secrets\/hub\.token/);
-  assert.match(locked, /remembers a verified token in this tab/);
-  assert.doesNotMatch(locked, /EXAMPLE|Rotate value|Revoke secret/);
-  assert.doesNotMatch(render('fixture'), /type="password"/);
-  const russian = render('live', 'ru');
-  assert.match(russian, /Токен владельца/);
-  assert.match(russian, /в этой вкладке/);
+  assert.match(locked, /Check vault status/);
+  assert.doesNotMatch(locked, /type="password"|EXAMPLE|Rotate value|Revoke secret/);
+  assert.doesNotMatch(render('fixture'), /type="password"|Check vault status/);
+  assert.match(render('live', 'ru'), /Проверить состояние хранилища/);
 });

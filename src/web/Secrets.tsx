@@ -7,14 +7,17 @@ import { Input } from '../components/ui/input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { Link, useWebText } from './ui';
 import {
-  type SecretAudit, type SecretError, type SecretMetadata, type SecretMutation, SecretsError,
-  ownerToken, secretName, sendSecret, secretGrants, validSecretValue, validSecretDestination,
+  type SecretAudit, type SecretMetadata, type SecretMutation, SecretsError,
+  isHex32, secretName, sendSecret, secretGrants, validSecretValue, validSecretDestination,
 } from './secrets-client';
-import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from './secrets-session';
+import { forgetSecretsTabToken, readSecretsTabToken, rememberSecretsTabToken, revalidateSecretsTab, verifySecretsTabToken } from './secrets-session';
+import { VaultAccess, VaultLock, VaultUnlock, type VaultFailure, type VaultRun } from './SecretsVault';
+import { sendVault, type VaultOwnerRequest, type VaultStatus } from './secrets-vault-client';
+import { PasskeyError } from './secrets-passkey';
 import './secrets.css';
 
 /** Maps fixed error codes to owner-facing instructions. */
-const errors: Record<SecretError, string> = {
+const errors: Record<VaultFailure, string> = {
   unauthorized: 'Hub rejected the owner token.',
   forbidden: 'Agent Secrets denied this operation.',
   invalid_request: 'Agent Secrets rejected the submitted fields.',
@@ -25,6 +28,10 @@ const errors: Record<SecretError, string> = {
   unavailable: 'Agent Secrets is unavailable or has not been configured.',
   offline: 'Hub is offline or did not respond in time.',
   invalid_reply: 'Hub returned an unexpected response.',
+  passkey_unavailable: 'Passkeys need HTTPS or localhost and a browser and authenticator that support WebAuthn PRF.',
+  passkey_cancelled: 'The browser did not complete the passkey prompt. Try again.',
+  passkey_selection: 'You selected a different passkey. Select the newly created passkey shown above.',
+  passkey_prf: 'This passkey did not return a consistent PRF result. Try a different passkey or authenticator.',
 };
 
 /** Localized operation names. Other producer strings stay out of the audit table. */
@@ -246,13 +253,16 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   const proof = useRef('');
   const password = useRef<HTMLInputElement>(null);
   const current = useRef<AbortController | null>(null);
+  const visibilityCheck = useRef<AbortController | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const focusUnlock = useRef(false);
   const [rows, setRows] = useState<SecretMetadata[] | null>(null);
   const [audit, setAudit] = useState<SecretAudit[] | null>(null);
+  const [status, setStatus] = useState<VaultStatus | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const [remembered, setRemembered] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [visibilityFailed, setVisibilityFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -261,9 +271,16 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   const historyView = query.get('view') === 'audit';
   const item = !historyView && rows?.find(row => row.name === selected);
 
-  /** Invalidates this mount's active request and in-memory proof. */
+  /** Aborts an idle visibility read before user work starts or the page exits. */
+  function cancelVisibilityCheck() {
+    visibilityCheck.current?.abort();
+    visibilityCheck.current = null;
+  }
+
+  /** Invalidates this mount's active requests and in-memory proof. */
   function cancel() {
     proof.current = '';
+    cancelVisibilityCheck();
     current.current?.abort();
     current.current = null;
   }
@@ -276,26 +293,47 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     setRows(null);
     setAudit(null);
     setBusy(false);
+    setVisibilityFailed(false);
     setSaved(false);
     setUncertain(false);
     setNeedsRefresh(false);
     setError(message);
     setRemembered(false);
+    setStatus(null);
     setUnlocked(false);
   }
 
-  /** Reopens the view only after checking the cached credential with Hub. */
-  const restore = useEffectEvent(() => {
-    const token = readSecretsTabToken();
-    if (token === null) return;
-    setRemembered(true);
-    validate(token);
-  });
+  /** Reopens the view only after checking mode and any cached credential with Hub. */
+  const restore = useEffectEvent(() => checkStatus());
 
   /** Clears rendered data before the browser can freeze this document for back/forward. */
   const hide = useEffectEvent(() => {
     focusUnlock.current = false;
     flushSync(() => reset(false));
+  });
+
+  /** Checks an idle, visible tab without taking over focus or touching any valid drafts. */
+  const checkVisible = useEffectEvent(() => {
+    if (document.visibilityState !== 'visible' || !unlocked || !status || !proof.current
+        || current.current || visibilityCheck.current) return;
+    const controller = new AbortController();
+    visibilityCheck.current = controller;
+    void revalidateSecretsTab(status.mode, proof.current, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setVisibilityFailed(false);
+      if (result === 'valid') return;
+      focusUnlock.current = true;
+      if (result === 'expired') {
+        reset(true, 'Your vault session ended. Check vault status to sign in again.');
+      } else {
+        reset(true);
+        setStatus(result);
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setVisibilityFailed(true);
+    }).finally(() => {
+      if (visibilityCheck.current === controller) visibilityCheck.current = null;
+    });
   });
 
   // Cancel at unmount commit, before a pending validation can store a late result.
@@ -305,9 +343,13 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     const show = (event: PageTransitionEvent) => { if (event.persisted) restore(); };
     /** Clears the rendered view on page exit while preserving the tab credential. */
     const pageHide = () => hide();
+    /** Checks access when a previously hidden or backgrounded tab becomes visible. */
+    const visible = () => checkVisible();
+    document.addEventListener('visibilitychange', visible);
     window.addEventListener('pagehide', pageHide);
     window.addEventListener('pageshow', show);
     return () => {
+      document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('pagehide', pageHide);
       window.removeEventListener('pageshow', show);
       cancel();
@@ -316,32 +358,35 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
 
   useEffect(() => {
     if (focusUnlock.current && !busy) {
-      root.current?.querySelector<HTMLElement>(unlocked ? '[data-secrets-lock]' : '[data-secrets-token]')?.focus();
+      const target = unlocked ? '[data-secrets-lock]' : '[data-secrets-entry]:not(:disabled)';
+      const recovery = !unlocked && root.current?.querySelector<HTMLElement>('[data-secrets-recovery]:not(:disabled)');
+      (recovery || root.current?.querySelector<HTMLElement>(target))?.focus();
       focusUnlock.current = false;
     }
-  }, [unlocked, busy, remembered]);
+  }, [unlocked, busy, remembered, status]);
 
   useEffect(() => {
     if (unlocked && selected) root.current?.querySelector<HTMLElement>('[data-secrets-detail]')?.focus();
   }, [unlocked, selected]);
 
-  /** Runs one UI operation. Aborted or obsolete results have no effect. */
-  function run(work: (request: AbortController) => Promise<void>, onError?: (code: SecretError) => void): boolean {
+  /** Runs one operation and ignores results after cancellation or view exit. */
+  const run: VaultRun = (work, onError) => {
     if (current.current) return false;
+    cancelVisibilityCheck();
     const controller = new AbortController();
     current.current = controller;
     setBusy(true);
     setError(null);
     setSaved(false);
-    void work(controller).catch((failure: unknown) => {
+    void work(controller.signal).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
-      const code = failure instanceof SecretsError ? failure.code : 'invalid_reply';
+      const code = failure instanceof SecretsError || failure instanceof PasskeyError ? failure.code : 'invalid_reply';
+      if (onError?.(code)) return;
       if (code === 'unauthorized' || code === 'forbidden') {
         focusUnlock.current = true;
-        reset(true, errors[code]);
+        reset(true, status?.mode === 'passkey' ? 'Your vault session ended. Check vault status to sign in again.' : errors[code]);
       } else {
         setError(errors[code]);
-        onError?.(code);
       }
     }).finally(() => {
       if (current.current !== controller) return;
@@ -349,47 +394,157 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       setBusy(false);
     });
     return true;
+  };
+
+  /** Checks the credential before revealing metadata or enabling owner actions. */
+  async function validate(token: string, signal: AbortSignal, focus = false) {
+    const list = await verifySecretsTabToken(token, signal);
+    if (list === null) return;
+    proof.current = token;
+    focusUnlock.current = focus && (!selected || historyView);
+    setRows(list);
+    setUnlocked(true);
   }
 
-  /** Checks the token before revealing metadata or enabling owner actions. */
-  function validate(token: string, focus = false) {
-    run(async controller => {
-      const list = await verifySecretsTabToken(token, controller.signal);
-      if (list === null || controller.signal.aborted) return;
-      proof.current = token;
-      focusUnlock.current = focus && (!selected || historyView);
-      setRows(list);
-      setUnlocked(true);
+  /** Restores the public status, then verifies a saved session if the vault is available. */
+  function checkStatus(focus = false) {
+    run(async signal => {
+      const currentStatus = await sendVault({ op: 'vault_status' }, signal);
+      if (signal.aborted) return;
+      setStatus(currentStatus);
+      focusUnlock.current = focus;
+      if (currentStatus.mode === 'passkey' && currentStatus.locked) {
+        proof.current = '';
+        forgetSecretsTabToken();
+        setRemembered(false);
+        return;
+      }
+      const token = proof.current || readSecretsTabToken();
+      setRemembered(token !== null);
+      if (token === null) return;
+      try {
+        await validate(token, signal, focus);
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (!(failure instanceof SecretsError) || !['unauthorized', 'forbidden'].includes(failure.code)) throw failure;
+        proof.current = '';
+        forgetSecretsTabToken();
+        setRemembered(false);
+        setError(currentStatus.mode === 'passkey' ? 'Your vault session ended. Sign in again.' : errors[failure.code]);
+      }
     });
   }
 
-  /** Takes a submitted draft and starts validation if its format is valid. */
+  /** Takes a submitted legacy token and checks its format before sending it. */
   function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const token = takePassword(password.current).trim();
-    if (!ownerToken.test(token)) {
+    if (!isHex32(token)) {
       setError('Enter the 64-character lowercase hexadecimal owner token.');
       password.current?.focus();
       return;
     }
-    validate(token, true);
+    run(signal => validate(token, signal, true), code => {
+      if (code !== 'unauthorized' && code !== 'forbidden') return false;
+      setError(errors[code]);
+      focusUnlock.current = true;
+      return true;
+    });
   }
 
-  /** Forgets the credential and returns focus to the locked form. */
-  function lock() {
+  /** Accepts a newly issued opaque session even if inventory is temporarily unavailable. */
+  async function acceptSession(session: string, signal: AbortSignal) {
+    if (signal.aborted) return;
+    proof.current = session;
+    rememberSecretsTabToken(session);
+    setRemembered(true);
+    setStatus({ mode: 'passkey', locked: false });
+    try {
+      await validate(session, signal, true);
+    } catch (failure) {
+      if (signal.aborted) return;
+      if (failure instanceof SecretsError && ['unauthorized', 'forbidden'].includes(failure.code)) {
+        reset(true, 'Your vault session ended. Check vault status to sign in again.');
+        focusUnlock.current = true;
+      } else {
+        setError(failure instanceof SecretsError ? errors[failure.code] : errors.invalid_reply);
+      }
+    }
+  }
+
+  /** Gets key material from a native prompt or recovery entry, then unlocks once. */
+  function unlockVault(getKey: (signal: AbortSignal) => Promise<string>) {
+    run(async signal => {
+      const key = await getKey(signal);
+      if (signal.aborted) return;
+      const { session } = await sendVault({ op: 'vault_unlock', key }, signal);
+      await acceptSession(session, signal);
+    }, code => {
+      focusUnlock.current = true;
+      if (code !== 'unauthorized' && code !== 'forbidden') return false;
+      setError('The vault rejected that passkey or recovery code. Try another saved credential.');
+      return true;
+    });
+  }
+
+  /** Trades the verified legacy token for a session, requiring a fresh status read after any ambiguous result. */
+  async function activate(request: Extract<VaultOwnerRequest, { op: 'vault_activate' }>, signal: AbortSignal) {
+    try {
+      forgetSecretsTabToken();
+      const { session } = await sendVault(request, signal, proof.current);
+      if (signal.aborted) return;
+      // The legacy UI and its drafts must be discarded even if the following list read fails.
+      proof.current = '';
+      setUnlocked(false);
+      setRows(null);
+      setAudit(null);
+      setUncertain(false);
+      setNeedsRefresh(false);
+      await acceptSession(session, signal);
+    } catch {
+      if (signal.aborted) return;
+      reset(true, 'Passkey setup could not be confirmed. Keep the saved recovery code and check vault status before continuing.');
+      focusUnlock.current = true;
+    }
+  }
+
+  /** Forgets the legacy token locally, or ends the current vault session with a single request. */
+  function endSession(everyone = false) {
     focusUnlock.current = true;
-    reset(true);
+    if (status?.mode === 'legacy') {
+      reset(true);
+      setStatus(status);
+      return;
+    }
+    const token = proof.current || readSecretsTabToken();
+    const ended = { mode: 'passkey', locked: everyone } as const;
+    if (token === null) {
+      reset(true);
+      return;
+    }
+    run(async signal => {
+      forgetSecretsTabToken();
+      await sendVault({ op: everyone ? 'vault_lock' : 'vault_logout' }, signal, token);
+      if (signal.aborted) return;
+      reset(true);
+      setStatus(ended);
+    }, code => {
+      reset(true, code === 'unauthorized' || code === 'forbidden'
+        ? 'Your vault session ended. Check vault status to sign in again.'
+        : 'Hub could not confirm the change. Check vault status before continuing.');
+      return true;
+    });
   }
 
   /** Updates only the requested read view, allowing recovery after a failed mutation. */
   function refresh(history: boolean) {
-    run(async controller => {
+    run(async signal => {
       if (history) {
-        const records = await sendSecret(proof.current, { op: 'audit' }, controller.signal);
-        if (!controller.signal.aborted) setAudit(records);
+        const records = await sendSecret(proof.current, { op: 'audit' }, signal);
+        if (!signal.aborted) setAudit(records);
       } else {
-        const list = await sendSecret(proof.current, { op: 'list' }, controller.signal);
-        if (controller.signal.aborted) return;
+        const list = await sendSecret(proof.current, { op: 'list' }, signal);
+        if (signal.aborted) return;
         setRows(list);
         setNeedsRefresh(false);
         setUncertain(false);
@@ -401,18 +556,18 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   function mutate(request: SecretMutation): boolean {
     if (!proof.current || needsRefresh) return false;
     let applied = false;
-    return run(async controller => {
-      const result = sendSecret(proof.current, request, controller.signal);
+    return run(async signal => {
+      const result = sendSecret(proof.current, request, signal);
       if ('value' in request) request.value = '';
       await result;
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       applied = true;
       setSaved(true);
       setNeedsRefresh(true);
       setAudit(null);
       if (request.op === 'revoke') setRows(list => list?.filter(row => row.name !== request.name) ?? null);
-      const list = await sendSecret(proof.current, { op: 'list' }, controller.signal);
-      if (controller.signal.aborted) return;
+      const list = await sendSecret(proof.current, { op: 'list' }, signal);
+      if (signal.aborted) return;
       setRows(list);
       setNeedsRefresh(false);
     }, code => {
@@ -431,26 +586,44 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       {error && label(error)}{error && uncertain && ' '}
       {uncertain && label('Outcome unknown. Refresh the list or history before submitting another change.')}
     </p>}
+    {visibilityFailed && <p className="web-warning" role="status">{label('Hub could not recheck this tab’s access. Try again when the connection is available.')}</p>}
     <div className={unlocked ? 'secrets-feedback' : 'sr-only'} role="status">{busy ? label('Working…') : saved ? label('Changes saved.') : ''}</div>
     {!unlocked ? <section className="secrets-card secrets-unlock" aria-labelledby="secrets-unlock-title">
       <div className="secrets-card-heading"><KeyRound size={20} aria-hidden="true" /><h2 id="secrets-unlock-title">{label('Unlock Secrets')}</h2></div>
-      <p className="web-muted">{label('On Dobi, run this command as the owner to get the access token.')}</p>
-      <code className="secrets-command">cat ~/.config/agent-secrets/hub.token</code>
-      <p className="web-muted">{label('Hub remembers a verified token in this tab when browser storage is available. Use Lock to forget it.')}</p>
-      <form className="secrets-form" autoComplete="off" onSubmit={unlock}>
-        <Field title={label('Owner token')}><Input ref={password} data-secrets-token {...passwordProps} maxLength={64} disabled={busy} /></Field>
-        <Button type="submit" disabled={busy}>{label(busy ? 'Working…' : 'Unlock')}</Button>
-        {remembered && <Button type="button" variant="outline" onClick={lock}>{label('Lock')}</Button>}
-      </form>
+      {!status ? <>
+        <p className="web-muted">{label(busy ? 'Checking vault status…' : 'Check vault status to continue.')}</p>
+        {!busy && <Button data-secrets-entry type="button" onClick={() => checkStatus(true)}>{label('Check vault status')}</Button>}
+      </> : remembered ? <>
+        <p className="web-muted">{label(busy ? 'Checking saved access…' : 'Hub could not verify the access saved in this tab.')}</p>
+        {!busy && <div className="secrets-actions">
+          <Button data-secrets-entry type="button" onClick={() => checkStatus(true)}>{label('Check vault status')}</Button>
+          <Button type="button" variant="outline" onClick={() => endSession()}>{label(status.mode === 'legacy' ? 'Lock' : 'Sign out of this tab')}</Button>
+        </div>}
+      </> : status.mode === 'passkey' ? <VaultUnlock locked={status.locked} busy={busy} unlock={unlockVault} /> : <>
+        <p className="web-muted">{label('On Dobi, run this command as the owner to get the access token.')}</p>
+        <code className="secrets-command">cat ~/.config/agent-secrets/hub.token</code>
+        <p className="web-muted">{label('Hub remembers a verified token in this tab when browser storage is available. Use Lock to forget it.')}</p>
+        <form className="secrets-form" autoComplete="off" onSubmit={unlock}>
+          <Field title={label('Owner token')}><Input ref={password} data-secrets-entry {...passwordProps} maxLength={64} disabled={busy} /></Field>
+          <Button type="submit" disabled={busy}>{label(busy ? 'Working…' : 'Unlock')}</Button>
+        </form>
+      </>}
     </section> : <>
       <div className="secrets-toolbar">
         <nav className="secrets-views" aria-label={label('Secrets')}>
           <Link href="/secrets" aria-current={!historyView ? 'page' : undefined}><KeyRound size={16} aria-hidden="true" />{label('Stored secrets')}</Link>
           <Link href="/secrets?view=audit" aria-current={historyView ? 'page' : undefined}><History size={16} aria-hidden="true" />{label('Usage history')}</Link>
         </nav>
-        <Button data-secrets-lock type="button" variant="outline" onClick={lock}>
-          <Lock size={16} aria-hidden="true" />{label('Lock')}
-        </Button>
+        <div className="secrets-actions">
+          <VaultAccess key={status?.mode} legacy={status?.mode === 'legacy'} busy={busy} run={run}
+            load={async signal => (await sendVault({ op: 'vault_keys' }, signal, proof.current)).ids}
+            change={async (request, signal) => { await sendVault(request, signal, proof.current); }}
+            activate={activate} />
+          <Button data-secrets-lock type="button" variant="outline" disabled={busy && status?.mode === 'passkey'} onClick={() => endSession()}>
+            <Lock size={16} aria-hidden="true" />{label(status?.mode === 'legacy' ? 'Lock' : 'Sign out of this tab')}
+          </Button>
+          {status?.mode === 'passkey' && <VaultLock busy={busy} lock={() => endSession(true)} />}
+        </div>
       </div>
       {historyView ? <section className="secrets-card" aria-labelledby="secrets-audit-title">
         <div className="secrets-card-heading">
