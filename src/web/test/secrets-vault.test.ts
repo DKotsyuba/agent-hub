@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { confirmVaultPasskey, createVaultPasskey, readVaultPasskey } from '../secrets-passkey';
 import { revalidateSecretsTab } from '../secrets-session';
-import { sendVault, type VaultChange } from '../secrets-vault-client';
+import { normalizePairingCode, sendVault, type VaultChange } from '../secrets-vault-client';
+import { VaultSetupAttempt } from '../secrets-vault-setup';
 
 const token = 'a'.repeat(64);
 const key = 'b'.repeat(64);
 const recovery = 'c'.repeat(64);
 const id = 'd'.repeat(64);
+const pairingCode = '0a1b2c3d4e5f6789';
+const ticket = 'e'.repeat(64);
 
 test('vault operations use exact same-origin bodies and omit proof for public operations', async context => {
   const calls: RequestInit[] = [];
@@ -74,6 +77,57 @@ test('vault rejects unsafe fields and unsuccessful or malformed responses withou
   await assert.rejects(sendVault({ op: 'vault_unlock', key }, signal), { message: 'forbidden' });
   await assert.rejects(sendVault({ op: 'vault_status' }, signal), { message: 'forbidden' });
   assert.equal(fetch.mock.callCount(), 7);
+});
+
+test('one-time setup uses the canonical code without a header and the ticket only for setup', async context => {
+  const calls: RequestInit[] = [];
+  const replies = [{ mode: 'uninitialized', locked: true }, { ticket, expires_in: 900 }, { session: token }];
+  context.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
+    assert.equal(path, '/api/v1/secrets');
+    calls.push(init);
+    return Response.json({ ok: true, data: replies.shift() });
+  });
+  const signal = new AbortController().signal;
+  const code = normalizePairingCode(' 0A1B-2c3d\n4E5F - 6789 ');
+  assert.equal(code, pairingCode);
+  assert.deepEqual(await sendVault({ op: 'vault_status' }, signal), { mode: 'uninitialized', locked: true });
+  const pair = await sendVault({ op: 'vault_pair', code: pairingCode }, signal);
+  assert.deepEqual(pair, { ticket, expires_in: 900 });
+  assert.deepEqual(await sendVault({ op: 'vault_setup', id, key, recovery }, signal, pair.ticket), { session: token });
+  assert.deepEqual(calls.map(call => JSON.parse(String(call.body))), [
+    { op: 'vault_status' }, { op: 'vault_pair', code: pairingCode }, { op: 'vault_setup', id, key, recovery },
+  ]);
+  assert.deepEqual(calls.map(call => new Headers(call.headers).get('X-Secrets-Token')), [null, null, ticket]);
+  assert.ok(calls.every(call => call.method === 'POST' && call.mode === 'same-origin'
+    && call.cache === 'no-store' && call.referrerPolicy === 'strict-origin'));
+});
+
+test('invalid, refused, or ambiguous pairing and setup cannot produce proof or cause a retry', async context => {
+  for (const value of ['', '0a1b_2c3d_4e5f_6789', '0a1b-2c3d-4e5f-678g', `${pairingCode}0`]) {
+    assert.equal(normalizePairingCode(value), null);
+  }
+  const replies = [
+    Response.json({ ok: true, data: { ticket, expires_in: 901 } }),
+    Response.json({ ok: true, data: { ticket: ticket.toUpperCase(), expires_in: 900 } }),
+    Response.json({ ok: true, data: { ticket, expires_in: 900, code: pairingCode } }),
+    new Response(null, { status: 403 }),
+    new Response(null, { status: 403 }),
+    Response.json({ ok: true, data: { session: token, ticket } }),
+  ];
+  const fetch = context.mock.method(globalThis, 'fetch', async () => replies.shift());
+  const signal = new AbortController().signal;
+  const setup = { op: 'vault_setup', id, key, recovery } as const;
+  const pair = { op: 'vault_pair', code: pairingCode } as const;
+  await assert.rejects(sendVault({ op: 'vault_pair', code: `${pairingCode}\n` }, signal), { message: 'invalid_request' });
+  await assert.rejects(sendVault(setup, signal, 'missing'), { message: 'unauthorized' });
+  const nested = { ...setup, ticket };
+  await assert.rejects(sendVault(nested, signal, ticket), { message: 'invalid_request' });
+  assert.equal(fetch.mock.callCount(), 0);
+  for (let i = 0; i < 3; i += 1) await assert.rejects(sendVault(pair, signal), { message: 'invalid_reply' });
+  await assert.rejects(sendVault(pair, signal), { message: 'forbidden' });
+  await assert.rejects(sendVault(setup, signal, ticket), { message: 'forbidden' });
+  await assert.rejects(sendVault(setup, signal, ticket), { message: 'invalid_reply' });
+  assert.equal(fetch.mock.callCount(), 6);
 });
 
 /** Temporarily exposes native API stand-ins without using an authenticator or contacting Hub. */
@@ -229,4 +283,23 @@ test('dismissing a pending discoverable prompt cannot finish enrollment with a l
   controller.abort();
   reply(new TestCredential(undefined, new Uint8Array(32).fill(42).buffer));
   await assert.rejects(verification, { name: 'AbortError' });
+});
+
+test('expiry aborts pending pre-submit verification and leaves a sent setup in flight', async context => {
+  let reply!: (credential: unknown) => void;
+  const { TestCredential } = mockAuthenticator(context, () => new Promise(resolve => { reply = resolve; }));
+  const waiting = new VaultSetupAttempt(ticket, 1000);
+  const verification = confirmVaultPasskey(waiting.signal, { id, key });
+  assert.equal(waiting.takeTicket(1000), null);
+  waiting.abandon();
+  assert.equal(waiting.signal.aborted, true);
+  assert.equal(waiting.takeTicket(999), null);
+  reply(new TestCredential(undefined, new Uint8Array(32).fill(42).buffer));
+  await assert.rejects(verification, { name: 'AbortError' });
+
+  const sent = new VaultSetupAttempt(ticket, 1000);
+  assert.equal(sent.takeTicket(999), ticket);
+  sent.abandon();
+  assert.equal(sent.signal.aborted, false);
+  assert.equal(sent.takeTicket(999), null);
 });

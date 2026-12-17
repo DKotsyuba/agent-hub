@@ -269,12 +269,13 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       try {
         input = secretsRequest(await actionJson(request, SECRETS_FRAME_LIMIT - 1, new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })));
       } catch { return secretsFailure('invalid_request'); }
-      const prepared = await prepareSecretsFrame(config, input, request.headers.get(SECRETS_TOKEN_HEADER));
+      const proof = request.headers.get(SECRETS_TOKEN_HEADER);
+      const prepared = await prepareSecretsFrame(config, input, proof);
       if ('error' in prepared) return secretsFailure(prepared.error);
       let reply: unknown;
       try { reply = await exchangeSecrets(config, prepared.frame, AbortSignal.any([request.signal, shutdown.signal])); }
       catch { /* Missing producer replies use the fixed unavailable error, with no retry. */ }
-      const result = decodeSecretsReply(input, reply);
+      const result = decodeSecretsReply(input, reply, proof);
       if (input.op !== 'list' && input.op !== 'audit' && input.op !== 'vault_status' && input.op !== 'vault_keys') {
         console.error(JSON.stringify({ event: 'secrets_management', op: input.op, outcome: result.ok ? 'ok' : result.error }));
       }

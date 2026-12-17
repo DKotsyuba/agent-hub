@@ -15,6 +15,9 @@ const SESSION = 'b'.repeat(64);
 const ACTIVATE = { op: 'vault_activate', id: 'c'.repeat(64), key: 'd'.repeat(64), recovery: 'e'.repeat(64) };
 const UNLOCK = { op: 'vault_unlock', key: ACTIVATE.key };
 const STATUS = { op: 'vault_status' };
+const PAIR = { op: 'vault_pair', code: 'abcdef0123456789' };
+const SETUP = { ...ACTIVATE, op: 'vault_setup' };
+const TICKET = 'f'.repeat(64);
 const KEYS = { op: 'vault_keys' };
 const ORIGIN = 'https://hub.example.test';
 const METADATA = {
@@ -125,7 +128,7 @@ test('the guard refuses bad origin, proof, fields, contents and framing before a
   try {
     const badOrigins: Record<string, string | null>[] = [{ origin: null }, { origin: 'https://elsewhere.test' }, { 'sec-fetch-site': 'same-site' }];
     for (const headers of badOrigins) {
-      for (const body of [LIST, STATUS, UNLOCK, ACTIVATE, KEYS]) {
+      for (const body of [LIST, STATUS, UNLOCK, ACTIVATE, KEYS, PAIR, SETUP]) {
         await refused(await api.send(body, { headers }), 403, 'forbidden');
       }
     }
@@ -162,6 +165,86 @@ test('the guard refuses bad origin, proof, fields, contents and framing before a
     await refused(await api.send(LIST, { body: new Uint8Array([0xff]) }), 400, 'invalid_request');
     await refused(await api.send(LIST, { body: ' '.repeat(SECRETS_FRAME_LIMIT) }), 400, 'invalid_request');
     assert.equal(resident.connections(), 0);
+  } finally { await api.http.close(); await resident.close(); }
+});
+
+test('onboarding without a token file sends exact frames and returns uncached proof envelopes', async () => {
+  const resident = await fixture();
+  await rm(resident.config.tokenFile);
+  const api = handler({ socket: resident.config.socket, uid: resident.config.uid });
+  const log = console.error;
+  const lines: string[] = [];
+  console.error = (line: string) => { lines.push(line); };
+  try {
+    for (const [body, proof, data] of [
+      [STATUS, null, { mode: 'uninitialized', locked: true }],
+      [PAIR, null, { ticket: TICKET, expires_in: 900 }],
+      [SETUP, TICKET, { session: SESSION }],
+    ] as const) {
+      const expected = { ok: true, data };
+      resident.respondWith(() => JSON.stringify(expected) + '\n');
+      const response = await api.send(body, { headers: { [SECRETS_TOKEN_HEADER]: proof } });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(API_RESPONSES.secrets(await response.json()), expected);
+    }
+    resident.respondWith(() => '{"ok":false,"error":"forbidden"}\n');
+    await refused(await api.send(LIST, { headers: { [SECRETS_TOKEN_HEADER]: TICKET } }), 403, 'forbidden');
+    await refused(await api.send(PAIR, { headers: { [SECRETS_TOKEN_HEADER]: null } }), 403, 'forbidden');
+    await refused(await api.send(SETUP, { headers: { [SECRETS_TOKEN_HEADER]: TICKET } }), 403, 'forbidden');
+    assert.deepEqual(resident.requests, [
+      STATUS, PAIR, { ...SETUP, ticket: TICKET }, { op: 'hub', session: TICKET, request: LIST }, PAIR, { ...SETUP, ticket: TICKET },
+    ]);
+    assert.equal(resident.connections(), resident.requests.length);
+    assert.deepEqual(lines.map(line => JSON.parse(line)), [
+      { event: 'secrets_management', op: PAIR.op, outcome: 'ok' },
+      { event: 'secrets_management', op: SETUP.op, outcome: 'ok' },
+      { event: 'secrets_management', op: PAIR.op, outcome: 'forbidden' },
+      { event: 'secrets_management', op: SETUP.op, outcome: 'forbidden' },
+    ]);
+  } finally { console.error = log; await api.http.close(); await resident.close(); }
+});
+
+test('onboarding rejects issuance, forged bodies, and proof aliases before connecting', async () => {
+  const resident = await fixture();
+  const api = handler(resident.config);
+  try {
+    await refused(await api.send({ op: 'vault_init' }, { method: 'GET' }), 405, 'invalid_request');
+    await refused(await api.send(PAIR), 400, 'invalid_request');
+    await refused(await api.send(SETUP, { headers: { [SECRETS_TOKEN_HEADER]: null } }), 403, 'forbidden');
+    for (const proof of [TICKET.toUpperCase(), TICKET + ', ' + TICKET]) {
+      await refused(await api.send(SETUP, { headers: { [SECRETS_TOKEN_HEADER]: proof } }), 400, 'invalid_request');
+    }
+    for (const body of [
+      { op: 'vault_init' }, { op: 'hub', request: { op: 'vault_init' }, session: null },
+      { op: 'hub', request: PAIR, session: null }, { op: 'hub', request: SETUP, session: TICKET },
+      { ...PAIR, code: PAIR.code.toUpperCase() }, { ...PAIR, code: PAIR.code + '\n' },
+      { ...PAIR, code: TICKET }, { ...PAIR, session: TICKET },
+      { ...SETUP, code: PAIR.code }, { ...SETUP, ticket: TICKET }, { ...SETUP, session: TICKET },
+      { ...SETUP, id: TICKET }, { ...SETUP, key: TICKET }, { ...SETUP, recovery: TICKET },
+      { ...SETUP, recovery: SETUP.key },
+    ]) await refused(await api.send(body, { headers: { [SECRETS_TOKEN_HEADER]: body.op === PAIR.op ? null : TICKET } }), 400, 'invalid_request');
+    assert.equal(resident.connections(), 0);
+  } finally { await api.http.close(); await resident.close(); }
+});
+
+test('onboarding rejects forged producer replies and echoed proofs', async () => {
+  const resident = await fixture();
+  const api = handler(resident.config);
+  try {
+    const cases = [
+      [PAIR, null, { session: SESSION }], [PAIR, null, { ticket: TICKET, expires_in: 901 }],
+      [PAIR, null, { ticket: TICKET.toUpperCase(), expires_in: 900 }],
+      [PAIR, null, { ticket: TICKET, expires_in: 900, code: PAIR.code }],
+      [SETUP, TICKET, { ticket: TICKET, expires_in: 900 }],
+      [SETUP, TICKET, { session: SESSION, ticket: TICKET }],
+      ...[SETUP.id, SETUP.key, SETUP.recovery, TICKET].map(session => [SETUP, TICKET, { session }] as const),
+    ] as const;
+    for (const [body, proof, data] of cases) {
+      resident.respondWith(() => JSON.stringify({ ok: true, data }) + '\n');
+      await refused(await api.send(body, { headers: { [SECRETS_TOKEN_HEADER]: proof } }), 503, 'unavailable');
+    }
+    assert.equal(resident.connections(), cases.length);
   } finally { await api.http.close(); await resident.close(); }
 });
 

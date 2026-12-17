@@ -56,12 +56,21 @@ async function checkLegacyToken({ tokenFile }: SecretsConfig, proof: string): Pr
   } finally { bytes.fill(0); }
 }
 
-/** Builds one bounded daemon frame. Only the daemon can accept a session or authorize a legacy operation. */
+/** Builds one bounded daemon frame. The daemon validates pairing proofs, sessions and the vault mode. */
 export async function prepareSecretsFrame(config: SecretsConfig, input: SecretsRequest, proof: string | null):
   Promise<{ frame: string } | { error: SecretsError }> {
   let wire;
   if (input.op === 'vault_status' || input.op === 'vault_unlock') {
     wire = input;
+  } else if (input.op === 'vault_pair') {
+    if (proof !== null) return { error: 'invalid_request' };
+    wire = input;
+  } else if (input.op === 'vault_setup') {
+    if (proof === null) return { error: 'forbidden' };
+    if (!/^[0-9a-f]{64}$/.test(proof) || input.id === proof || input.key === proof || input.recovery === proof) {
+      return { error: 'invalid_request' };
+    }
+    wire = { ...input, ticket: proof };
   } else {
     if (proof === null || !/^[0-9a-f]{64}$/.test(proof)) return { error: 'unauthorized' };
     switch (input.op) {
@@ -170,8 +179,8 @@ export async function exchangeSecrets(config: SecretsConfig, frame: string, sign
   });
 }
 
-/** Checks the exact reply, including mutation names, and refuses keys echoed as storable sessions. */
-export function decodeSecretsReply(operation: SecretsRequest, reply: unknown) {
+/** Checks the exact reply, including mutation names, and refuses enrollment material or tickets echoed as sessions. */
+export function decodeSecretsReply(operation: SecretsRequest, reply: unknown, proof: string | null) {
   if (reply && typeof reply === 'object' && !Array.isArray(reply) && Object.hasOwn(reply, 'ok')) {
     const { ok, error } = reply as Record<string, unknown>;
     if (ok === true) {
@@ -182,8 +191,9 @@ export function decodeSecretsReply(operation: SecretsRequest, reply: unknown) {
         } else if ('session' in result.data) {
           const { session } = result.data;
           if (operation.op === 'vault_unlock' && session !== operation.key) return result;
-          if (operation.op === 'vault_activate' && session !== operation.key
-            && session !== operation.recovery && session !== operation.id) return result;
+          if ((operation.op === 'vault_activate' || operation.op === 'vault_setup') && session !== operation.key
+            && session !== operation.recovery && session !== operation.id
+            && (operation.op !== 'vault_setup' || session !== proof)) return result;
         } else return result;
       } catch { /* Treat producer shape violations as unavailable. */ }
     } else if (ok === false && Object.keys(reply).length === 2 && typeof error === 'string'

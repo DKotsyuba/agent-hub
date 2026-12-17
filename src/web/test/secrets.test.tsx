@@ -8,7 +8,9 @@ import { sendSecret, secretGrants, validSecretDestination, validSecretValue } fr
 import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from '../secrets-session';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-const { Secrets, VaultStatusCheck } = await import('../Secrets');
+const { LegacyTokenAccess, Secrets, VaultStatusCheck } = await import('../Secrets');
+const { VaultSetup } = await import('../SecretsVaultSetup');
+const { UnusedPasskey } = await import('../SecretsVault');
 
 /** Synthetic proof and valid wire metadata for mocked fetches only. */
 const token = 'a'.repeat(64);
@@ -249,4 +251,26 @@ test('a refused status check shows browser recovery and retry without credential
   assert.match(ru, /role="alert">Запрос состояния отклонён\. Откройте Hub в браузере по тому же HTTPS-адресу и повторите проверку\.<\/p>/);
   assert.match(ru, />Проверить состояние хранилища<\/button>/);
   assert.doesNotMatch(ru, /чтобы продолжить|<input/);
+});
+
+test('fresh and legacy setup lead with the command and one-time code in English and Russian', () => {
+  const setup = { busy: false, run: () => false, accept: async () => {}, unconfirmed: () => {}, recheck: () => {} };
+  const fresh = renderLocalized(<VaultSetup {...setup} legacy={false} />);
+  const secondary = <LegacyTokenAccess password={{ current: null }} busy={false} unlock={() => {}} />;
+  const legacy = renderLocalized(<VaultSetup {...setup} legacy secondary={secondary} />);
+  assert.match(fresh, /agent-secrets init.*Copy command.*One-time setup code.*XXXX-XXXX-XXXX-XXXX.*10 minutes.*Verify setup code/);
+  assert.match(fresh, /After the service restarts, unlock the vault with your passkey or recovery code before agents can use secrets\./);
+  assert.doesNotMatch(fresh, /hub\.token|Use legacy owner token/);
+  assert.match(legacy, /access grants carry over.*10 minutes.*Verify setup code.*aria-expanded="false".*Use legacy owner token/);
+  assert.doesNotMatch(legacy, /hub\.token|>Owner token</);
+  const ru = renderLocalized(<VaultSetup {...setup} legacy secondary={secondary} />, 'ru');
+  assert.match(ru, /После перезапуска службы разблокируйте хранилище ключом доступа или кодом восстановления/);
+  assert.match(ru, /agent-secrets init.*Скопировать команду.*Одноразовый код настройки.*10 минут.*Войти по токену владельца/);
+});
+
+test('cleanup guidance identifies the unused credential by name', () => {
+  const name = 'Agent Secrets · abcd1234';
+  assert.equal(renderLocalized(<UnusedPasskey name="" />), '');
+  assert.match(renderLocalized(<UnusedPasskey name={name} />), /unused passkey.*<strong>Agent Secrets · abcd1234<\/strong>/);
+  assert.match(renderLocalized(<UnusedPasskey name={name} />, 'ru'), /неиспользуемый ключ.*<strong>Agent Secrets · abcd1234<\/strong>/);
 });

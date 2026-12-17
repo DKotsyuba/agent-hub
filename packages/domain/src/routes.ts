@@ -108,6 +108,7 @@ function secretsTarget<T extends { mode: 'protected' | 'trusted'; url: string | 
 }
 
 const vaultHex = matching(/^[0-9a-f]{64}$/, '32 bytes in lowercase hex');
+const vaultCode = matching(/[0-9a-f]{16}/, '16 lowercase hex characters');
 const vaultMaterial = matching(/^(?!0{64}$)[0-9a-f]{64}$/, 'nonzero vault material');
 
 /** Keeps a public identifier and each new wrapping key distinct within an enrollment. */
@@ -129,6 +130,8 @@ const vaultIds: Decoder<string[]> = (value, path = '$') => {
 /** Exact HTTP allowlist. Session fields, wire wrappers and value retrieval stay outside this contract. */
 export const secretsRequest = tagged('op', {
   vault_status: secretsObject({ op: oneOf('vault_status') }),
+  vault_pair: secretsObject({ op: oneOf('vault_pair'), code: vaultCode }),
+  vault_setup: enrollment(secretsObject({ op: oneOf('vault_setup'), id: vaultMaterial, key: vaultMaterial, recovery: vaultMaterial })),
   vault_unlock: secretsObject({ op: oneOf('vault_unlock'), key: vaultHex }),
   vault_activate: enrollment(secretsObject({ op: oneOf('vault_activate'), id: vaultMaterial, key: vaultMaterial, recovery: vaultMaterial })),
   vault_keys: secretsObject({ op: oneOf('vault_keys') }),
@@ -150,12 +153,13 @@ export type SecretsRequest = Decoded<typeof secretsRequest>;
 
 const secretsMutation = secretsObject({ ok: oneOf(true), data: secretsObject({ name: secretsName }) });
 const vaultSession = secretsObject({ ok: oneOf(true), data: secretsObject({ session: vaultHex }) });
+const vaultTicket = secretsObject({ ok: oneOf(true), data: secretsObject({ ticket: vaultHex, expires_in: oneOf(900) }) });
 const vaultDone = secretsObject({ ok: oneOf(true), data: secretsObject({ done: oneOf(true) }) });
 
 /** Operation-specific successful envelopes with exact field projection. */
 export const SECRETS_SUCCESSES = {
-  vault_status: secretsObject({ ok: oneOf(true), data: secretsObject({ mode: oneOf('legacy', 'passkey'), locked: bool }) }),
-  vault_unlock: vaultSession, vault_activate: vaultSession,
+  vault_status: secretsObject({ ok: oneOf(true), data: secretsObject({ mode: oneOf('uninitialized', 'legacy', 'passkey'), locked: bool }) }),
+  vault_pair: vaultTicket, vault_setup: vaultSession, vault_unlock: vaultSession, vault_activate: vaultSession,
   vault_keys: secretsObject({ ok: oneOf(true), data: secretsObject({ ids: vaultIds }) }),
   vault_add: vaultDone, vault_remove: vaultDone, vault_recovery: vaultDone, vault_logout: vaultDone, vault_lock: vaultDone,
   list: secretsObject({ ok: oneOf(true), data: array(secretsTarget(secretsObject({ ...secretsShared, revision: count }))) }),
@@ -174,6 +178,7 @@ function secretsSuccess(value: unknown, path = '$') {
   }
   if (data && typeof data === 'object') {
     if (Object.hasOwn(data, 'mode')) return SECRETS_SUCCESSES.vault_status(value, path);
+    if (Object.hasOwn(data, 'ticket')) return vaultTicket(value, path);
     if (Object.hasOwn(data, 'session')) return vaultSession(value, path);
     if (Object.hasOwn(data, 'ids')) return SECRETS_SUCCESSES.vault_keys(value, path);
     if (Object.hasOwn(data, 'done')) return vaultDone(value, path);

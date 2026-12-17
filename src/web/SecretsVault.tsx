@@ -5,21 +5,39 @@ import { Input } from '../components/ui/input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { useWebText } from './ui';
 import { canUsePasskeys, confirmVaultPasskey, createVaultPasskey, newRecoveryCode, PasskeyError, readVaultPasskey, secureVaultContext, type NewVaultPasskey } from './secrets-passkey';
-import { vaultHex, type VaultChange, type VaultOwnerRequest } from './secrets-vault-client';
+import { vaultHex, type VaultChange, type VaultEnrollment } from './secrets-vault-client';
 import type { SecretError } from './secrets-client';
 
 /** Fixed error codes from native prompts or the guarded Secrets endpoint. */
 export type VaultFailure = SecretError | PasskeyError['code'];
 
-/** Shares the Secrets request lock and abort lifetime with vault controls. */
-export type VaultRun = (work: (signal: AbortSignal) => Promise<void>, onError?: (code: VaultFailure) => boolean | void) => boolean;
+/** Shares the Secrets request lock, optionally releasing it when the operation's scope aborts. */
+export type VaultRun = (work: (signal: AbortSignal) => Promise<void>, onError?: (code: VaultFailure) => boolean | void, scope?: AbortSignal) => boolean;
 
-/** Request that exchanges legacy access for a passkey plus an offline code. */
-type Activation = Extract<VaultOwnerRequest, { op: 'vault_activate' }>;
 /** Ephemeral ID and derived key from the first enrollment assertion. */
-type Enrollment = Pick<Activation, 'id' | 'key'>;
+type Enrollment = Pick<VaultEnrollment, 'id' | 'key'>;
 /** Steps within an open management dialog. */
 type PanelStep = 'menu' | 'backup' | 'create' | 'first' | 'verify' | 'remove';
+
+/** Controls for inventory and changes in a verified vault session. */
+type VaultManagement = {
+  load: (signal: AbortSignal) => Promise<string[]>;
+  change: (request: VaultChange, signal: AbortSignal) => Promise<void>;
+};
+
+/** Shared recovery and passkey prompts in either enrollment or management. */
+type VaultPanelProps = { busy: boolean; run: VaultRun } & (
+  | { management: VaultManagement; setup?: never }
+  | { management?: never; setup: VaultPanelSetup }
+);
+
+/** Callbacks for paired enrollment, including the public name of the credential created in the browser. */
+type VaultPanelSetup = {
+  description: string;
+  named: (name: string) => void;
+  save: (draft: VaultEnrollment, signal: AbortSignal) => Promise<void>;
+  cancel: () => void;
+};
 
 /** Clears an uncontrolled recovery field as soon as the draft is read. */
 function takeCode(input: HTMLInputElement | null): string {
@@ -80,23 +98,17 @@ export function VaultUnlock({ locked, busy, unlock }: { locked: boolean; busy: b
   </>;
 }
 
-/** Exposes the applicable activation or passkey management dialog. */
-export function VaultAccess({ legacy, busy, run, load, change, activate }: {
-  legacy: boolean; busy: boolean; run: VaultRun; load: (signal: AbortSignal) => Promise<string[]>;
-  change: (request: VaultChange, signal: AbortSignal) => Promise<void>;
-  activate: (request: Activation, signal: AbortSignal) => Promise<void>;
-}) {
+/** Opens passkey management for an authenticated vault session. */
+export function VaultAccess({ busy, run, ...management }: VaultManagement & { busy: boolean; run: VaultRun }) {
   const { label } = useWebText();
   const [open, setOpen] = useState(false);
-  const title = legacy ? 'Set up passkey access' : 'Manage passkeys';
+  const title = label('Manage passkeys');
   return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value); }}>
-    <DialogTrigger asChild><Button type="button" variant="outline" disabled={busy}>{label(title)}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button type="button" variant="outline" disabled={busy}>{title}</Button></DialogTrigger>
     <DialogContent className="secrets-dialog" showCloseButton={false}>
-      <DialogTitle>{label(title)}</DialogTitle>
-      <DialogDescription>{label(legacy
-        ? 'Passkey setup replaces owner-token access. A service restart locks the vault and agents lose access until you unlock it.'
-        : 'Add a replacement before removing a lost passkey. Keep your recovery code offline so you can regain access.')}</DialogDescription>
-      {open && <VaultPanel legacy={legacy} busy={busy} run={run} load={load} change={change} activate={activate} />}
+      <DialogTitle>{title}</DialogTitle>
+      <DialogDescription>{label('Add a replacement before removing a lost passkey. Keep your recovery code offline so you can regain access.')}</DialogDescription>
+      {open && <VaultPanel busy={busy} run={run} management={management} />}
     </DialogContent>
   </Dialog>;
 }
@@ -108,22 +120,24 @@ function keyLabel(id: string, ids: string[]): string {
   return id.slice(0, length);
 }
 
-/** Owns ephemeral recovery and PRF drafts, bounded by the lifetime of the dialog. */
-function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<typeof VaultAccess>[0]) {
+/** Owns ephemeral recovery and PRF drafts for a paired enrollment or management session. */
+export function VaultPanel({ management, busy, run, setup }: VaultPanelProps) {
   const { label } = useWebText();
   const [step, setStep] = useState<PanelStep>('menu');
   const [ids, setIds] = useState<string[] | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [discardedName, setDiscardedName] = useState('');
   const recovery = useRef('');
   const credential = useRef<NewVaultPasskey | undefined>(undefined);
   const first = useRef<Enrollment | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
 
   /** Loads fresh digests on entry without replaying any change. */
-  const initialize = useEffectEvent(() => { if (!legacy) readKeys(); });
+  const initialize = useEffectEvent(readKeys);
 
   useEffect(() => {
     initialize();
@@ -135,6 +149,10 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
   }, []);
 
   useEffect(() => { heading.current?.focus(); }, [step]);
+
+  useEffect(() => {
+    if (step === 'menu' && !busy) startButton.current?.focus();
+  }, [step, busy]);
 
   /** Drops the entire draft, including any earlier PRF result. */
   function clearDraft() {
@@ -169,8 +187,9 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
 
   /** Reads the current passkey inventory without making a change. */
   function readKeys() {
+    if (!management) return;
     start(async signal => {
-      const current = await load(signal);
+      const current = await management.load(signal);
       if (!signal.aborted) setIds(current);
     });
   }
@@ -186,13 +205,14 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
 
   /** Applies a change once and refreshes the passkey inventory after confirmed success. */
   async function apply(request: VaultChange, signal: AbortSignal) {
+    if (!management) return;
     setStep('menu');
     if (request.op !== 'vault_recovery') setIds(null);
-    await change(request, signal);
+    await management.change(request, signal);
     if (signal.aborted) return;
     setNotice('Changes saved.');
     if (request.op === 'vault_recovery') return;
-    const current = await load(signal);
+    const current = await management.load(signal);
     if (!signal.aborted) setIds(current);
   }
 
@@ -204,7 +224,7 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
       input.current?.focus();
       return;
     }
-    if (legacy) {
+    if (setup) {
       setError('');
       setStep('create');
     } else {
@@ -221,12 +241,12 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
 
   /** Starts each WebAuthn prompt from the current step's button and verifies the selected credential before sending any change. */
   function enroll() {
-    let submitted = false;
     start(async signal => {
       if (step === 'create') {
         const created = await createVaultPasskey(signal);
         if (signal.aborted) return;
         credential.current = created;
+        setup?.named(created.name);
         setStep('first');
         return;
       }
@@ -243,20 +263,20 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
       if (signal.aborted) return;
       const code = recovery.current;
       clearDraft();
-      submitted = true;
-      if (legacy) await activate({ op: 'vault_activate', ...result, recovery: code }, signal);
+      if (setup) await setup.save({ ...result, recovery: code }, signal);
       else await apply({ op: 'vault_add', ...result }, signal);
-    }, code => legacy && submitted ? false : fail(code));
+    });
   }
 
   const prompt = step === 'create' ? 'Create a discoverable passkey'
     : step === 'first' ? 'Check the new passkey' : 'Check it again and save';
   return <div className="secrets-form">
-    {step === 'menu' && legacy && <>
+    {step === 'menu' && setup && <>
       {!canUsePasskeys() && <p className="secrets-note">{label('Passkeys need HTTPS or localhost and a browser and authenticator that support WebAuthn PRF.')}</p>}
-      <Button className="secrets-start" type="button" disabled={busy || !canUsePasskeys()} onClick={beginBackup}>{label('Generate recovery code')}</Button>
+      <Button ref={startButton} aria-describedby={setup.description} className="secrets-start" type="button"
+        disabled={busy || !canUsePasskeys()} onClick={beginBackup}>{label('Generate recovery code')}</Button>
     </>}
-    {step === 'menu' && !legacy && <>
+    {step === 'menu' && management && <>
       <h3 ref={heading} tabIndex={-1}>{label('Registered passkeys')}</h3>
       {ids && <ul className="secrets-passkeys">
         {ids.map(id => <li key={id}>
@@ -281,10 +301,10 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
     {step === 'backup' && <form className="secrets-form" autoComplete="off" onSubmit={confirmBackup}>
       <h3 ref={heading} tabIndex={-1}>{label('Save your recovery code offline')}</h3>
       <p className="secrets-note">{label('Anyone with this code can unlock the vault. Save it somewhere you can access if you lose your passkeys, then enter your saved copy below.')}</p>
-      {!legacy && <p>{label('Saving the replacement disables the previous code and signs out other sessions.')}</p>}
+      {!setup && <p>{label('Saving the replacement disables the previous code and signs out other sessions.')}</p>}
       <code className="secrets-command">{recovery.current}</code>
       <RecoveryInput input={input} caption={label('Re-enter saved recovery code')} disabled={busy} />
-      <Button className="secrets-start" type="submit" disabled={busy}>{label(legacy ? 'Confirm backup and continue' : 'Save new recovery code')}</Button>
+      <Button className="secrets-start" type="submit" disabled={busy}>{label(setup ? 'Confirm backup and continue' : 'Save new recovery code')}</Button>
     </form>}
     {(step === 'create' || step === 'first' || step === 'verify') && <>
       <h3 ref={heading} tabIndex={-1}>{label(prompt)}</h3>
@@ -299,14 +319,23 @@ function VaultPanel({ legacy, busy, run, load, change, activate }: Parameters<ty
         onClick={() => start(signal => apply({ op: 'vault_remove', id: target }, signal))}>{label('Confirm removal')}</Button>
     </>}
     {error && <p className="web-warning" role="alert">{label(error)}</p>}
+    <UnusedPasskey name={discardedName} />
     <p className="secrets-feedback" role="status">{busy ? label('Working…') : notice && label(notice)}</p>
     <div className="secrets-actions">
       {step !== 'menu' && <Button type="button" variant="outline" disabled={busy} onClick={() => {
+        if (setup && credential.current) setDiscardedName(credential.current.name);
         clearDraft(); setTarget(null); setStep('menu'); setError('');
       }}>{label('Back')}</Button>}
-      <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>{label('Close')}</Button></DialogClose>
+      {setup ? <Button type="button" variant="outline" disabled={busy} onClick={setup.cancel}>{label('Cancel setup')}</Button>
+        : <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>{label('Close')}</Button></DialogClose>}
     </div>
   </div>;
+}
+
+/** Names an unsaved credential the owner can remove from their passkey provider. */
+export function UnusedPasskey({ name }: { name: string }) {
+  const { label } = useWebText();
+  return name ? <p className="secrets-note" role="status">{label('You can remove this unused passkey from your passkey provider.')} <strong>{name}</strong></p> : null;
 }
 
 /** Separates global vault lock from tab sign-out and explains the impact on agents. */

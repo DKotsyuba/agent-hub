@@ -67,9 +67,9 @@ The producer decides who may act. Guarded JSON writes require a matching `Origin
 | `POST /api/memory/notes/priority` | `X-Agent-Hub-Note-Priority: 1` | `{workspace, id: note-N, expect_revision, priority: p0..p3 or null}` | `{workspace, id, priority}`; the only note write (`packages/domain/src/memory-note-priority.ts`) |
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
-| `POST /secrets` | `X-Secrets-Token` with the legacy token or vault session, except for status and unlock | Vault access, passkeys, recovery, metadata, audit and secret management | Agent Secrets envelope; see [Agent Secrets](secrets.md) |
+| `POST /secrets` | `X-Secrets-Token` with a setup ticket, legacy token or vault session as required by the operation | Vault pairing, setup, access, passkeys, recovery, metadata, audit and secret management | Agent Secrets envelope; see [Agent Secrets](secrets.md) |
 
-Agent Secrets enforces the explicit Origin guard even for `vault_status` and `vault_unlock`. Activation requires a verified legacy token. Once activated, only a daemon-issued session can authorize management. See the [HTTP contract](secrets.md#http-contract) for exact operations, envelope, frame limit and errors.
+Hub enforces the explicit Origin guard on every Agent Secrets operation. Redeem a local CLI code with `vault_pair` and pass the resulting setup ticket in the header for `vault_setup`. Legacy activation still requires a verified legacy token. Once activated, only a daemon-issued session can authorize management. See the [HTTP contract](secrets.md#http-contract) for exact operations, envelope, frame limit and errors.
 
 The settings snapshot can include `migration_mode: true`. While it is set,
 Memory suspends the three note write rates and reports their effective values

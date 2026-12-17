@@ -12,7 +12,8 @@ import {
 } from './secrets-client';
 import { forgetSecretsTabToken, readSecretsTabToken, rememberSecretsTabToken, revalidateSecretsTab, verifySecretsTabToken } from './secrets-session';
 import { VaultAccess, VaultLock, VaultUnlock, type VaultFailure, type VaultRun } from './SecretsVault';
-import { sendVault, type VaultOwnerRequest, type VaultStatus } from './secrets-vault-client';
+import { VaultSetup, VaultSetupDialog } from './SecretsVaultSetup';
+import { sendVault, type VaultStatus } from './secrets-vault-client';
 import { PasskeyError } from './secrets-passkey';
 import './secrets.css';
 
@@ -257,6 +258,32 @@ export function VaultStatusCheck({ busy, error, retry }: { busy: boolean; error:
   </>;
 }
 
+/** Reveals the old credential form only when the owner chooses legacy access. */
+export function LegacyTokenAccess({ password, busy, unlock }: {
+  password: React.RefObject<HTMLInputElement | null>; busy: boolean; unlock: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const { label } = useWebText();
+  const [open, setOpen] = useState(false);
+  const controls = useId();
+
+  useEffect(() => { if (open) password.current?.focus(); }, [open, password]);
+
+  return <div className="secrets-setup-secondary">
+    <Button className="secrets-start" type="button" variant="ghost" disabled={busy} aria-expanded={open}
+      aria-controls={open ? controls : undefined} onClick={() => {
+        if (open) takePassword(password.current);
+        setOpen(!open);
+      }}>{label('Use legacy owner token')}</Button>
+    {open && <form id={controls} className="secrets-form" autoComplete="off" onSubmit={unlock}>
+      <p className="web-muted">{label('On the machine running Agent Secrets, run this command as the owner to get the access token.')}</p>
+      <code className="secrets-command">cat ~/.config/agent-secrets/hub.token</code>
+      <p className="web-muted">{label('Hub remembers a verified token in this tab when browser storage is available. Use Lock to forget it.')}</p>
+      <Field title={label('Owner token')}><Input ref={password} {...passwordProps} maxLength={64} disabled={busy} /></Field>
+      <Button className="secrets-start" type="submit" disabled={busy}>{label(busy ? 'Working…' : 'Unlock')}</Button>
+    </form>}
+  </div>;
+}
+
 /** Revalidates the tab credential on entry and owns all unlocked view data for this mount. */
 function SecretsSession({ query, back }: { query: URLSearchParams; back: () => void }) {
   const { label } = useWebText();
@@ -370,7 +397,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     if (focusUnlock.current && !busy) {
       const target = unlocked ? '[data-secrets-lock]' : '[data-secrets-entry]:not(:disabled)';
       const recovery = !unlocked && root.current?.querySelector<HTMLElement>('[data-secrets-recovery]:not(:disabled)');
-      (recovery || root.current?.querySelector<HTMLElement>(target))?.focus();
+      (recovery || (!unlocked && password.current) || root.current?.querySelector<HTMLElement>(target))?.focus();
       focusUnlock.current = false;
     }
   }, [unlocked, busy, remembered, status]);
@@ -379,15 +406,27 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     if (unlocked && selected) root.current?.querySelector<HTMLElement>('[data-secrets-detail]')?.focus();
   }, [unlocked, selected]);
 
-  /** Runs one operation and ignores results after cancellation or view exit. */
-  const run: VaultRun = (work, onError) => {
-    if (current.current) return false;
+  /** Runs one operation, releasing the lock on scope abort even if the native prompt is still settling. */
+  const run: VaultRun = (work, onError, scope) => {
+    if (current.current || scope?.aborted) return false;
     cancelVisibilityCheck();
     const controller = new AbortController();
     current.current = controller;
     setBusy(true);
     setError(null);
     setSaved(false);
+    /** Releases only this operation's lock, even if a newer operation already started. */
+    const release = () => {
+      if (current.current !== controller) return;
+      current.current = null;
+      setBusy(false);
+    };
+    /** Stops work in the expired scope and immediately makes room for a new operation. */
+    const abort = () => {
+      controller.abort();
+      release();
+    };
+    scope?.addEventListener('abort', abort, { once: true, signal: controller.signal });
     void work(controller.signal).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
       const code = failure instanceof SecretsError || failure instanceof PasskeyError ? failure.code : 'invalid_reply';
@@ -399,9 +438,8 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
         setError(errors[code]);
       }
     }).finally(() => {
-      if (current.current !== controller) return;
-      current.current = null;
-      setBusy(false);
+      scope?.removeEventListener('abort', abort);
+      release();
     });
     return true;
   };
@@ -423,7 +461,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       if (signal.aborted) return;
       setStatus(currentStatus);
       focusUnlock.current = focus;
-      if (currentStatus.mode === 'passkey' && currentStatus.locked) {
+      if (currentStatus.mode === 'uninitialized' || (currentStatus.mode === 'passkey' && currentStatus.locked)) {
         proof.current = '';
         forgetSecretsTabToken();
         setRemembered(false);
@@ -448,6 +486,13 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       reset(true, 'Vault status request was refused. Open Hub in your browser at the same private HTTPS address and try again.');
       return true;
     });
+  }
+
+  /** Rechecks from the locked screen while preserving any saved access for validation. */
+  function recheckSetup() {
+    if (current.current) return;
+    reset(false);
+    checkStatus(true);
   }
 
   /** Takes a submitted legacy token and checks its format before sending it. */
@@ -502,25 +547,20 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     });
   }
 
-  /** Trades the verified legacy token for a session, requiring a fresh status read after any ambiguous result. */
-  async function activate(request: Extract<VaultOwnerRequest, { op: 'vault_activate' }>, signal: AbortSignal) {
-    try {
-      forgetSecretsTabToken();
-      const { session } = await sendVault(request, signal, proof.current);
-      if (signal.aborted) return;
-      // The legacy UI and its drafts must be discarded even if the following list read fails.
-      proof.current = '';
-      setUnlocked(false);
-      setRows(null);
-      setAudit(null);
-      setUncertain(false);
-      setNeedsRefresh(false);
-      await acceptSession(session, signal);
-    } catch {
-      if (signal.aborted) return;
-      reset(true, 'Passkey setup could not be confirmed. Keep the saved recovery code and check vault status before continuing.');
-      focusUnlock.current = true;
-    }
+  /** Clears legacy view data before using the newly issued passkey session. */
+  async function acceptSetup(session: string, signal: AbortSignal) {
+    setUnlocked(false);
+    setRows(null);
+    setAudit(null);
+    setUncertain(false);
+    setNeedsRefresh(false);
+    await acceptSession(session, signal);
+  }
+
+  /** Requires a fresh status read after an unconfirmed setup response. */
+  function unconfirmedSetup() {
+    focusUnlock.current = true;
+    reset(false, 'Passkey setup could not be confirmed. Keep the saved recovery code and check vault status before continuing.');
   }
 
   /** Forgets the legacy token locally, or ends the current vault session with a single request. */
@@ -596,6 +636,16 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     });
   }
 
+  const setup = { busy, run, accept: acceptSetup, unconfirmed: unconfirmedSetup, recheck: recheckSetup };
+  const legacy = status?.mode === 'legacy';
+  const savedAccess = <>
+    <p className="web-muted">{label(busy ? 'Checking saved access…' : 'Hub could not verify the access saved in this tab.')}</p>
+    {!busy && <div className="secrets-actions">
+      <Button data-secrets-entry type="button" onClick={() => checkStatus(true)}>{label('Check vault status')}</Button>
+      <Button type="button" variant="outline" onClick={() => endSession()}>{label(legacy ? 'Lock' : 'Sign out of this tab')}</Button>
+    </div>}
+  </>;
+
   return <div className="secrets-page" ref={root}>
     {((status && error) || uncertain) && <p className="web-warning" role="alert">
       {error && label(error)}{error && uncertain && ' '}
@@ -604,22 +654,14 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     {visibilityFailed && <p className="web-warning" role="status">{label('Hub could not recheck this tab’s access. Try again when the connection is available.')}</p>}
     <div className={unlocked ? 'secrets-feedback' : 'sr-only'} role="status">{busy ? label('Working…') : saved ? label('Changes saved.') : ''}</div>
     {!unlocked ? <section className="secrets-card secrets-unlock" aria-labelledby="secrets-unlock-title">
-      <div className="secrets-card-heading"><KeyRound size={20} aria-hidden="true" /><h2 id="secrets-unlock-title">{label('Unlock Secrets')}</h2></div>
-      {!status ? <VaultStatusCheck busy={busy} error={error} retry={() => checkStatus(true)} /> : remembered ? <>
-        <p className="web-muted">{label(busy ? 'Checking saved access…' : 'Hub could not verify the access saved in this tab.')}</p>
-        {!busy && <div className="secrets-actions">
-          <Button data-secrets-entry type="button" onClick={() => checkStatus(true)}>{label('Check vault status')}</Button>
-          <Button type="button" variant="outline" onClick={() => endSession()}>{label(status.mode === 'legacy' ? 'Lock' : 'Sign out of this tab')}</Button>
-        </div>}
-      </> : status.mode === 'passkey' ? <VaultUnlock locked={status.locked} busy={busy} unlock={unlockVault} /> : <>
-        <p className="web-muted">{label('On Dobi, run this command as the owner to get the access token.')}</p>
-        <code className="secrets-command">cat ~/.config/agent-secrets/hub.token</code>
-        <p className="web-muted">{label('Hub remembers a verified token in this tab when browser storage is available. Use Lock to forget it.')}</p>
-        <form className="secrets-form" autoComplete="off" onSubmit={unlock}>
-          <Field title={label('Owner token')}><Input ref={password} data-secrets-entry {...passwordProps} maxLength={64} disabled={busy} /></Field>
-          <Button type="submit" disabled={busy}>{label(busy ? 'Working…' : 'Unlock')}</Button>
-        </form>
-      </>}
+      <div className="secrets-card-heading"><KeyRound size={20} aria-hidden="true" /><h2 id="secrets-unlock-title">
+        {label(status?.mode === 'uninitialized' ? 'Set up Secrets' : legacy ? 'Set up passkey access' : 'Unlock Secrets')}
+      </h2></div>
+      {!status ? <VaultStatusCheck busy={busy} error={error} retry={() => checkStatus(true)} />
+        : status.mode === 'passkey' ? (remembered ? savedAccess : <VaultUnlock locked={status.locked} busy={busy} unlock={unlockVault} />)
+        : <VaultSetup {...setup} legacy={legacy} secondary={legacy && (remembered
+          ? <div className="secrets-setup-secondary">{savedAccess}</div>
+          : <LegacyTokenAccess password={password} busy={busy} unlock={unlock} />)} />}
     </section> : <>
       <div className="secrets-toolbar">
         <nav className="secrets-views" aria-label={label('Secrets')}>
@@ -627,10 +669,9 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
           <Link href="/secrets?view=audit" aria-current={historyView ? 'page' : undefined}><History size={16} aria-hidden="true" />{label('Usage history')}</Link>
         </nav>
         <div className="secrets-actions">
-          <VaultAccess key={status?.mode} legacy={status?.mode === 'legacy'} busy={busy} run={run}
+          {legacy ? <VaultSetupDialog {...setup} /> : <VaultAccess busy={busy} run={run}
             load={async signal => (await sendVault({ op: 'vault_keys' }, signal, proof.current)).ids}
-            change={async (request, signal) => { await sendVault(request, signal, proof.current); }}
-            activate={activate} />
+            change={async (request, signal) => { await sendVault(request, signal, proof.current); }} />}
           <Button data-secrets-lock type="button" variant="outline" disabled={busy && status?.mode === 'passkey'} onClick={() => endSession()}>
             <Lock size={16} aria-hidden="true" />{label(status?.mode === 'legacy' ? 'Lock' : 'Sign out of this tab')}
           </Button>

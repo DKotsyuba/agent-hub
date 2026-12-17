@@ -4,31 +4,39 @@ The optional Secrets page lets the owner manage vault access, view metadata and 
 
 ## Deployment and configuration
 
-Upgrade Agent Secrets to **0.1.2 first**, then deploy **Hub 0.4.54**. Retire all older Hub instances before activating the vault. New Hub requires daemon support for session checks even in legacy mode and never falls back to unwrapped management calls. Run both services on one Linux host under separate Unix UIDs. Hub must run as the owner UID configured in Agent Secrets, with permission to connect to its socket. Only the owner peer UID may use the vault and Hub operations.
+Upgrade Agent Secrets to **0.1.3 first**, then deploy **Hub 0.4.56**. Retire all older Hub instances before activating the vault. Run both services on one Linux host under separate Unix UIDs. Hub must run as the owner UID configured in Agent Secrets, with permission to connect to its socket. Only the owner peer UID may use the vault and Hub operations.
 
 | Hub environment setting | Required value |
 | --- | --- |
 | `AGENT_HUB_SECRETS_SOCKET` | Absolute path to the Agent Secrets Unix socket |
 | `AGENT_HUB_SECRETS_SERVER_UID` | Numeric Unix UID of the Agent Secrets service |
-| `AGENT_HUB_SECRETS_TOKEN_FILE` | Absolute canonical path to the Hub owner token file for legacy access and activation. Optional in passkey mode. |
+| `AGENT_HUB_SECRETS_TOKEN_FILE` | Optional absolute canonical path to the Hub owner token file for legacy access and activation. |
 
 Hub checks the socket and its immediate directory against the service UID, then checks the UID of the actual connected peer before sending data. The socket must deny access to other users through its mode bits. Its parent directory must deny writes by group and other users.
 
-For legacy access the Hub owner creates a regular token file owned by the Hub account, with mode `0600` and one privately generated line of 64 random lowercase hex characters. Hub refuses symlinks. This file is separate from the legacy vault master key.
+## First-time setup and migration
 
-## Activation and access
+1. For a fresh installation, start the configured Agent Secrets service with a clean state directory and omit `--key-file`. The service starts with the vault uninitialized and locked. An existing legacy installation can use the same pairing flow to migrate its entries and grants.
+2. As the configured owner, run `agent-secrets init` in a local interactive terminal. The command displays a one-use pairing code valid for 10 minutes.
+3. Open Secrets on the private HTTPS gateway using a consistent hostname. Enter the pairing code, save and re-enter the browser-generated recovery code, then enroll a discoverable PRF-capable passkey to finish setup. The pairing ticket is valid for 15 minutes. If setup is cancelled or expires, run `agent-secrets init` again and use the new code.
 
-Use the private HTTPS gateway on a consistent hostname. Before activation, save the browser-generated random 32-byte recovery code somewhere secure outside Hub. Anyone with the code and access to the interface can unlock the vault. Losing all enrolled passkeys and the recovery code can permanently prevent access.
+Agent Secrets generates the vault keys during setup. The socket and service UID are the only Hub settings required for pairing. The setup code and ticket expire on daemon restart. Save the recovery code somewhere secure outside Hub. Anyone with the recovery code and access to the interface can unlock the vault. Losing all enrolled passkeys and the recovery code can permanently prevent access.
+
+## Vault access
 
 If the vault status request is refused in an installed Hub app, open the same private HTTPS address in a browser tab and select **Check vault status**. If the refusal persists, check that the gateway forwards the browser's `Origin` and uses the configured Host mapping. The status check runs before Hub verifies any owner token, passkey or recovery code.
 
-Activation requires the legacy owner token, a discoverable PRF-capable passkey and the recovery code. Agent Secrets atomically replaces the legacy key arrangement with a fresh vault data key wrapped independently for passkey and recovery access. In this format the service starts locked and ignores any remaining legacy master key. The legacy Hub token stops working immediately. Unlock verifies the submitted key even while the vault is already open.
+Agent Secrets atomically creates a fresh vault data key wrapped independently for passkey and recovery access. In this format the service starts locked and ignores any remaining legacy master key. The legacy Hub token stops working immediately. Unlock verifies the submitted key even while the vault is already open.
 
 Vault sessions last at most 12 hours. Signing out revokes the current session. Locking the vault revokes all sessions and stops new agent access. Removing a passkey or replacing the recovery code revokes all other sessions. Keep at least one passkey enrolled. Store a replacement recovery code securely before submitting the change.
 
-The tab can retain the legacy token in legacy mode or the opaque session in passkey mode in the current origin's session storage. Same-origin scripts can read this storage and browsers can copy it to another tab or restore it later. Closing a tab does not revoke a session. Never persist PRF output, derived keys or recovery codes in browser storage. Keep credentials and request bodies out of URLs, logs and diagnostics, including at the HTTPS gateway.
+The tab can retain the legacy token in legacy mode or the opaque session in passkey mode in the current origin's session storage. Same-origin scripts can read this storage and browsers can copy it to another tab or restore it later. Closing a tab does not revoke a session. Keep pairing codes, setup tickets, PRF output, derived keys and recovery codes out of browser storage. Keep credentials and request bodies out of URLs, logs and diagnostics, including at the HTTPS gateway.
 
 Agent Secrets authorizes local agent access by Unix UID while open. Project names organize entries and confer no access. Agents that share a Unix UID share the same secret grants regardless of project. An empty UID list grants access only to the owner. Protected secrets bind to an exact HTTPS URL and method. Trusted secrets are available for the trusted CLI runner. Hub handles values in submission memory for create and rotate and omits them from responses, logs, URLs and storage.
+
+### Legacy token access
+
+Existing legacy deployments can continue to use their configured owner token for management and passkey activation. Hub reads the token from a regular file owned by the Hub account, with mode `0600` and one line of 64 random lowercase hex characters. Hub refuses symlinks. This file is separate from the legacy vault master key.
 
 ### Passkey derivation v1
 
@@ -45,11 +53,13 @@ Send a same-origin `POST /api/v1/secrets` with no query, an explicit `Origin` an
 
 Both browser clients use `mode: 'same-origin'`, `redirect: 'error'` and `referrerPolicy: 'strict-origin'` on this route. The referrer policy lets the browser send the required `Origin` while limiting the `Referer` to the origin and suppressing it on downgrade.
 
-The proof column specifies the `X-Secrets-Token` header. Tokens, sessions, identifiers, keys and recovery codes are each exactly 64 lowercase hex characters. Enrollment fields must be nonzero and pairwise distinct.
+The proof column specifies the `X-Secrets-Token` header. Tokens, sessions, setup tickets, identifiers, keys and recovery codes are each exactly 64 lowercase hex characters. Enrollment fields must be nonzero and pairwise distinct. Pairing codes sent over HTTP are exactly 16 lowercase hex characters. The browser removes spaces and hyphens and lowercases the terminal code before sending it.
 
 | Request object | Proof | Success data |
 | --- | --- | --- |
-| `{"op":"vault_status"}` | None | `{"mode":"legacy"\|"passkey","locked":boolean}` |
+| `{"op":"vault_status"}` | None | `{"mode":"uninitialized"\|"legacy"\|"passkey","locked":boolean}` |
+| `{"op":"vault_pair","code":string}` | None | `{"ticket":string,"expires_in":900}` |
+| `{"op":"vault_setup","id":string,"key":string,"recovery":string}` | Setup ticket | `{"session":string}` |
 | `{"op":"vault_unlock","key":string}` | None | `{"session":string}` for a valid derived key or recovery code |
 | `{"op":"vault_activate","id":string,"key":string,"recovery":string}` | Legacy token | `{"session":string}` |
 | `{"op":"vault_keys"}` | Session | `{"ids":string[]}` with one to eight passkey identifiers |
@@ -74,10 +84,10 @@ Metadata contains exactly `name`, `description`, `project`, `mode`, `url`, `meth
 
 The UTF-8 limits are 512 bytes for descriptions, 2048 bytes for URLs, and 8192 bytes for secret values. Values exclude control characters. Each Unix socket request and reply is one JSON line of at most 1 MiB including the final newline. The HTTP listener caps incoming bodies and may reject oversized traffic before it reaches the route. Hub submits one operation per request. Agent Secrets atomically checks the supplied revision for rotate, grant and revoke. It checks name uniqueness on create. Grant replaces the entire UID list and increments the revision. Rotate changes only the value. After a lost reply, refresh metadata to determine the outcome before deciding whether to submit another action. Hub does not retry.
 
-Route errors use `{ "ok": false, "error": "<code>" }`. Malformed requests return 400 `invalid_request`. Wrong HTTP methods return 405 with `Allow: POST`. A missing or malformed required header or wrong activation token returns 401 `unauthorized`. An origin refusal, wrong unlock key or denied session returns 403 `forbidden`. Producer errors include 404 `not_found`, 409 `conflict` (including duplicates, wrong mode or removing the last passkey), 410 `expired` and 502 `upstream`. Missing endpoint configuration, an unavailable token file during activation and unavailable or malformed producer replies return 503 `unavailable`.
+Route errors use `{ "ok": false, "error": "<code>" }`. Malformed requests, including malformed setup ticket headers, return 400 `invalid_request`. Wrong HTTP methods return 405 with `Allow: POST`. A missing or malformed session or legacy token header or wrong activation token returns 401 `unauthorized`. An origin refusal, missing setup ticket, invalid or expired pairing proof, wrong unlock key or denied session returns 403 `forbidden`. Producer errors include 404 `not_found`, 409 `conflict` (including duplicates, wrong mode or removing the last passkey), 410 `expired` and 502 `upstream`. Missing endpoint configuration, an unavailable token file during activation and unavailable or malformed producer replies return 503 `unavailable`.
 
 ## Unix transport
 
-Hub sends status, unlock and activation as the checked HTTP body alone. It verifies the legacy token locally before forwarding activation. For session-only vault operations Hub adds a top-level `session` from the header. These paths never read the token file except during activation.
+Hub sends status, unlock, pairing and activation as the checked HTTP body alone. For setup Hub adds a top-level `ticket` from the header. Agent Secrets validates and consumes the code and ticket. Code issuance is available through the local owner CLI. For session-only vault operations Hub adds a top-level `session` from the header. Among these operations, only legacy activation reads the token file.
 
 For the six metadata, audit and management operations Hub sends `{"op":"hub","session":string|null,"request":…}` with the original checked request. Only a verified match against the current private token file becomes `null`. Otherwise the well-formed header is forwarded as a candidate session, even if the file is absent or unreadable. Agent Secrets checks mode and authorization atomically with the operation. It accepts `null` only in legacy mode and a valid session only in passkey mode. Hub validates each operation's exact reply before returning it.
