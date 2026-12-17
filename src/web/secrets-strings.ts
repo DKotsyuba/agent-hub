@@ -4,6 +4,7 @@ export const secretsRu = {
   'Tab secrets': 'Ключи',
   'Unlock Secrets': 'Открыть доступ к секретам',
   'On Dobi, run this command as the owner to get the access token.': 'Выполните эту команду на Dobi от имени владельца, чтобы получить токен доступа.',
+  'Hub remembers a verified token in this tab when browser storage is available. Use Lock to forget it.': 'Если браузер разрешает хранение данных, Hub запоминает проверенный токен в этой вкладке. Нажмите «Заблокировать», чтобы удалить токен из вкладки.',
   'Owner token': 'Токен владельца',
   'Unlock': 'Открыть доступ',
   'Lock': 'Заблокировать',

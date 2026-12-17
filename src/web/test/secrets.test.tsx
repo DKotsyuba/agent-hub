@@ -1,9 +1,10 @@
 /** Offline owner-protocol and locked-state checks for the Secrets view. */
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleProvider } from '../../i18n';
 import { sendSecret, secretGrants, validSecretDestination, validSecretValue } from '../secrets-client';
+import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from '../secrets-session';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
 const { Secrets } = await import('../Secrets');
@@ -55,6 +56,7 @@ test('missing proof and agent-only operations never fetch', async context => {
 test('fixed error codes and malformed replies never echo response text or retry', async context => {
   const replies: Array<Response | Error> = [
     new Response('private response', { status: 401 }),
+    new Response('private response', { status: 403 }),
     Response.json({ ok: false, error: 'conflict' }, { status: 409 }),
     new Response('private response', { status: 503 }),
     Response.json({ ok: true, data: [{ ...row, value: 'private response' }] }),
@@ -67,10 +69,108 @@ test('fixed error codes and malformed replies never echo response text or retry'
     throw reply;
   });
   const signal = new AbortController().signal;
-  for (const code of ['unauthorized', 'conflict', 'unavailable', 'invalid_reply', 'invalid_reply', 'offline']) {
+  for (const code of ['unauthorized', 'forbidden', 'conflict', 'unavailable', 'invalid_reply', 'invalid_reply', 'offline']) {
     await assert.rejects(sendSecret(token, { op: 'list' }, signal), { message: code });
   }
-  assert.equal(fetch.mock.callCount(), 6);
+  assert.equal(fetch.mock.callCount(), 7);
+});
+
+/** Replaces tab storage for one test without accessing a browser profile. */
+function mockTabStorage(context: TestContext, getStorage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    value: { get sessionStorage() { return getStorage(); } }, configurable: true,
+  });
+  context.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+}
+
+/** Exposes the stored entries so tests can assert the full persistence boundary. */
+function memoryTabStorage(context: TestContext) {
+  const entries = new Map<string, string>();
+  mockTabStorage(context, () => ({
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => { entries.set(key, value); },
+    removeItem: key => { entries.delete(key); },
+  }));
+  return entries;
+}
+
+test('only a verified token survives repeat Secrets visits until Lock forgets it', async context => {
+  const entries = memoryTabStorage(context);
+  let release!: (response: Response) => void;
+  const initialReply = new Promise<Response>(resolve => { release = resolve; });
+  let requests = 0;
+  const fetch = context.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init.body)), { op: 'list' });
+    assert.equal(new Headers(init.headers).get('X-Secrets-Token'), token);
+    return ++requests === 1 ? initialReply : Response.json({ ok: true, data: [row] });
+  });
+  const firstVisit = new AbortController();
+  const unlock = verifySecretsTabToken(token, firstVisit.signal);
+  assert.equal(entries.size, 0);
+  release(Response.json({ ok: true, data: [row] }));
+  assert.deepEqual(await unlock, [row]);
+  assert.deepEqual([...entries.values()], [token]);
+  firstVisit.abort();
+
+  for (let visit = 0; visit < 2; visit += 1) {
+    const restored = readSecretsTabToken();
+    assert.equal(restored, token);
+    const controller = new AbortController();
+    assert.deepEqual(await verifySecretsTabToken(restored, controller.signal), [row]);
+    controller.abort();
+  }
+  forgetSecretsTabToken();
+  assert.equal(readSecretsTabToken(), null);
+  assert.equal(entries.size, 0);
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
+test('malformed cache and rejected token are never retained', async context => {
+  const entries = memoryTabStorage(context);
+  const fetch = context.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 401 }));
+  for (const malformed of ['', token.toUpperCase(), token + '\n']) {
+    entries.set('agent-hub-secrets-token', malformed);
+    assert.equal(readSecretsTabToken(), null);
+    assert.equal(entries.size, 0);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  await assert.rejects(verifySecretsTabToken(token, new AbortController().signal), { message: 'unauthorized' });
+  assert.equal(entries.size, 0);
+});
+
+test('storage denial allows manual verification without remembering the token', async context => {
+  mockTabStorage(context, () => { throw new DOMException('Storage denied', 'SecurityError'); });
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, data: [row] }));
+  assert.equal(readSecretsTabToken(), null);
+  assert.deepEqual(await verifySecretsTabToken(token, new AbortController().signal), [row]);
+  assert.doesNotThrow(forgetSecretsTabToken);
+});
+
+test('transient failure preserves a cached token and an aborted check cannot put it back after Lock', async context => {
+  const entries = memoryTabStorage(context);
+  entries.set('agent-hub-secrets-token', token);
+  let release!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { release = resolve; });
+  let offline = true;
+  context.mock.method(globalThis, 'fetch', async () => {
+    if (offline) throw new Error('offline');
+    return pending;
+  });
+  await assert.rejects(verifySecretsTabToken(token, new AbortController().signal), { message: 'offline' });
+  assert.equal(readSecretsTabToken(), token);
+
+  offline = false;
+  const controller = new AbortController();
+  const stale = verifySecretsTabToken(token, controller.signal);
+  controller.abort();
+  forgetSecretsTabToken();
+  release(Response.json({ ok: true, data: [row] }));
+  assert.equal(await stale, null);
+  assert.equal(entries.size, 0);
 });
 
 test('grants are opt-in and accept only bounded numeric Unix UIDs', () => {
@@ -122,7 +222,10 @@ test('deep-link view remains locked and fixture mode offers no credential entry'
   assert.match(locked, /type="password"/);
   assert.match(locked, /autoComplete="off"/i);
   assert.match(locked, /cat ~\/\.config\/agent-secrets\/hub\.token/);
+  assert.match(locked, /remembers a verified token in this tab/);
   assert.doesNotMatch(locked, /EXAMPLE|Rotate value|Revoke secret/);
   assert.doesNotMatch(render('fixture'), /type="password"/);
-  assert.match(render('live', 'ru'), /Токен владельца/);
+  const russian = render('live', 'ru');
+  assert.match(russian, /Токен владельца/);
+  assert.match(russian, /в этой вкладке/);
 });

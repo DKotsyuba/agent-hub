@@ -121,7 +121,7 @@ export function sendSecret(token: string, request: { op: 'list' }, signal: Abort
 export function sendSecret(token: string, request: { op: 'audit' }, signal: AbortSignal): Promise<SecretAudit[]>;
 /** Applies one explicit mutation and returns only its name. */
 export function sendSecret(token: string, request: SecretMutation, signal: AbortSignal): Promise<{ name: string }>;
-/** Sends one guarded same-origin request and accepts only the expected reply. */
+/** Sends one guarded same-origin request, treating any 401 or 403 as an access refusal. */
 export async function sendSecret(token: string, request: OwnerRequest, signal: AbortSignal) {
   if (!ownerToken.test(token)) throw new SecretsError('unauthorized');
   if (!['list', 'audit', 'put', 'rotate', 'grant', 'revoke'].includes(request.op)) throw new SecretsError('invalid_request');
@@ -138,6 +138,7 @@ export async function sendSecret(token: string, request: OwnerRequest, signal: A
     throw new SecretsError('offline');
   }
   if (response.status === 401) throw new SecretsError('unauthorized');
+  if (response.status === 403) throw new SecretsError('forbidden');
   if (response.status === 503) throw new SecretsError('unavailable');
   const reply: unknown = await response.json().catch(() => null);
   if (record(reply, 'ok error') && reply.ok === false && typeof reply.error === 'string'

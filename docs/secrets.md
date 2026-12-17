@@ -10,7 +10,11 @@ The optional Secrets page lets the owner view metadata and audit history, create
 
 All three settings are required. Hub checks the socket and its immediate directory against the service UID, then checks the UID of the actual connected peer before sending data. The socket must deny access to other users through its mode bits. Its parent directory must deny writes by group and other users.
 
-The Hub owner creates the token file as a regular file owned by the Hub account, with mode `0600` and one privately generated line of 64 random lowercase hex characters. Hub refuses symlinks. On Dobi the owner retrieves the token with `cat ~/.config/agent-secrets/hub.token`. The browser retains the token in memory while the view is unlocked. Use the private HTTPS gateway for access from another machine.
+The Hub owner creates the token file as a regular file owned by the Hub account, with mode `0600` and one privately generated line of 64 random lowercase hex characters. Hub refuses symlinks. On Dobi the owner retrieves the token with `cat ~/.config/agent-secrets/hub.token`. Use the private HTTPS gateway for access from another machine.
+
+Hub saves only the verified token in the current origin’s tab session storage. When you return to Secrets or reload it, Hub checks the token with a list read before opening the view. **Lock** clears the token and view data. An HTTP 401 or 403 clears them too. A temporary connection failure leaves the token available for the next visit or reload. If browser storage is blocked, manual unlock still works for the current visit.
+
+Same-origin scripts can read session storage. Some browsers copy the storage when duplicating a tab or opening a same-origin tab with an opener, or recover it when restoring a closed tab or browser session. Use **Lock** before leaving a shared browser, and lock any copied tab separately.
 
 Agent Secrets authorizes by Unix UID. Project names organize entries and confer no access. Agents that share a Unix UID share the same secret grants regardless of project. An empty UID list grants access only to the owner. Protected secrets bind to an exact HTTPS URL and method. Trusted secrets are available for the trusted CLI runner. Hub handles values in submission memory for create and rotate and omits them from responses, logs, URLs and storage. The terminal client and observer do not access the Secrets management route.
 

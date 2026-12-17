@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.52] - 2026-12-17
+
+### Changed
+
+- Remember the verified Agent Secrets owner token for the current browser tab. Hub checks it again after navigation or reload and clears it on Lock or an access refusal.
+
 ## [0.4.51] - 2026-12-17
 
 ### Added
@@ -935,6 +941,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.52]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.52
 [0.4.51]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.51
 [0.4.50]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.50
 [0.4.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.49

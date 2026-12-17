@@ -1,5 +1,6 @@
-/** Owner-only Agent Secrets screen. The token exists only while this route is unlocked. */
-import { cloneElement, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react';
+/** Owner-only Agent Secrets screen with a verified browser tab session. */
+import { cloneElement, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, ChevronRight, History, KeyRound, Lock, Plus, RefreshCw } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -9,6 +10,7 @@ import {
   type SecretAudit, type SecretError, type SecretMetadata, type SecretMutation, SecretsError,
   ownerToken, secretName, sendSecret, secretGrants, validSecretValue, validSecretDestination,
 } from './secrets-client';
+import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from './secrets-session';
 import './secrets.css';
 
 /** Maps fixed error codes to owner-facing instructions. */
@@ -238,7 +240,7 @@ export function Secrets({ mode, query, back }: {
   return <SecretsSession query={query} back={back} />;
 }
 
-/** Owns the token and metadata for this mount and serializes explicit requests. */
+/** Revalidates the tab credential on entry and owns all unlocked view data for this mount. */
 function SecretsSession({ query, back }: { query: URLSearchParams; back: () => void }) {
   const { label } = useWebText();
   const proof = useRef('');
@@ -249,6 +251,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   const [rows, setRows] = useState<SecretMetadata[] | null>(null);
   const [audit, setAudit] = useState<SecretAudit[] | null>(null);
   const [unlocked, setUnlocked] = useState(false);
+  const [remembered, setRemembered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -258,11 +261,17 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   const historyView = query.get('view') === 'audit';
   const item = !historyView && rows?.find(row => row.name === selected);
 
-  /** Revokes this UI session and discards all pending results. */
-  function lock(message: string | null = null) {
+  /** Invalidates this mount's active request and in-memory proof. */
+  function cancel() {
     proof.current = '';
     current.current?.abort();
     current.current = null;
+  }
+
+  /** Drops in-memory view data, optionally removing the tab credential. */
+  function reset(forget: boolean, message: string | null = null) {
+    cancel();
+    if (forget) forgetSecretsTabToken();
     takePassword(password.current);
     setRows(null);
     setAudit(null);
@@ -271,17 +280,37 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     setUncertain(false);
     setNeedsRefresh(false);
     setError(message);
+    setRemembered(false);
     setUnlocked(false);
   }
 
-  useEffect(() => {
-    const hide = () => lock();
-    window.addEventListener('pagehide', hide);
+  /** Reopens the view only after checking the cached credential with Hub. */
+  const restore = useEffectEvent(() => {
+    const token = readSecretsTabToken();
+    if (token === null) return;
+    setRemembered(true);
+    validate(token);
+  });
+
+  /** Clears rendered data before the browser can freeze this document for back/forward. */
+  const hide = useEffectEvent(() => {
+    focusUnlock.current = false;
+    flushSync(() => reset(false));
+  });
+
+  // Cancel at unmount commit, before a pending validation can store a late result.
+  useLayoutEffect(() => {
+    restore();
+    /** Revalidates when returning to the same document from the back/forward cache. */
+    const show = (event: PageTransitionEvent) => { if (event.persisted) restore(); };
+    /** Clears the rendered view on page exit while preserving the tab credential. */
+    const pageHide = () => hide();
+    window.addEventListener('pagehide', pageHide);
+    window.addEventListener('pageshow', show);
     return () => {
-      window.removeEventListener('pagehide', hide);
-      proof.current = '';
-      current.current?.abort();
-      current.current = null;
+      window.removeEventListener('pagehide', pageHide);
+      window.removeEventListener('pageshow', show);
+      cancel();
     };
   }, []);
 
@@ -290,7 +319,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       root.current?.querySelector<HTMLElement>(unlocked ? '[data-secrets-lock]' : '[data-secrets-token]')?.focus();
       focusUnlock.current = false;
     }
-  }, [unlocked, busy]);
+  }, [unlocked, busy, remembered]);
 
   useEffect(() => {
     if (unlocked && selected) root.current?.querySelector<HTMLElement>('[data-secrets-detail]')?.focus();
@@ -307,9 +336,9 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     void work(controller).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
       const code = failure instanceof SecretsError ? failure.code : 'invalid_reply';
-      if (code === 'unauthorized') {
+      if (code === 'unauthorized' || code === 'forbidden') {
         focusUnlock.current = true;
-        lock(errors[code]);
+        reset(true, errors[code]);
       } else {
         setError(errors[code]);
         onError?.(code);
@@ -322,7 +351,19 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     return true;
   }
 
-  /** Validates the token with a single list read before keeping it in memory. */
+  /** Checks the token before revealing metadata or enabling owner actions. */
+  function validate(token: string, focus = false) {
+    run(async controller => {
+      const list = await verifySecretsTabToken(token, controller.signal);
+      if (list === null || controller.signal.aborted) return;
+      proof.current = token;
+      focusUnlock.current = focus && (!selected || historyView);
+      setRows(list);
+      setUnlocked(true);
+    });
+  }
+
+  /** Takes a submitted draft and starts validation if its format is valid. */
   function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const token = takePassword(password.current).trim();
@@ -331,14 +372,13 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       password.current?.focus();
       return;
     }
-    run(async controller => {
-      const list = await sendSecret(token, { op: 'list' }, controller.signal);
-      if (controller.signal.aborted) return;
-      proof.current = token;
-      focusUnlock.current = !selected || historyView;
-      setRows(list);
-      setUnlocked(true);
-    });
+    validate(token, true);
+  }
+
+  /** Forgets the credential and returns focus to the locked form. */
+  function lock() {
+    focusUnlock.current = true;
+    reset(true);
   }
 
   /** Updates only the requested read view, allowing recovery after a failed mutation. */
@@ -396,9 +436,11 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       <div className="secrets-card-heading"><KeyRound size={20} aria-hidden="true" /><h2 id="secrets-unlock-title">{label('Unlock Secrets')}</h2></div>
       <p className="web-muted">{label('On Dobi, run this command as the owner to get the access token.')}</p>
       <code className="secrets-command">cat ~/.config/agent-secrets/hub.token</code>
+      <p className="web-muted">{label('Hub remembers a verified token in this tab when browser storage is available. Use Lock to forget it.')}</p>
       <form className="secrets-form" autoComplete="off" onSubmit={unlock}>
         <Field title={label('Owner token')}><Input ref={password} data-secrets-token {...passwordProps} maxLength={64} disabled={busy} /></Field>
         <Button type="submit" disabled={busy}>{label(busy ? 'Working…' : 'Unlock')}</Button>
+        {remembered && <Button type="button" variant="outline" onClick={lock}>{label('Lock')}</Button>}
       </form>
     </section> : <>
       <div className="secrets-toolbar">
@@ -406,7 +448,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
           <Link href="/secrets" aria-current={!historyView ? 'page' : undefined}><KeyRound size={16} aria-hidden="true" />{label('Stored secrets')}</Link>
           <Link href="/secrets?view=audit" aria-current={historyView ? 'page' : undefined}><History size={16} aria-hidden="true" />{label('Usage history')}</Link>
         </nav>
-        <Button data-secrets-lock type="button" variant="outline" onClick={() => { focusUnlock.current = true; lock(); }}>
+        <Button data-secrets-lock type="button" variant="outline" onClick={lock}>
           <Lock size={16} aria-hidden="true" />{label('Lock')}
         </Button>
       </div>
