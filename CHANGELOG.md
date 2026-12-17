@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.53] - 2026-12-17
+
+### Fixed
+
+- Align the HTTP method control with the HTTPS endpoint field when creating a protected secret.
+
 ## [0.4.52] - 2026-12-17
 
 ### Changed
@@ -941,6 +947,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.53]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.53
 [0.4.52]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.52
 [0.4.51]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.51
 [0.4.50]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.50
