@@ -1,0 +1,128 @@
+/** Offline owner-protocol and locked-state checks for the Secrets view. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { LocaleProvider } from '../../i18n';
+import { sendSecret, secretGrants, validSecretDestination, validSecretValue } from '../secrets-client';
+
+Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
+const { Secrets } = await import('../Secrets');
+
+/** Synthetic proof and valid wire metadata for mocked fetches only. */
+const token = 'a'.repeat(64);
+const row = { name: 'EXAMPLE', description: '', project: null, mode: 'trusted', url: null, method: null, uids: [], expires_at: null, revision: 1 };
+
+test('all owner operations use one same-origin no-store POST and separate proof', async context => {
+  const calls: RequestInit[] = [];
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/v1/secrets');
+    calls.push(init);
+    const { op } = JSON.parse(String(init.body));
+    const data = op === 'list' ? [row] : op === 'audit' ? [] : { name: row.name };
+    return Response.json({ ok: true, data });
+  });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await sendSecret(token, { op: 'list' }, signal), [row]);
+  assert.deepEqual(await sendSecret(token, { op: 'audit' }, signal), []);
+  const { revision, ...metadata } = row;
+  await sendSecret(token, { ...metadata, op: 'put', mode: 'trusted', value: 'sample value' }, signal);
+  await sendSecret(token, { op: 'rotate', name: row.name, revision, value: 'new sample value' }, signal);
+  await sendSecret(token, { op: 'grant', name: row.name, revision, uids: [1004] }, signal);
+  await sendSecret(token, { op: 'revoke', name: row.name, revision }, signal);
+  assert.equal(calls.length, 6);
+  for (const call of calls) {
+    assert.equal(call.method, 'POST');
+    assert.equal(call.cache, 'no-store');
+    assert.equal(call.mode, 'same-origin');
+    assert.equal(call.redirect, 'error');
+    const headers = new Headers(call.headers);
+    assert.equal(headers.get('X-Secrets-Token'), token);
+    assert.equal(headers.get('Content-Type'), 'application/json');
+    assert.ok(!String(call.body).includes(token));
+  }
+  assert.deepEqual(JSON.parse(String(calls[4].body)), { op: 'grant', name: row.name, revision, uids: [1004] });
+});
+
+test('missing proof and agent-only operations never fetch', async context => {
+  const fetch = context.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected network call'); });
+  const signal = new AbortController().signal;
+  await assert.rejects(sendSecret('', { op: 'list' }, signal), { message: 'unauthorized' });
+  await assert.rejects(sendSecret(token, { op: 'env' } as never, signal), { message: 'invalid_request' });
+  await assert.rejects(sendSecret(token, { op: 'request' } as never, signal), { message: 'invalid_request' });
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('fixed error codes and malformed replies never echo response text or retry', async context => {
+  const replies: Array<Response | Error> = [
+    new Response('private response', { status: 401 }),
+    Response.json({ ok: false, error: 'conflict' }, { status: 409 }),
+    new Response('private response', { status: 503 }),
+    Response.json({ ok: true, data: [{ ...row, value: 'private response' }] }),
+    Response.json({ ok: true, data: [{ ...row, revision: Number.MAX_SAFE_INTEGER + 1 }] }),
+    new Error('private response'),
+  ];
+  const fetch = context.mock.method(globalThis, 'fetch', async () => {
+    const reply = replies.shift();
+    if (reply instanceof Response) return reply;
+    throw reply;
+  });
+  const signal = new AbortController().signal;
+  for (const code of ['unauthorized', 'conflict', 'unavailable', 'invalid_reply', 'invalid_reply', 'offline']) {
+    await assert.rejects(sendSecret(token, { op: 'list' }, signal), { message: code });
+  }
+  assert.equal(fetch.mock.callCount(), 6);
+});
+
+test('grants are opt-in and accept only bounded numeric Unix UIDs', () => {
+  assert.deepEqual(secretGrants(''), []);
+  assert.deepEqual(secretGrants('1001, 2000 0', [1001, 1004]), [1001, 2000, 0, 1004]);
+  for (const value of ['1e3', '-1', '4294967295', Array.from({ length: 65 }, (_, i) => String(i)).join(',')]) {
+    assert.equal(secretGrants(value), null);
+  }
+  assert.equal(validSecretValue('ф'.repeat(4096), 'trusted'), true);
+  assert.equal(validSecretValue('ф'.repeat(4097), 'trusted'), false);
+  assert.equal(validSecretValue('foo\u0000', 'trusted'), false);
+});
+
+test('protected values accept only 1–8192 visible ASCII bytes', () => {
+  for (const value of ['!~', 'A'.repeat(8192)]) assert.equal(validSecretValue(value, 'protected'), true);
+  for (const value of ['', ' ', 'x y', 'x\n', 'x\u007f', 'ф', 'A'.repeat(8193)]) {
+    assert.equal(validSecretValue(value, 'protected'), false);
+  }
+  assert.equal(validSecretValue('phrase with spaces', 'trusted'), true);
+});
+
+test('protected endpoint validation requires public DNS HTTPS syntax without making network calls', () => {
+  for (const url of ['https://api.github.com', 'https://api.github.com:443/repos']) {
+    assert.equal(validSecretDestination(url), true);
+  }
+  for (const url of [
+    'http://api.github.com', 'https:///api.github.com', 'https://api.github.com:8443/path',
+    'https://api.github.com/path?', 'https://api.github.com/path#', 'https://@api.github.com',
+    'https://user:pass@api.github.com', 'https://127.0.0.1', 'https://[::1]', 'https://0x7f000001',
+    'https://localhost', 'https://server.local', 'https://node.home.arpa', 'https://api.internal',
+    'https://api.invalid', 'https://api.test', 'https://api.example', 'https://api..github.com',
+    'https://-api.github.com', 'https://api.github.com/path with spaces',
+    'https://api.github.com/' + 'a'.repeat(2048),
+  ]) {
+    assert.equal(validSecretDestination(url), false, url);
+  }
+});
+
+test('deep-link view remains locked and fixture mode offers no credential entry', () => {
+  const query = new URLSearchParams('name=EXAMPLE');
+  /** Renders the initial route under a chosen preference without contacting Hub. */
+  const render = (mode: 'live' | 'fixture', locale = 'en') => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: { getItem: (key: string) => key === 'agent-hub-locale' ? locale : null }, configurable: true,
+    });
+    return renderToStaticMarkup(<LocaleProvider><Secrets mode={mode} query={query} back={() => {}} /></LocaleProvider>);
+  };
+  const locked = render('live');
+  assert.match(locked, /type="password"/);
+  assert.match(locked, /autoComplete="off"/i);
+  assert.match(locked, /cat ~\/\.config\/agent-secrets\/hub\.token/);
+  assert.doesNotMatch(locked, /EXAMPLE|Rotate value|Revoke secret/);
+  assert.doesNotMatch(render('fixture'), /type="password"/);
+  assert.match(render('live', 'ru'), /Токен владельца/);
+});

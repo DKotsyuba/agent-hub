@@ -1,5 +1,5 @@
 /**
- * HTTP dispatch including private owner actions for Quota, Docker and Agent Memory,
+ * HTTP dispatch including private owner actions for Quota, Docker, Agent Memory and Agent Secrets,
  * request authority and release asset serving.
  */
 import { createHash } from 'node:crypto';
@@ -7,7 +7,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import type { RunStatusRequest } from '../../terminal/src/run-status.ts';
 import { API_RESPONSES, API_VERSION, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH, PLAN_HEADER, PLAN_HEADER_VALUE, PLAN_PATH, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
-  duplicateCheckStartRequest, duplicateCheckStarted, parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest } from '@agent-hub/domain';
+  SECRETS_FRAME_LIMIT, SECRETS_PATH, SECRETS_TOKEN_HEADER, duplicateCheckStartRequest, duplicateCheckStarted, parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest, secretsRequest } from '@agent-hub/domain';
 import { readTranscripts } from './transcripts.ts';
 import { Cursors } from './cursor.ts';
 import { HubError, errorResponse, logSourceFailure } from './errors.ts';
@@ -31,6 +31,7 @@ import { DuplicateStartError, duplicateStartErrorResponse } from './memory-dupli
 import { MEMORY_SETTINGS_HEADER, MEMORY_SETTINGS_PATH, parseSettingsRequest, SettingsError, settingsErrorResponse } from './settings.ts';
 import { NOTE_PRIORITY_HEADER, NOTE_PRIORITY_HEADER_VALUE, NOTE_PRIORITY_PATH, notePriorityWriteRequest } from '@agent-hub/domain';
 import { NotePriorityError, notePriorityErrorResponse } from './note-priority.ts';
+import { SECRETS_ERRORS, decodeSecretsReply, exchangeSecrets, secretsAuthorization, type SecretsConfig, type SecretsError } from './secrets.ts';
 
 /** Bounds aggregate projection work and one serialized finite API body. */
 const FINITE_LIMIT = 24;
@@ -38,7 +39,7 @@ const RESPONSE_LIMIT = 4 * 1024 * 1024;
 const DOCKER_ACTION_PATH = '/api/v1/system/docker/action';
 
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,199}';
-const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system|memory'
+const SPA = new RegExp('^/(?:|incidents|quota|stats(?:/(?:speed|tasks))?|model-speed|tasks|system|memory|secrets'
   + '|sessions(?:/' + ID + '(?:/(?:history|result|details|processes|subagents))?)?'
   + '|pools(?:/' + ID + '(?:/(?:members|discussion|details|record|proposals|decisions|criteria|votes|deliveries))?)?)$');
 const ASSET = /^\/(?:sw\.js|assets\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*\.(?:ico|svg|png|webmanifest|txt))$/;
@@ -92,7 +93,7 @@ export interface HttpOptions {
   publicOrigin?: string;
   release: string;
   webRoot: string;
-  /** Enables the redeem action; absent means the server stays strictly read-only. */
+  /** Enables the redeem action. */
   redeem?: RedeemService;
   /** Enables the owner priority reads and writes, proxied to Agent Quota under the same checks as redeem. */
   priority?: PriorityService;
@@ -100,6 +101,8 @@ export interface HttpOptions {
   plan?: PlanService;
   /** Enables the Agent Memory page and its guarded owner actions. */
   memory?: MemoryService;
+  /** Enables token-gated Agent Secrets management. */
+  secrets?: SecretsConfig;
   /** Overrides the fixed Agent Stats endpoint for isolated socket tests. */
   statsSocket?: string;
   /** Owns the cached disk scan and its optional persistence. */
@@ -108,12 +111,34 @@ export interface HttpOptions {
   dockerSocket?: string;
 }
 
-/** Largest accepted redeem request body, matching the listener's own limit. */
-const REDEEM_BODY_LIMIT = 1024;
+/** Largest admitted JSON request body for the existing Hub actions, in bytes. */
+export const ACTION_BODY_LIMIT = 1024;
 
 /** Accepts only `application/json`, optionally with a UTF-8 charset. */
 function jsonContentType(value: string | null): boolean {
   return value !== null && /^application\/json\s*(?:;\s*charset=utf-?8\s*)?$/i.test(value);
+}
+
+/** Bounds body bytes as they arrive, then decodes a JSON document without exposing parser errors. */
+async function actionJson(request: Request, limit: number, decoder = new TextDecoder()): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) throw new HubError('invalid_request');
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        void reader.cancel().catch(() => {});
+        throw new HubError('invalid_request');
+      }
+      chunks.push(value);
+    }
+    return JSON.parse(decoder.decode(Buffer.concat(chunks, bytes)));
+  } catch { throw new HubError('invalid_request'); }
+  finally { reader.releaseLock(); }
 }
 
 /** Creates an isolated handler and shutdown owner, reusable in integration tests. */
@@ -130,20 +155,25 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   const publicHost = options.publicOrigin ? new URL(options.publicOrigin).host : null;
   const loopbackOrigin = options.localHost.startsWith('127.0.0.1:') ? 'http://' + options.localHost : null;
 
-  /** Same-origin proof and a bounded JSON body for a mutating route. Every refusal happens before contacting the producer. */
-  async function mutationBody(request: Request, url: URL, header: string, value: string, enabled: boolean): Promise<unknown> {
+  /** Requires explicit same-origin proof after the common Host and Origin checks. */
+  function mutationOrigin(request: Request): string {
     // The general Host/Origin check already ran; a mutation additionally requires an explicit Origin.
-    if (request.headers.get('origin') === null) throw new HubError('forbidden');
+    const origin = request.headers.get('origin');
+    if (origin === null) throw new HubError('forbidden');
     const site = request.headers.get('sec-fetch-site');
     if (site !== null && site !== 'same-origin') throw new HubError('forbidden');
+    return origin;
+  }
+
+  /** Applies a route's action header and availability checks before parsing a bounded JSON body. */
+  async function mutationBody(request: Request, url: URL, header: string, value: string, enabled: boolean): Promise<unknown> {
+    mutationOrigin(request);
     if (request.headers.get(header) !== value) throw new HubError('forbidden');
     if (!enabled) throw new HubError('unsupported_capability');
     if (url.search || !jsonContentType(request.headers.get('content-type'))) throw new HubError('invalid_request');
     const length = request.headers.get('content-length');
-    if (length !== null && (!/^\d{1,5}$/.test(length) || Number(length) > REDEEM_BODY_LIMIT)) throw new HubError('invalid_request');
-    const text = await request.text();
-    if (Buffer.byteLength(text) > REDEEM_BODY_LIMIT) throw new HubError('invalid_request');
-    try { return JSON.parse(text); } catch { throw new HubError('invalid_request'); }
+    if (length !== null && (!/^\d{1,5}$/.test(length) || Number(length) > ACTION_BODY_LIMIT)) throw new HubError('invalid_request');
+    return actionJson(request, ACTION_BODY_LIMIT);
   }
 
   /** Converts a request decoder's failure to the shared public input error. */
@@ -204,7 +234,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   }
 
   /**
-   * Accepts a Memory management `Origin` whose host is the request `Host`, or exactly the configured public HTTPS origin with the
+   * Accepts a management `Origin` whose host is the request `Host`, or exactly the configured public HTTPS origin with the
    * local `Host` when the request arrived on the private Unix listener: the private gateway in front of it rewrites `Host` to the
    * local name. The transport comes from `listen()`, never from a header, so a TCP (loopback) request with a local `Host` and
    * the public `Origin` stays refused.
@@ -212,6 +242,47 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   function managementOrigin(origin: string, host: string, transport: Transport | undefined): boolean {
     if (transport === 'unix' && options.publicOrigin !== undefined && origin === options.publicOrigin && host === options.localHost) return true;
     return new URL(origin).host === host;
+  }
+
+  /** Returns a fixed Secrets error without disclosing any submitted or upstream content. */
+  function secretsFailure(error: SecretsError, status: number = SECRETS_ERRORS[error]): Response {
+    return json({ ok: false, error }, status);
+  }
+
+  /** Guards all Secrets operations, including reads, and sends at most one call to the verified producer. */
+  async function secretsSubmit(request: Request, url: URL, host: string, transport: Transport | undefined): Promise<Response> {
+    if (request.method !== 'POST') {
+      const response = secretsFailure('invalid_request', 405);
+      response.headers.set('Allow', 'POST');
+      return response;
+    }
+    try {
+      if (!managementOrigin(mutationOrigin(request), host, transport)) return secretsFailure('forbidden');
+    } catch { return secretsFailure('forbidden'); }
+    const config = options.secrets;
+    if (!config || finite >= FINITE_LIMIT || shutdown.signal.aborted) return secretsFailure('unavailable');
+    return redeemAdmitted(async () => {
+      const error = await secretsAuthorization(config, request.headers.get(SECRETS_TOKEN_HEADER));
+      if (error) return secretsFailure(error);
+      if (url.href.includes('?') || !jsonContentType(request.headers.get('content-type'))) return secretsFailure('invalid_request');
+      const length = request.headers.get('content-length');
+      if (length !== null && (!/^\d{1,7}$/.test(length) || Number(length) >= SECRETS_FRAME_LIMIT)) return secretsFailure('invalid_request');
+      let input;
+      let frame;
+      try {
+        input = secretsRequest(await actionJson(request, SECRETS_FRAME_LIMIT - 1, new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })));
+        frame = JSON.stringify(input) + '\n';
+        if (Buffer.byteLength(frame) > SECRETS_FRAME_LIMIT) return secretsFailure('invalid_request');
+      } catch { return secretsFailure('invalid_request'); }
+      let reply: unknown;
+      try { reply = await exchangeSecrets(config, frame, AbortSignal.any([request.signal, shutdown.signal])); }
+      catch { /* Missing producer replies use the fixed unavailable error, with no retry. */ }
+      const result = decodeSecretsReply(input, reply);
+      if ('name' in input) {
+        console.error(JSON.stringify({ event: 'secrets_management', op: input.op, outcome: result.ok ? 'ok' : result.error }));
+      }
+      return result.ok ? json(result) : secretsFailure(result.error);
+    });
   }
 
   /** Reads a Quota control or one audit page, accepting only a single decimal `before` cursor. */
@@ -259,10 +330,15 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       const origin = request.headers.get('origin');
       const allowedOrigin = origin === null || origin === options.publicOrigin
         || host === options.localHost && origin === loopbackOrigin;
+      const url = new URL(request.url);
+      if (url.pathname === SECRETS_PATH) {
+        if (!host || host !== options.localHost && host !== publicHost || request.url.length > 8192) return secretsFailure('invalid_request');
+        if (!allowedOrigin) return secretsFailure('forbidden');
+        return await secretsSubmit(request, url, host, transport).catch(() => secretsFailure('unavailable'));
+      }
       if (!host || host !== options.localHost && host !== publicHost || request.url.length > 8192) {
         throw new HubError('invalid_request');
       }
-      const url = new URL(request.url);
       const memoryManagement = url.pathname === DUPLICATE_CHECK_START_PATH || url.pathname === MEMORY_SETTINGS_PATH || url.pathname === NOTE_PRIORITY_PATH;
       if (!allowedOrigin) throw new HubError(url.pathname === DOCKER_ACTION_PATH || memoryManagement ? 'forbidden' : 'invalid_request');
       if (request.method === 'POST' && url.pathname === REDEEM_PATH) return await redeemAdmitted(() => redeemSubmit(request, url));
@@ -410,5 +486,5 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
     await Promise.all([client.close(), diskTree.close(), docker.close()]);
   }
 
-  return { fetch, close };
+  return { fetch, close, maxRequestBodySize: options.secrets ? SECRETS_FRAME_LIMIT : ACTION_BODY_LIMIT };
 }

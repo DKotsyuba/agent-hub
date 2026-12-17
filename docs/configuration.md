@@ -76,6 +76,8 @@ banked reset credit, and its status read reach the write service alone:
 
 API cursor signing keys are process-local: after a restart, older continuations return `stale_boundary` and the client reloads that edge.
 
+Agent Secrets management uses three optional environment settings and a private owner token. See [Agent Secrets](secrets.md).
+
 ## Service unit
 
 `server/systemd/agent-hub.service` is the reference unit and ships in the release as `share/systemd/agent-hub.service`. Edit `User`, `Group` and `SupplementaryGroups` for the account that may read your service sockets; the account needs the groups that grant socket access and, for Docker, permission to connect to `/var/run/docker.sock`.

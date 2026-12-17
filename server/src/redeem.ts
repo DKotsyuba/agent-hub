@@ -167,8 +167,8 @@ function snapshotRefused(reply: unknown): boolean {
     && typeof envelope.error === 'string' && DENIED.has(envelope.error);
 }
 
-/** Checks the socket owner and permissions like the observer does before trusting the endpoint. */
-async function checkedSocket(endpoint: QuotaEndpoint) {
+/** Checks a service socket's owner and permissions against the observer's policy before connecting. */
+export async function checkedSocket(endpoint: QuotaEndpoint) {
   try {
     const before = await lstat(endpoint.socket);
     const parent = await lstat(dirname(endpoint.socket));

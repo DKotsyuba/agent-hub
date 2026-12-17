@@ -1,4 +1,4 @@
-/** Versioned read route map with typed parameters and success decoders. */
+/** Versioned HTTP routes with typed parameters and success decoders. */
 import { API_PREFIX, API_VERSION, PAGE_LIMITS, opaque, pagedResponse, resourceId, response } from './common.ts';
 import { INTERVALS, detailScope, topic } from './events.ts';
 import { modelSeries, modelStats, speedBucket, speedGrouping, speedWindow, statsLabel } from './model-speed.ts';
@@ -13,7 +13,7 @@ import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionH
 import { processBoundary, processId, processSourceId, sessionProcesses, sessionProcessOutput } from './processes.ts';
 import { sessionSubagents, subagentId } from './subagents.ts';
 import { SYSTEM_LIMITS, systemDirection, systemFilter, systemSnapshot, systemSort } from './system.ts';
-import { type Decoded, array, invalid, nullable, object, oneOf, text } from './schema.ts';
+import { type Decoded, type Decoder, array, bool, count, invalid, matching, nullable, object, oneOf, tagged, text } from './schema.ts';
 
 /** Process readiness and fixture/live mode are independent of source availability. */
 export const health = object({ ready: oneOf(true, false), apiVersion: oneOf(API_VERSION), release: text, mode: oneOf('live', 'fixture') });
@@ -35,10 +35,109 @@ export const API_ROUTES = {
   memoryDuplicates: '/memory/duplicates', memoryDuplicateGroups: '/memory/duplicates/groups',
   memoryDuplicateCandidates: '/memory/duplicates/candidates', memoryDuplicateCheck: '/memory/duplicates/check',
   quota: '/quota', system: '/system', incidents: '/bridge/incidents', held: '/bridge/held', events: '/events',
+  secrets: '/secrets',
 } as const;
 
 /** A supported v1 route name. */
 export type RouteName = keyof typeof API_ROUTES;
+
+/** Owner-only endpoint and the header carrying its transient proof. */
+export const SECRETS_PATH = API_PREFIX + API_ROUTES.secrets;
+export const SECRETS_TOKEN_HEADER = 'x-secrets-token';
+
+/** UTF-8 bytes allowed in a Secrets socket frame, including its terminating newline. */
+export const SECRETS_FRAME_LIMIT = 1024 * 1024;
+
+/** Rejects unknown Secrets fields before projecting all required fields. */
+function secretsObject<T extends Record<string, Decoder<unknown>>>(fields: T) {
+  const project = object(fields);
+  return (value: unknown, path = '$') => {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== Object.keys(fields).length) {
+      return invalid(path, 'exact Secrets object');
+    }
+    return project(value, path);
+  };
+}
+
+/** Measures wire strings in UTF-8 bytes and rejects unpaired UTF-16 surrogates. */
+function secretsText(limit: number, pattern?: RegExp): Decoder<string> {
+  return (value, path = '$') => {
+    const string = text(value, path);
+    if (/[\uD800-\uDFFF]/u.test(string) || new TextEncoder().encode(string).length > limit || pattern?.test(string)) {
+      return invalid(path, 'bounded Secrets text');
+    }
+    return string;
+  };
+}
+
+/** Accepts an unsigned 32-bit Unix UID. */
+const secretsUid: Decoder<number> = (value, path = '$') => {
+  const uid = count(value, path);
+  return uid <= 0xffff_ffff ? uid : invalid(path, 'Unix UID');
+};
+
+/** Accepts at most 64 UID grants. */
+const secretsUids: Decoder<number[]> = (value, path = '$') => {
+  if (!Array.isArray(value) || value.length > 64) return invalid(path, 'up to 64 UID grants');
+  return array(secretsUid)(value, path);
+};
+
+/** Checks a protected destination while preserving its exact spelling. */
+const secretsUrl: Decoder<string> = (value, path = '$') => {
+  const raw = secretsText(2048, /[\s\u0000-\u001f\u007f-\u009f\\#]/)(value, path);
+  if (!/^https:\/\/[^/@?#]+(?:[/?]|$)/i.test(raw)) return invalid(path, 'exact HTTPS URL');
+  const url = new URL(raw);
+  return url.hostname ? raw : invalid(path, 'exact HTTPS URL');
+};
+
+const secretsName = matching(/[A-Z][A-Z0-9_]{0,63}/, 'Secrets name');
+const secretsValue = secretsText(8192, /[\u0000-\u001f\u007f-\u009f]/);
+const secretsShared = {
+  name: secretsName, description: secretsText(512), project: nullable(matching(/[A-Za-z0-9._-]{1,64}/, 'project slug')),
+  mode: oneOf('protected', 'trusted'), url: nullable(secretsUrl), method: oneOf('GET', 'POST', null),
+  uids: secretsUids, expires_at: nullable(count),
+};
+
+/** Enforces the mode-specific destination and method pair on stored and new metadata. */
+function secretsTarget<T extends { mode: 'protected' | 'trusted'; url: string | null; method: 'GET' | 'POST' | null }>(decode: Decoder<T>): Decoder<T> {
+  return (value, path = '$') => {
+    const row = decode(value, path);
+    const valid = row.mode === 'protected' ? row.url !== null && row.method !== null : row.url === null && row.method === null;
+    return valid ? row : invalid(path, 'mode and destination pair');
+  };
+}
+
+/** The owner-only request allowlist. Value retrieval and protected requests stay in the producer's protocol. */
+export const secretsRequest = tagged('op', {
+  list: secretsObject({ op: oneOf('list') }),
+  audit: secretsObject({ op: oneOf('audit') }),
+  put: secretsTarget(secretsObject({ op: oneOf('put'), ...secretsShared, value: secretsValue })),
+  rotate: secretsObject({ op: oneOf('rotate'), name: secretsName, revision: count, value: secretsValue }),
+  grant: secretsObject({ op: oneOf('grant'), name: secretsName, revision: count, uids: secretsUids }),
+  revoke: secretsObject({ op: oneOf('revoke'), name: secretsName, revision: count }),
+});
+
+/** A checked Secrets owner request. */
+export type SecretsRequest = Decoded<typeof secretsRequest>;
+
+const secretsMutation = secretsObject({ ok: oneOf(true), data: secretsObject({ name: secretsName }) });
+
+/** Operation-specific successful envelopes with exact field projection. */
+export const SECRETS_SUCCESSES = {
+  list: secretsObject({ ok: oneOf(true), data: array(secretsTarget(secretsObject({ ...secretsShared, revision: count }))) }),
+  audit: secretsObject({ ok: oneOf(true), data: array(secretsObject({
+    at: count, uid: secretsUid, op: oneOf('list', 'audit', 'put', 'rotate', 'grant', 'revoke', 'request', 'env'),
+    name: nullable(secretsName), ok: bool,
+  })) }),
+  put: secretsMutation, rotate: secretsMutation, grant: secretsMutation, revoke: secretsMutation,
+};
+
+/** A success from the route, with the payload determined by the submitted operation. */
+function secretsSuccess(value: unknown, path = '$') {
+  const data = (value as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return secretsMutation(value, path);
+  return data[0] && Object.hasOwn(data[0], 'at') ? SECRETS_SUCCESSES.audit(value, path) : SECRETS_SUCCESSES.list(value, path);
+}
 
 /** Successful JSON response validators. Events have their own decoder in events.ts. */
 export const API_RESPONSES = {
@@ -56,6 +155,7 @@ export const API_RESPONSES = {
   memoryDuplicateCandidates: response(nullable(memoryDuplicateCandidates)), memoryDuplicateCheck: response(nullable(memoryDuplicateCheck)),
   quota: response(quota), system: response(nullable(systemSnapshot)),
   incidents: pagedResponse(object({ items: array(bridgeIncident) })), held: response(heldMessages),
+  secrets: secretsSuccess,
 } as const;
 
 /** A successful response DTO indexed by route. */
@@ -97,11 +197,12 @@ function noteAfter(value: string): string {
   return /^o[0-9]{1,6}$/.test(value) ? value : invalid('after', 'notes continuation');
 }
 
-/** Decodes a request by its explicit route, returning null for an unknown path. Throws for invalid parameters. */
+/** Decodes observation query parameters. Unknown paths and POST-only actions return null. */
 export function parseApiRequest(url: URL) {
   if (!url.pathname.startsWith(`${API_PREFIX}/`)) return null;
   const path = url.pathname.slice(API_PREFIX.length).split('/');
   for (const [route, template] of Object.entries(API_ROUTES) as [RouteName, string][]) {
+    if (route === 'secrets') continue; // Registered HTTP route with its own POST-only request guard.
     const parts = template.split('/');
     if (parts.length !== path.length || !parts.every((part, index) => part.startsWith(':') || part === path[index])) continue;
     const params = new Map(parts.flatMap((part, index) => part.startsWith(':') ? [[part.slice(1), path[index]]] : []));

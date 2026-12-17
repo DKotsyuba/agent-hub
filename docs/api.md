@@ -4,9 +4,9 @@ All paths are relative to `/api/v1`. The route table and the response validators
 
 ## Conventions
 
-- A JSON success is `{ data, observations, capabilities? }`, plus `page` on paginated routes. Each observation names its source, outcome, the producer time when reported and Hub's observation time.
+- An observation success is `{ data, observations, capabilities? }`, plus `page` on paginated routes. Each observation names its source, outcome, the producer time when reported and Hub's observation time.
 - HTTP 200 can carry partial data or an independently unavailable source. An empty healthy collection differs from an unavailable one.
-- Errors are `{ error: { code, message, retryable, requestId } }`: 400 invalid input, 403 refused by the guard, 404 missing resource, 405 wrong method, 409 expired revision or execution fence, 422 unsupported producer capability, 429 saturated, 502 invalid or unknown producer outcome, 503 temporarily unavailable source. A 409 tells the client to reload that boundary.
+- Observation errors are `{ error: { code, message, retryable, requestId } }`: 400 invalid input, 403 refused by the guard, 404 missing resource, 405 wrong method, 409 expired revision or execution fence, 422 unsupported producer capability, 429 saturated, 502 invalid or unknown producer outcome, 503 temporarily unavailable source. A 409 tells the client to reload that boundary.
 - Pagination returns `page: { next, previous, resume }` with opaque cursors bound to the route and its filters. Page size defaults to 50 and is capped at 200. Treat cursors, `execution` selectors and boundaries as opaque.
 - Long text arrives in pages with `offsetBytes` and `totalBytes`; display or copy it only after the assembled bytes pass their digest or revision check.
 
@@ -54,7 +54,7 @@ The event stream sends `ready`, `changed` and `source-state` frames and a heartb
 
 ## Actions
 
-These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-Type: application/json`, a matching `Origin`, and a fixed header; the producer decides who may act. Every attempt writes one structured log line. A lost reply is reported as `outcome_unknown` and is never resent under a new request ID.
+The producer decides who may act. Guarded JSON writes require a matching `Origin`, `Content-Type: application/json` and the route's action header. The ordinary JSON body limit is 1 KiB. Agent Secrets uses its own owner proof and frame limit. Hub records structured action outcomes and never retries a write after a lost reply.
 
 | Route | Header | Body | Result |
 | --- | --- | --- | --- |
@@ -67,6 +67,9 @@ These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-
 | `POST /api/memory/notes/priority` | `X-Agent-Hub-Note-Priority: 1` | `{workspace, id: note-N, expect_revision, priority: p0..p3 or null}` | `{workspace, id, priority}`; the only note write (`packages/domain/src/memory-note-priority.ts`) |
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
+| `POST /secrets` | `X-Secrets-Token: <64 lowercase hex characters>` | Owner-only `list`, `audit`, `put`, `rotate`, `grant` or `revoke` | Agent Secrets envelope; see [Agent Secrets](secrets.md) |
+
+Agent Secrets uses the same explicit Origin guard and its own owner proof, JSON envelope and frame limit for reads and writes. The details and error codes are in [Agent Secrets](secrets.md#http-contract).
 
 The settings snapshot can include `migration_mode: true`. While it is set,
 Memory suspends the three note write rates and reports their effective values
