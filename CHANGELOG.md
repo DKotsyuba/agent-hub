@@ -4,6 +4,16 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.57] - 2026-12-17
+
+### Removed
+
+- Remove protected secret creation and endpoint settings. Upgrade to Agent Secrets 0.1.4 first. Owners can see and revoke disabled legacy records, and audit history retains earlier request entries.
+
+### Changed
+
+- Explain that the trusted runner gives the process the actual secret value and exact-value output masking reduces accidental disclosure.
+
 ## [0.4.56] - 2026-12-17
 
 ### Added
@@ -965,6 +975,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.57]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.57
 [0.4.56]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.56
 [0.4.55]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.55
 [0.4.54]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.54

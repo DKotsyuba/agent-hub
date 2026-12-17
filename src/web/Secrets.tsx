@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Link, useWebText } from './ui';
 import {
   type SecretAudit, type SecretMetadata, type SecretMutation, SecretsError,
-  isHex32, secretName, sendSecret, secretGrants, validSecretValue, validSecretDestination,
+  isHex32, secretName, sendSecret, secretGrants, validSecretValue,
 } from './secrets-client';
 import { forgetSecretsTabToken, readSecretsTabToken, rememberSecretsTabToken, revalidateSecretsTab, verifySecretsTabToken } from './secrets-session';
 import { VaultAccess, VaultLock, VaultUnlock, type VaultFailure, type VaultRun } from './SecretsVault';
@@ -38,7 +38,7 @@ const errors: Record<VaultFailure, string> = {
 /** Localized operation names. Other producer strings stay out of the audit table. */
 const auditOps: ReadonlyMap<string, string> = new Map([
   ['list', 'List'], ['audit', 'Audit'], ['put', 'Create'], ['rotate', 'Rotate'], ['grant', 'Grant'],
-  ['revoke', 'Revoke'], ['request', 'Request'], ['env', 'Export to CLI'],
+  ['revoke', 'Revoke'], ['request', 'Legacy HTTPS request'], ['env', 'Export to CLI'],
 ]);
 
 /** Dobi UID shortcuts are explicit additions to the manually entered grants. */
@@ -79,14 +79,13 @@ function GrantFields({ initial }: { initial: readonly number[] }) {
   </fieldset>;
 }
 
-/** Form for a single explicitly confirmed mutation. */
+/** Form for one explicit trusted create, rotation, grant change or revocation. */
 function SecretForm({ action, item, onSubmit }: {
   action: SecretMutation['op'];
   item?: SecretMetadata;
   onSubmit: (request: SecretMutation) => void;
 }) {
   const { label } = useWebText();
-  const [mode, setMode] = useState<SecretMetadata['mode']>('protected');
   const [error, setError] = useState('');
   const password = useRef<HTMLInputElement>(null);
   const title = action === 'put' ? 'Create secret' : action === 'rotate' ? 'Rotate value' : action === 'grant' ? 'Save grants' : 'Revoke secret';
@@ -97,10 +96,8 @@ function SecretForm({ action, item, onSubmit }: {
     const value = takePassword(password.current);
     const fields = new FormData(event.currentTarget);
     const grants = secretGrants(String(fields.get('uids') ?? ''), fields.getAll('known_uid').map(Number));
-    const valueMode = action === 'rotate' ? item?.mode ?? mode : mode;
-    if ((action === 'put' || action === 'rotate') && !validSecretValue(value, valueMode)) {
-      setError(valueMode === 'protected' ? 'Enter up to 8192 printable ASCII characters without spaces.'
-        : 'Enter a value of up to 8192 UTF-8 bytes without control characters.');
+    if ((action === 'put' || action === 'rotate') && !validSecretValue(value)) {
+      setError('Enter a value of up to 8192 UTF-8 bytes without control characters.');
       password.current?.focus();
       return;
     }
@@ -110,21 +107,14 @@ function SecretForm({ action, item, onSubmit }: {
       return;
     }
     if (action === 'put' && grants !== null) {
-      const url = mode === 'protected' ? String(fields.get('url')) : null;
       const expiry = String(fields.get('expiry') ?? '');
       const expiresAt = expiry ? Math.floor(new Date(expiry).getTime() / 1000) : null;
-      if (url !== null && !validSecretDestination(url)) {
-        setError('Enter a public DNS HTTPS URL with the default port and no credentials, query, or fragment.');
-        event.currentTarget.querySelector<HTMLInputElement>('[name=url]')?.focus();
-        return;
-      }
       if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000)) {
         setError('Enter a valid future expiry date.');
         event.currentTarget.querySelector<HTMLInputElement>('[name=expiry]')?.focus();
         return;
       }
-      onSubmit({ op: action, name: String(fields.get('name')), value, mode, url,
-        method: mode === 'protected' ? fields.get('method') === 'GET' ? 'GET' : 'POST' : null,
+      onSubmit({ op: action, name: String(fields.get('name')), value, mode: 'trusted',
         description: String(fields.get('description')), project: String(fields.get('project')) || null, uids: grants,
         expires_at: expiresAt });
     } else if (item) {
@@ -144,23 +134,10 @@ function SecretForm({ action, item, onSubmit }: {
       <Field title={label('Project slug (optional)')} hint={label('Use Latin letters, digits, hyphens, underscores or dots.')}>
         <Input name="project" maxLength={64} pattern={'[A-Za-z0-9_.\\-]{1,64}'} spellCheck={false} />
       </Field>
-      <Field title={label('Mode')}>
-        <select value={mode} onChange={event => setMode(event.currentTarget.value === 'trusted' ? 'trusted' : 'protected')}>
-          <option value="protected">{label('Protected')}</option><option value="trusted">{label('Trusted')}</option>
-        </select>
-      </Field>
-      <p className="secrets-note">{label(mode === 'protected' ? 'Protected mode sends the secret to the exact HTTPS endpoint you specify.'
-        : 'Trusted mode gives approved Unix users the raw value through a trusted CLI runner. Grant access only to users you trust with the secret.')}</p>
-      {mode === 'protected' && <div className="secrets-form-pair">
-        <Field title={label('HTTPS endpoint')} hint={label('Use a public DNS hostname with HTTPS.')}>
-          <Input name="url" type="url" required maxLength={2048} spellCheck={false} />
-        </Field>
-        <Field title={label('HTTP method')}><select name="method"><option>POST</option><option>GET</option></select></Field>
-      </div>}
       <Field title={label('Expires (local time, optional)')}><Input name="expiry" type="datetime-local" /></Field>
     </>}
-    {action === 'grant' && item?.mode === 'trusted' && <p className="secrets-note">
-      {label('Trusted mode gives approved Unix users the raw value through a trusted CLI runner. Grant access only to users you trust with the secret.')}
+    {(action === 'put' || action === 'grant') && <p className="secrets-note">
+      {label('The CLI passes the actual secret value to the process it starts. Grant access only to Unix users you trust with the value. Exact-value masking in stdout and stderr only helps prevent accidental disclosure.')}
     </p>}
     {(action === 'put' || action === 'grant') && <GrantFields initial={item?.uids ?? []} />}
     {(action === 'put' || action === 'rotate') && <Field title={label(action === 'put' ? 'Secret value' : 'New secret value')}>
@@ -198,27 +175,31 @@ function SecretAction({ action, item, disabled, mutate }: {
   </Dialog>;
 }
 
-/** Shows secret metadata and revision-checked actions for one selection. */
-function SecretDetail({ item, busy, needsRefresh, refresh, mutate, back }: {
+/** Shows secret metadata and limits disabled legacy records to revision-checked revocation. */
+export function SecretDetail({ item, busy, needsRefresh, refresh, mutate, back }: {
   item: SecretMetadata; busy: boolean; needsRefresh: boolean; refresh: () => void;
   mutate: (request: SecretMutation) => boolean; back: () => void;
 }) {
   const { label, clock } = useWebText();
+  const legacyProtected = item.mode === 'protected';
   return <section className="secrets-card secrets-detail" aria-labelledby="secrets-detail-title">
     <Button className="secrets-back" data-focus-key="back" type="button" variant="ghost" onClick={back}><ArrowLeft size={16} aria-hidden="true" />{label('Back')}</Button>
     <h2 id="secrets-detail-title" tabIndex={-1} data-secrets-detail><code>{item.name}</code></h2>
     {item.description && <p>{item.description}</p>}
+    {legacyProtected && <p className="web-caution">{label('Legacy protected secret is disabled. You can revoke it.')}</p>}
     <dl className="web-facts">
-      <div><dt>{label('Mode')}</dt><dd>{label(item.mode === 'protected' ? 'Protected' : 'Trusted')}</dd></div>
       <div><dt>{label('Project')}</dt><dd>{item.project ?? label('Global')}</dd></div>
       <div><dt>{label('Expires')}</dt><dd>{item.expires_at === null ? label('No expiry') : <>
         {clock(item.expires_at * 1000)} {item.expires_at * 1000 <= Date.now() && <span className="web-caution">· {label('Expired')}</span>}
       </>}</dd></div>
       <div><dt>{label('Unix UID grants')}</dt><dd>{item.uids.join(', ') || label('Owner only')}</dd></div>
-      {item.url && <div className="secrets-endpoint"><dt>{label('HTTPS endpoint')}</dt><dd><code>{item.method} {item.url}</code></dd></div>}
     </dl>
     <div className="secrets-actions">
-      {(['rotate', 'grant', 'revoke'] as const).map(action => <SecretAction key={action} action={action} item={item} disabled={busy || needsRefresh} mutate={mutate} />)}
+      {!legacyProtected && <>
+        <SecretAction action="rotate" item={item} disabled={busy || needsRefresh} mutate={mutate} />
+        <SecretAction action="grant" item={item} disabled={busy || needsRefresh} mutate={mutate} />
+      </>}
+      <SecretAction action="revoke" item={item} disabled={busy || needsRefresh} mutate={mutate} />
       {needsRefresh && <Button type="button" variant="outline" disabled={busy} onClick={refresh}>{label('Refresh list')}</Button>}
     </div>
   </section>;
@@ -607,9 +588,11 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     });
   }
 
-  /** Sends one mutation, then reads revisions afresh after confirmed success. */
+  /** Checks the current target before submitting, then refreshes revisions on success. */
   function mutate(request: SecretMutation): boolean {
     if (!proof.current || needsRefresh) return false;
+    if ((request.op === 'rotate' || request.op === 'grant') && !rows?.some(row =>
+      row.name === request.name && row.revision === request.revision && row.mode === 'trusted')) return false;
     let applied = false;
     return run(async signal => {
       const result = sendSecret(proof.current, request, signal);
@@ -694,7 +677,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
           {rows?.length ? <ul>
             {rows.map(row => <li key={row.name}><Link className="secrets-row" data-focus-key={'secrets:' + row.name}
               aria-current={selected === row.name ? 'page' : undefined} href={'/secrets?name=' + row.name}>
-              <span><code>{row.name}</code><small>{label(row.mode === 'protected' ? 'Protected' : 'Trusted')} · {row.project ?? label('Global')}</small></span>
+              <span><code>{row.name}</code><small>{row.mode === 'protected' && <>{label('Disabled')} · </>}{row.project ?? label('Global')}</small></span>
               <ChevronRight size={16} aria-hidden="true" />
             </Link></li>)}
           </ul> : <p className="web-muted">{label('No secrets stored.')}</p>}

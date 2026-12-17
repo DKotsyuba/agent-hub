@@ -13,7 +13,7 @@ import { initialTask, runStatus, session, sessionDetail, sessionExport, sessionH
 import { processBoundary, processId, processSourceId, sessionProcesses, sessionProcessOutput } from './processes.ts';
 import { sessionSubagents, subagentId } from './subagents.ts';
 import { SYSTEM_LIMITS, systemDirection, systemFilter, systemSnapshot, systemSort } from './system.ts';
-import { type Decoded, type Decoder, array, bool, count, invalid, matching, nullable, object, oneOf, tagged, text } from './schema.ts';
+import { type Decoded, type Decoder, array, bool, count, invalid, matching, nullable, object, oneOf, optional, tagged, text } from './schema.ts';
 
 /** Process readiness and fixture/live mode are independent of source availability. */
 export const health = object({ ready: oneOf(true, false), apiVersion: oneOf(API_VERSION), release: text, mode: oneOf('live', 'fixture') });
@@ -48,11 +48,11 @@ export const SECRETS_TOKEN_HEADER = 'x-secrets-token';
 /** UTF-8 bytes allowed in a Secrets socket frame, including its terminating newline. */
 export const SECRETS_FRAME_LIMIT = 1024 * 1024;
 
-/** Rejects unknown Secrets fields before projecting all required fields. */
+/** Rejects unknown Secrets fields before decoding the known required and optional fields. */
 function secretsObject<T extends Record<string, Decoder<unknown>>>(fields: T) {
   const project = object(fields);
   return (value: unknown, path = '$') => {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== Object.keys(fields).length) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !Object.hasOwn(fields, key))) {
       return invalid(path, 'exact Secrets object');
     }
     return project(value, path);
@@ -82,8 +82,8 @@ const secretsUids: Decoder<number[]> = (value, path = '$') => {
   return array(secretsUid)(value, path);
 };
 
-/** Checks a protected destination while preserving its exact spelling. */
-const secretsUrl: Decoder<string> = (value, path = '$') => {
+/** Validates the old HTTPS field on legacy daemon metadata before redaction. */
+const legacySecretsUrl: Decoder<string> = (value, path = '$') => {
   const raw = secretsText(2048, /[\s\u0000-\u001f\u007f-\u009f\\#]/)(value, path);
   if (!/^https:\/\/[^/@?#]+(?:[/?]|$)/i.test(raw)) return invalid(path, 'exact HTTPS URL');
   const url = new URL(raw);
@@ -94,17 +94,21 @@ const secretsName = matching(/[A-Z][A-Z0-9_]{0,63}/, 'Secrets name');
 const secretsValue = secretsText(8192, /[\u0000-\u001f\u007f-\u009f]/);
 const secretsShared = {
   name: secretsName, description: secretsText(512), project: nullable(matching(/[A-Za-z0-9._-]{1,64}/, 'project slug')),
-  mode: oneOf('protected', 'trusted'), url: nullable(secretsUrl), method: oneOf('GET', 'POST', null),
   uids: secretsUids, expires_at: nullable(count),
 };
 
-/** Enforces the mode-specific destination and method pair on stored and new metadata. */
-function secretsTarget<T extends { mode: 'protected' | 'trusted'; url: string | null; method: 'GET' | 'POST' | null }>(decode: Decoder<T>): Decoder<T> {
-  return (value, path = '$') => {
-    const row = decode(value, path);
-    const valid = row.mode === 'protected' ? row.url !== null && row.method !== null : row.url === null && row.method === null;
-    return valid ? row : invalid(path, 'mode and destination pair');
-  };
+const secretsListRow = secretsObject({
+  ...secretsShared, mode: oneOf('trusted', 'protected'), revision: count,
+  url: optional(nullable(legacySecretsUrl)), method: optional(oneOf('GET', 'POST', null)),
+});
+
+/** Accepts redacted metadata and the old protected pair, and always removes endpoint data. */
+function secretsMetadata(value: unknown, path = '$') {
+  const { url, method, ...row } = secretsListRow(value, path);
+  if ((url != null || method != null) && (row.mode !== 'protected' || url == null || method == null)) {
+    return invalid(path, 'legacy protected destination pair');
+  }
+  return { ...row, url: null, method: null };
 }
 
 const vaultHex = matching(/^[0-9a-f]{64}$/, '32 bytes in lowercase hex');
@@ -142,7 +146,7 @@ export const secretsRequest = tagged('op', {
   vault_lock: secretsObject({ op: oneOf('vault_lock') }),
   list: secretsObject({ op: oneOf('list') }),
   audit: secretsObject({ op: oneOf('audit') }),
-  put: secretsTarget(secretsObject({ op: oneOf('put'), ...secretsShared, value: secretsValue })),
+  put: secretsObject({ op: oneOf('put'), ...secretsShared, value: secretsValue, mode: optional(oneOf('trusted')) }),
   rotate: secretsObject({ op: oneOf('rotate'), name: secretsName, revision: count, value: secretsValue }),
   grant: secretsObject({ op: oneOf('grant'), name: secretsName, revision: count, uids: secretsUids }),
   revoke: secretsObject({ op: oneOf('revoke'), name: secretsName, revision: count }),
@@ -162,7 +166,8 @@ export const SECRETS_SUCCESSES = {
   vault_pair: vaultTicket, vault_setup: vaultSession, vault_unlock: vaultSession, vault_activate: vaultSession,
   vault_keys: secretsObject({ ok: oneOf(true), data: secretsObject({ ids: vaultIds }) }),
   vault_add: vaultDone, vault_remove: vaultDone, vault_recovery: vaultDone, vault_logout: vaultDone, vault_lock: vaultDone,
-  list: secretsObject({ ok: oneOf(true), data: array(secretsTarget(secretsObject({ ...secretsShared, revision: count }))) }),
+  list: secretsObject({ ok: oneOf(true), data: array(secretsMetadata) }),
+  // Old audit entries can still describe a request made before HTTP use was removed.
   audit: secretsObject({ ok: oneOf(true), data: array(secretsObject({
     at: count, uid: secretsUid, op: oneOf('list', 'audit', 'put', 'rotate', 'grant', 'revoke', 'request', 'env'),
     name: nullable(secretsName), ok: bool,

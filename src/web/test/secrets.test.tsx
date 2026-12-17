@@ -4,17 +4,17 @@ import test, { type TestContext } from 'node:test';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleProvider } from '../../i18n';
-import { sendSecret, secretGrants, validSecretDestination, validSecretValue } from '../secrets-client';
+import { sendSecret, secretGrants, validSecretValue } from '../secrets-client';
 import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from '../secrets-session';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-const { LegacyTokenAccess, Secrets, VaultStatusCheck } = await import('../Secrets');
+const { LegacyTokenAccess, SecretDetail, Secrets, VaultStatusCheck } = await import('../Secrets');
 const { VaultSetup } = await import('../SecretsVaultSetup');
 const { UnusedPasskey } = await import('../SecretsVault');
 
 /** Synthetic proof and valid wire metadata for mocked fetches only. */
 const token = 'a'.repeat(64);
-const row = { name: 'EXAMPLE', description: '', project: null, mode: 'trusted', url: null, method: null, uids: [], expires_at: null, revision: 1 };
+const row = { name: 'EXAMPLE', description: '', project: null, mode: 'trusted' as const, uids: [], expires_at: null, revision: 1 };
 
 test('all owner operations use one same-origin no-store POST and separate proof', async context => {
   const calls: RequestInit[] = [];
@@ -22,14 +22,15 @@ test('all owner operations use one same-origin no-store POST and separate proof'
     assert.equal(url, '/api/v1/secrets');
     calls.push(init);
     const { op } = JSON.parse(String(init.body));
-    const data = op === 'list' ? [row] : op === 'audit' ? [] : { name: row.name };
+    const data = op === 'list' ? [{ ...row, url: null, method: null }] : op === 'audit' ? [] : { name: row.name };
     return Response.json({ ok: true, data });
   });
   const signal = new AbortController().signal;
   assert.deepEqual(await sendSecret(token, { op: 'list' }, signal), [row]);
   assert.deepEqual(await sendSecret(token, { op: 'audit' }, signal), []);
   const { revision, ...metadata } = row;
-  await sendSecret(token, { ...metadata, op: 'put', mode: 'trusted', value: 'sample value' }, signal);
+  const create = { ...metadata, op: 'put', value: 'sample value' } as const;
+  await sendSecret(token, create, signal);
   await sendSecret(token, { op: 'rotate', name: row.name, revision, value: 'new sample value' }, signal);
   await sendSecret(token, { op: 'grant', name: row.name, revision, uids: [1004] }, signal);
   await sendSecret(token, { op: 'revoke', name: row.name, revision }, signal);
@@ -47,6 +48,7 @@ test('all owner operations use one same-origin no-store POST and separate proof'
     assert.equal(headers.has('Origin'), false);
     assert.ok(!String(call.body).includes(token));
   }
+  assert.deepEqual(JSON.parse(String(calls[2].body)), create);
   assert.deepEqual(JSON.parse(String(calls[4].body)), { op: 'grant', name: row.name, revision, uids: [1004] });
 });
 
@@ -185,34 +187,32 @@ test('grants are opt-in and accept only bounded numeric Unix UIDs', () => {
   for (const value of ['1e3', '-1', '4294967295', Array.from({ length: 65 }, (_, i) => String(i)).join(',')]) {
     assert.equal(secretGrants(value), null);
   }
-  assert.equal(validSecretValue('ф'.repeat(4096), 'trusted'), true);
-  assert.equal(validSecretValue('ф'.repeat(4097), 'trusted'), false);
-  assert.equal(validSecretValue('foo\u0000', 'trusted'), false);
 });
 
-test('protected values accept only 1–8192 visible ASCII bytes', () => {
-  for (const value of ['!~', 'A'.repeat(8192)]) assert.equal(validSecretValue(value, 'protected'), true);
-  for (const value of ['', ' ', 'x y', 'x\n', 'x\u007f', 'ф', 'A'.repeat(8193)]) {
-    assert.equal(validSecretValue(value, 'protected'), false);
+test('trusted values allow Unicode and spaces within the byte limit', () => {
+  for (const value of ['phrase with spaces', 'A'.repeat(8192), 'ф'.repeat(4096)]) {
+    assert.equal(validSecretValue(value), true);
   }
-  assert.equal(validSecretValue('phrase with spaces', 'trusted'), true);
+  for (const value of ['', 'x\n', 'x\u0000', 'x\u007f', 'ф'.repeat(4097), 'A'.repeat(8193)]) {
+    assert.equal(validSecretValue(value), false);
+  }
 });
 
-test('protected endpoint validation requires public DNS HTTPS syntax without making network calls', () => {
-  for (const url of ['https://api.github.com', 'https://api.github.com:443/repos']) {
-    assert.equal(validSecretDestination(url), true);
-  }
-  for (const url of [
-    'http://api.github.com', 'https:///api.github.com', 'https://api.github.com:8443/path',
-    'https://api.github.com/path?', 'https://api.github.com/path#', 'https://@api.github.com',
-    'https://user:pass@api.github.com', 'https://127.0.0.1', 'https://[::1]', 'https://0x7f000001',
-    'https://localhost', 'https://server.local', 'https://node.home.arpa', 'https://api.internal',
-    'https://api.invalid', 'https://api.test', 'https://api.example', 'https://api..github.com',
-    'https://-api.github.com', 'https://api.github.com/path with spaces',
-    'https://api.github.com/' + 'a'.repeat(2048),
-  ]) {
-    assert.equal(validSecretDestination(url), false, url);
-  }
+test('legacy metadata is accepted without retaining endpoints and request audit rows are preserved', async context => {
+  const legacy = { ...row, mode: 'protected' };
+  const entry = { at: 1, uid: 1001, op: 'request', name: row.name, ok: true };
+  context.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { op } = JSON.parse(String(init.body));
+    const data = op === 'list' ? [
+      { ...legacy, url: 'https://service.example', method: 'GET' },
+      { ...legacy, url: null, method: null },
+      legacy,
+    ] : [entry];
+    return Response.json({ ok: true, data });
+  });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await sendSecret(token, { op: 'list' }, signal), [legacy, legacy, legacy]);
+  assert.deepEqual(await sendSecret(token, { op: 'audit' }, signal), [entry]);
 });
 
 /** Renders the view for one locale without contacting Hub or touching browser storage. */
@@ -238,6 +238,16 @@ test('deep-link view checks mode before offering credentials and fixtures stay i
   assert.doesNotMatch(locked, /type="password"|EXAMPLE|Rotate value|Revoke secret/);
   assert.doesNotMatch(render('fixture'), /type="password"|Check vault status/);
   assert.match(render('live', 'ru'), /Проверить состояние хранилища/);
+});
+
+test('the legacy detail shows a localized disabled state and only offers revocation', () => {
+  const detail = <SecretDetail item={{ ...row, mode: 'protected' }} busy={false} needsRefresh={false}
+    refresh={() => {}} mutate={() => false} back={() => {}} />;
+  const en = renderLocalized(detail);
+  assert.match(en, /Legacy protected secret is disabled/);
+  assert.match(en, /Revoke secret/);
+  assert.doesNotMatch(en, /Rotate value|Edit UID grants|HTTPS endpoint/);
+  assert.match(renderLocalized(detail, 'ru'), /Устаревший защищённый секрет отключён/);
 });
 
 test('a refused status check shows browser recovery and retry without credential controls', () => {

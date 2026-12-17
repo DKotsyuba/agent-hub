@@ -1,13 +1,11 @@
 /** Browser-only owner protocol for the Secrets endpoint. */
 
-/** Metadata returned for a stored secret. Timestamps are Unix seconds. */
+/** Owner inventory metadata without endpoint fields. Timestamps are Unix seconds. */
 export type SecretMetadata = {
   name: string;
   description: string;
   project: string | null;
   mode: 'protected' | 'trusted';
-  url: string | null;
-  method: 'POST' | 'GET' | null;
   uids: number[];
   expires_at: number | null;
   revision: number;
@@ -18,7 +16,7 @@ export type SecretAudit = { at: number; uid: number; op: string; name: string | 
 
 /** Operations that may alter secret state after an explicit submit. */
 export type SecretMutation =
-  | ({ op: 'put'; value: string } & Omit<SecretMetadata, 'revision'>)
+  | ({ op: 'put'; value: string; mode: 'trusted' } & Omit<SecretMetadata, 'mode' | 'revision'>)
   | { op: 'rotate'; name: string; revision: number; value: string }
   | { op: 'grant'; name: string; revision: number; uids: number[] }
   | { op: 'revoke'; name: string; revision: number };
@@ -73,15 +71,20 @@ function unixSeconds(value: unknown): value is number {
   return unsigned(value, 8_640_000_000_000);
 }
 
-/** Checks a complete metadata row with no value field. */
-function metadata(value: unknown): value is SecretMetadata {
-  return record(value, 'name description project mode url method uids expires_at revision')
-    && typeof value.name === 'string' && secretName.test(value.name)
-    && typeof value.description === 'string' && (value.project === null || typeof value.project === 'string')
-    && (value.mode === 'trusted' && value.url === null && value.method === null
-      || value.mode === 'protected' && typeof value.url === 'string' && (value.method === 'POST' || value.method === 'GET'))
-    && Array.isArray(value.uids) && value.uids.length <= 64 && value.uids.every(uid)
-    && (value.expires_at === null || unixSeconds(value.expires_at)) && unsigned(value.revision);
+/** Validates inventory metadata and discards legacy endpoint fields before it enters view state. */
+function metadata(value: unknown): SecretMetadata | null {
+  const fields = 'name description project mode uids expires_at revision';
+  if (!(record(value, fields) || record(value, fields + ' url') || record(value, fields + ' method')
+    || record(value, fields + ' url method'))) return null;
+  const { name, description, project, mode, uids, expires_at, revision, url, method } = value;
+  if (typeof name !== 'string' || !secretName.test(name)
+    || typeof description !== 'string' || project !== null && typeof project !== 'string'
+    || mode !== 'trusted' && mode !== 'protected'
+    || url != null && (mode !== 'protected' || typeof url !== 'string')
+    || method != null && (mode !== 'protected' || method !== 'POST' && method !== 'GET')
+    || !Array.isArray(uids) || uids.length > 64 || !uids.every(uid)
+    || expires_at !== null && !unixSeconds(expires_at) || !unsigned(revision)) return null;
+  return { name, description, project, mode, uids, expires_at, revision };
 }
 
 /** Checks a usage record before allowing it into view state. */
@@ -99,25 +102,9 @@ export function secretGrants(text: string, selected: readonly number[] = []): nu
   return grants.length <= 64 && grants.every(uid) ? grants : null;
 }
 
-/** Checks the byte limit and the character rules of the selected mode. */
-export function validSecretValue(value: string, mode: SecretMetadata['mode']): boolean {
-  if (!value || value.length > 8192) return false;
-  if (mode === 'protected') return !/[^!-~]/.test(value);
-  return !/\p{Cc}/u.test(value) && new TextEncoder().encode(value).length <= 8192;
-}
-
-/** Tests visible endpoint syntax locally. The service checks DNS and the resolved destination. */
-export function validSecretDestination(value: string): boolean {
-  const match = /^https:\/\/([a-z0-9.-]+)(?::443)?(?=\/|$)/i.exec(value);
-  if (!match || /[\s?#\\\p{Cc}]/u.test(value) || new TextEncoder().encode(value).length > 2048) return false;
-  const host = match[1].toLowerCase();
-  const labels = host.split('.');
-  const domain = labels.at(-1) ?? '';
-  return host.length <= 253 && labels.length > 1
-    && labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
-    && /^[a-z]/.test(domain)
-    && !['local', 'localhost', 'localdomain', 'internal', 'lan', 'invalid', 'test', 'example', 'onion'].includes(domain)
-    && host !== 'home.arpa' && !host.endsWith('.home.arpa');
+/** Accepts 1–8192 UTF-8 bytes with no control characters. */
+export function validSecretValue(value: string): boolean {
+  return !!value && value.length <= 8192 && !/\p{Cc}/u.test(value) && new TextEncoder().encode(value).length <= 8192;
 }
 
 /** Reads the owner's secret inventory. */
@@ -132,7 +119,10 @@ export async function sendSecret(token: string, request: OwnerRequest, signal: A
   if (!['list', 'audit', 'put', 'rotate', 'grant', 'revoke'].includes(request.op)) throw new SecretsError('invalid_request');
   const data = await postSecrets(request, token, signal);
   if (request.op === 'list') {
-    if (Array.isArray(data) && data.every(metadata)) return data;
+    if (Array.isArray(data)) {
+      const rows = data.map(metadata);
+      if (rows.every(row => row !== null)) return rows;
+    }
   } else if (request.op === 'audit') {
     if (Array.isArray(data) && data.every(audit)) return data;
   } else if (record(data, 'name') && data.name === request.name) {

@@ -56,7 +56,7 @@ async function checkLegacyToken({ tokenFile }: SecretsConfig, proof: string): Pr
   } finally { bytes.fill(0); }
 }
 
-/** Builds one bounded daemon frame. The daemon validates pairing proofs, sessions and the vault mode. */
+/** Builds one bounded daemon frame. Normalizes create to explicit trusted mode. The daemon checks proofs and vault state. */
 export async function prepareSecretsFrame(config: SecretsConfig, input: SecretsRequest, proof: string | null):
   Promise<{ frame: string } | { error: SecretsError }> {
   let wire;
@@ -88,7 +88,8 @@ export async function prepareSecretsFrame(config: SecretsConfig, input: SecretsR
       case 'list': case 'audit': case 'put': case 'rotate': case 'grant': case 'revoke': {
         // Both credentials have the same shape. A missing file must still allow the daemon to verify a session.
         const session = await checkLegacyToken(config, proof) === null ? null : proof;
-        wire = { op: 'hub', session, request: input };
+        const request = input.op === 'put' ? { ...input, mode: 'trusted' } : input;
+        wire = { op: 'hub', session, request };
         break;
       }
       default: return { error: 'invalid_request' };

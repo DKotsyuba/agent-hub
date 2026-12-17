@@ -22,8 +22,10 @@ const KEYS = { op: 'vault_keys' };
 const ORIGIN = 'https://hub.example.test';
 const METADATA = {
   name: 'TEST_KEY', description: 'Fixture metadata', project: 'demo-1',
-  mode: 'protected', method: 'POST', url: 'https://api.example.com/fixture',
   uids: [1234], expires_at: null,
+};
+const LEGACY_METADATA = {
+  ...METADATA, mode: 'protected', method: 'POST', url: 'https://api.example.test/legacy', revision: 1,
 };
 const SECRET = 'synthetic-secret-value';
 const LIST = { op: 'list' };
@@ -155,8 +157,9 @@ test('the guard refuses bad origin, proof, fields, contents and framing before a
       { op: 'vault_remove', id: ACTIVATE.id.slice(1) }, { op: 'vault_recovery', recovery: '0'.repeat(64) },
       { op: 'vault_logout', session: SESSION }, { op: 'vault_lock', force: true },
       { op: 'request', name: METADATA.name, body: null }, { ...put, revision: 0 },
-      { ...put, url: 'https://user:test@service.example.test/' }, { ...put, url: 'http://service.example.test/' },
-      { ...put, mode: 'trusted' }, { ...put, project: 'a/b' },
+      { ...put, url: 'https://api.example.test/' }, { ...put, url: null }, { ...put, method: null },
+      { ...put, mode: 'trusted', method: 'POST' }, { ...put, mode: 'protected' }, { ...put, mode: null },
+      { ...put, project: 'a/b' },
       { ...put, description: '界'.repeat(171) }, { ...put, value: '\u0085' }, { ...put, value: '\ud800' },
       { ...put, value: '界'.repeat(2731) }, { ...put, uids: Array.from({ length: 65 }, (_, uid) => uid) },
       { op: 'rotate', name: METADATA.name, revision: Number.MAX_SAFE_INTEGER + 1, value: SECRET },
@@ -248,23 +251,31 @@ test('onboarding rejects forged producer replies and echoed proofs', async () =>
   } finally { await api.http.close(); await resident.close(); }
 });
 
-test('the listener wraps all six owner operations for legacy and session access without changing success data', async () => {
+test('the listener wraps all six owner operations for legacy and session access and only returns redacted metadata', async () => {
   const resident = await fixture();
   const api = handler(resident.config);
   const socket = join(resident.directory, 'h');
   const listener = await listen(api.http, { unix: socket });
-  const audit = [{ at: 1_800_000_000, uid: 1234, op: 'grant', name: METADATA.name, ok: true }];
+  const audit = [
+    { at: 1_800_000_001, uid: 1234, op: 'grant', name: METADATA.name, ok: true },
+    { at: 1_800_000_000, uid: 1234, op: 'request', name: LEGACY_METADATA.name, ok: true },
+  ];
+  const rows = [
+    LEGACY_METADATA,
+    { ...LEGACY_METADATA, name: 'DISABLED_KEY', url: null, method: null },
+    { ...METADATA, name: 'TRUSTED_KEY', mode: 'trusted', revision: 2 },
+  ];
   const ops = [
     LIST, { op: 'audit' },
     { op: 'put', ...METADATA, name: 'NEW_KEY', value: SECRET },
-    { op: 'put', ...METADATA, name: 'TRUSTED_KEY', mode: 'trusted', method: null, url: null, value: '界'.repeat(2730) },
+    { op: 'put', ...METADATA, name: 'TRUSTED_KEY', mode: 'trusted', value: '界'.repeat(2730) },
     { op: 'rotate', name: METADATA.name, revision: 1, value: SECRET },
     { op: 'grant', name: METADATA.name, revision: 2, uids: [] },
     { op: 'revoke', name: METADATA.name, revision: 3 },
   ];
-  /** Returns the existing operation-specific success data for the synthetic daemon. */
+  /** Returns the operation-specific success data for the synthetic daemon. */
   function success({ op, name }: { op: string; name?: string }) {
-    return { ok: true, data: op === 'list' ? [{ ...METADATA, revision: 1 }] : op === 'audit' ? audit : { name } };
+    return { ok: true, data: op === 'list' ? rows : op === 'audit' ? audit : { name } };
   }
   resident.respondWith(({ request }) => JSON.stringify(success(request as typeof ops[number])) + '\n');
   const log = console.error;
@@ -279,9 +290,13 @@ test('the listener wraps all six owner operations for legacy and session access 
       assert.equal(response.headers.get('cache-control'), 'no-store');
       const result = await response.json();
       assert.deepEqual(API_RESPONSES.secrets(result), result);
-      assert.deepEqual(result, success(request));
+      assert.deepEqual(result, request.op === 'list'
+        ? { ok: true, data: rows.map(row => ({ ...row, url: null, method: null })) }
+        : success(request));
     }
-    assert.deepEqual(resident.requests, [null, SESSION].flatMap(session => ops.map(request => ({ op: 'hub', session, request }))));
+    assert.deepEqual(resident.requests, [null, SESSION].flatMap(session => ops.map(request => ({
+      op: 'hub', session, request: request.op === 'put' ? { ...request, mode: 'trusted' } : request,
+    }))));
     assert.equal(resident.connections(), 2 * ops.length);
     const mutations = ops.slice(2).map(({ op }) => ({ event: 'secrets_management', op, outcome: 'ok' }));
     assert.deepEqual(lines.map(line => JSON.parse(line)), [...mutations, ...mutations]);
@@ -400,8 +415,8 @@ test('malformed, overlong and unknown producer frames cannot disclose data or tr
   const api = handler(resident.config);
   try {
     const badReplies = [
-      { ok: true, data: [{ ...METADATA, revision: 1, value: SECRET }] },
-      { ok: true, data: [{ ...METADATA, revision: 1, mode: 'trusted' }] },
+      { ok: true, data: [{ ...LEGACY_METADATA, value: SECRET }] },
+      { ok: true, data: [{ ...LEGACY_METADATA, mode: 'trusted' }] },
       { ok: true, data: [{ at: 1, uid: 2, op: 'list', name: null, ok: true }] },
       { ok: false, error: SECRET }, { ok: false, error: 'unauthorized' },
       { ok: false, error: 'conflict', diagnostic: SECRET },
