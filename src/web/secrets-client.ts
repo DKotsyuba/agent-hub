@@ -141,13 +141,14 @@ export async function sendSecret(token: string, request: OwnerRequest, signal: A
   throw new SecretsError('invalid_reply');
 }
 
-/** Shares transport and envelope validation across owner and lifecycle clients. */
+/** Sends one same-origin POST and validates the reply envelope for both Secrets clients. */
 export async function postSecrets(request: object, token: string | null, signal: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch('/api/v1/secrets', {
       method: 'POST', mode: 'same-origin', credentials: 'same-origin',
-      cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+      // Hub requires the browser's Origin on POST. strict-origin omits the page path and query.
+      cache: 'no-store', redirect: 'error', referrerPolicy: 'strict-origin',
       headers: token === null ? { 'Content-Type': 'application/json' }
         : { 'Content-Type': 'application/json', 'X-Secrets-Token': token },
       body: JSON.stringify(request),

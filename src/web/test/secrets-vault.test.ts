@@ -38,10 +38,14 @@ test('vault operations use exact same-origin bodies and omit proof for public op
   for (const [index, call] of calls.entries()) {
     assert.equal(call.method, 'POST');
     assert.equal(call.mode, 'same-origin');
+    assert.equal(call.credentials, 'same-origin');
     assert.equal(call.cache, 'no-store');
     assert.equal(call.redirect, 'error');
-    assert.equal(call.referrerPolicy, 'no-referrer');
-    assert.equal(new Headers(call.headers).get('X-Secrets-Token'), index < 2 ? null : token);
+    assert.equal(call.referrerPolicy, 'strict-origin');
+    const headers = new Headers(call.headers);
+    assert.equal(headers.get('Content-Type'), 'application/json');
+    assert.equal(headers.has('Origin'), false);
+    assert.equal(headers.get('X-Secrets-Token'), index < 2 ? null : token);
   }
 });
 
@@ -52,6 +56,7 @@ test('vault rejects unsafe fields and unsuccessful or malformed responses withou
     Response.json({ ok: true, data: { ids: [id, id] } }),
     Response.json({ ok: true, data: { ids: [] } }),
     Response.json({ ok: true, data: { done: false } }),
+    new Response('private response', { status: 403 }),
     new Response('private response', { status: 403 }),
   ];
   const fetch = context.mock.method(globalThis, 'fetch', async () => replies.shift());
@@ -67,7 +72,8 @@ test('vault rejects unsafe fields and unsuccessful or malformed responses withou
   await assert.rejects(sendVault({ op: 'vault_keys' }, signal, token), { message: 'invalid_reply' });
   await assert.rejects(sendVault({ op: 'vault_lock' }, signal, token), { message: 'invalid_reply' });
   await assert.rejects(sendVault({ op: 'vault_unlock', key }, signal), { message: 'forbidden' });
-  assert.equal(fetch.mock.callCount(), 6);
+  await assert.rejects(sendVault({ op: 'vault_status' }, signal), { message: 'forbidden' });
+  assert.equal(fetch.mock.callCount(), 7);
 });
 
 /** Temporarily exposes native API stand-ins without using an authenticator or contacting Hub. */

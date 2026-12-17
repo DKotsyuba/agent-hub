@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.55] - 2026-12-17
+
+### Fixed
+
+- Preserve the required browser origin on Agent Secrets requests from the installed web app, and show browser recovery steps if the vault status check is refused.
+
 ## [0.4.54] - 2026-12-17
 
 ### Added
@@ -953,6 +959,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.55]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.55
 [0.4.54]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.54
 [0.4.53]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.53
 [0.4.52]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.52

@@ -1,13 +1,14 @@
 /** Offline owner-protocol and locked-state checks for the Secrets view. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleProvider } from '../../i18n';
 import { sendSecret, secretGrants, validSecretDestination, validSecretValue } from '../secrets-client';
 import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from '../secrets-session';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-const { Secrets } = await import('../Secrets');
+const { Secrets, VaultStatusCheck } = await import('../Secrets');
 
 /** Synthetic proof and valid wire metadata for mocked fetches only. */
 const token = 'a'.repeat(64);
@@ -35,10 +36,13 @@ test('all owner operations use one same-origin no-store POST and separate proof'
     assert.equal(call.method, 'POST');
     assert.equal(call.cache, 'no-store');
     assert.equal(call.mode, 'same-origin');
+    assert.equal(call.credentials, 'same-origin');
     assert.equal(call.redirect, 'error');
+    assert.equal(call.referrerPolicy, 'strict-origin');
     const headers = new Headers(call.headers);
     assert.equal(headers.get('X-Secrets-Token'), token);
     assert.equal(headers.get('Content-Type'), 'application/json');
+    assert.equal(headers.has('Origin'), false);
     assert.ok(!String(call.body).includes(token));
   }
   assert.deepEqual(JSON.parse(String(calls[4].body)), { op: 'grant', name: row.name, revision, uids: [1004] });
@@ -209,18 +213,40 @@ test('protected endpoint validation requires public DNS HTTPS syntax without mak
   }
 });
 
+/** Renders the view for one locale without contacting Hub or touching browser storage. */
+function renderLocalized(element: ReactElement, locale = 'en') {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: { getItem: (key: string) => key === 'agent-hub-locale' ? locale : null }, configurable: true,
+  });
+  try { return renderToStaticMarkup(<LocaleProvider>{element}</LocaleProvider>); }
+  finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+}
+
 test('deep-link view checks mode before offering credentials and fixtures stay isolated', () => {
   const query = new URLSearchParams('name=EXAMPLE');
-  /** Renders the initial route under a chosen preference without contacting Hub. */
-  const render = (mode: 'live' | 'fixture', locale = 'en') => {
-    Object.defineProperty(globalThis, 'localStorage', {
-      value: { getItem: (key: string) => key === 'agent-hub-locale' ? locale : null }, configurable: true,
-    });
-    return renderToStaticMarkup(<LocaleProvider><Secrets mode={mode} query={query} back={() => {}} /></LocaleProvider>);
-  };
+  /** Renders the initial route under a chosen preference without starting effects. */
+  const render = (mode: 'live' | 'fixture', locale = 'en') =>
+    renderLocalized(<Secrets mode={mode} query={query} back={() => {}} />, locale);
   const locked = render('live');
   assert.match(locked, /Check vault status/);
   assert.doesNotMatch(locked, /type="password"|EXAMPLE|Rotate value|Revoke secret/);
   assert.doesNotMatch(render('fixture'), /type="password"|Check vault status/);
   assert.match(render('live', 'ru'), /Проверить состояние хранилища/);
+});
+
+test('a refused status check shows browser recovery and retry without credential controls', () => {
+  const error = 'Vault status request was refused. Open Hub in your browser at the same private HTTPS address and try again.';
+  const view = <VaultStatusCheck busy={false} error={error} retry={() => {}} />;
+  const en = renderLocalized(view);
+  assert.match(en, /role="alert">Vault status request was refused\. Open Hub in your browser at the same private HTTPS address and try again\.<\/p>/);
+  assert.match(en, />Check vault status<\/button>/);
+  assert.doesNotMatch(en, /Check vault status to continue|<input/);
+  const ru = renderLocalized(view, 'ru');
+  assert.match(ru, /role="alert">Запрос состояния отклонён\. Откройте Hub в браузере по тому же HTTPS-адресу и повторите проверку\.<\/p>/);
+  assert.match(ru, />Проверить состояние хранилища<\/button>/);
+  assert.doesNotMatch(ru, /чтобы продолжить|<input/);
 });

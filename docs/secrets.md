@@ -20,6 +20,8 @@ For legacy access the Hub owner creates a regular token file owned by the Hub ac
 
 Use the private HTTPS gateway on a consistent hostname. Before activation, save the browser-generated random 32-byte recovery code somewhere secure outside Hub. Anyone with the code and access to the interface can unlock the vault. Losing all enrolled passkeys and the recovery code can permanently prevent access.
 
+If the vault status request is refused in an installed Hub app, open the same private HTTPS address in a browser tab and select **Check vault status**. If the refusal persists, check that the gateway forwards the browser's `Origin` and uses the configured Host mapping. The status check runs before Hub verifies any owner token, passkey or recovery code.
+
 Activation requires the legacy owner token, a discoverable PRF-capable passkey and the recovery code. Agent Secrets atomically replaces the legacy key arrangement with a fresh vault data key wrapped independently for passkey and recovery access. In this format the service starts locked and ignores any remaining legacy master key. The legacy Hub token stops working immediately. Unlock verifies the submitted key even while the vault is already open.
 
 Vault sessions last at most 12 hours. Signing out revokes the current session. Locking the vault revokes all sessions and stops new agent access. Removing a passkey or replacing the recovery code revokes all other sessions. Keep at least one passkey enrolled. Store a replacement recovery code securely before submitting the change.
@@ -40,6 +42,8 @@ Use the browser's default relying party ID (the current host). The credential id
 ## HTTP contract
 
 Send a same-origin `POST /api/v1/secrets` with no query, an explicit `Origin` and `Content-Type: application/json`. If present, `Sec-Fetch-Site` must be `same-origin`. These checks apply even without a token. Hub rejects unknown operations and extra fields. Responses have `Cache-Control: no-store`. Successful responses use HTTP 200 and `{ "ok": true, "data": … }`.
+
+Both browser clients use `mode: 'same-origin'`, `redirect: 'error'` and `referrerPolicy: 'strict-origin'` on this route. The referrer policy lets the browser send the required `Origin` while limiting the `Referer` to the origin and suppressing it on downgrade.
 
 The proof column specifies the `X-Secrets-Token` header. Tokens, sessions, identifiers, keys and recovery codes are each exactly 64 lowercase hex characters. Enrollment fields must be nonzero and pairwise distinct.
 

@@ -14,6 +14,7 @@ export const secretsRu = {
   'Checking vault status…': 'Проверяем состояние хранилища…',
   'Check vault status to continue.': 'Проверьте состояние хранилища, чтобы продолжить.',
   'Check vault status': 'Проверить состояние хранилища',
+  'Vault status request was refused. Open Hub in your browser at the same private HTTPS address and try again.': 'Запрос состояния отклонён. Откройте Hub в браузере по тому же HTTPS-адресу и повторите проверку.',
   'Checking saved access…': 'Проверяем сохранённый доступ…',
   'Hub could not verify the access saved in this tab.': 'Hub не смог проверить доступ, сохранённый в этой вкладке.',
   'The vault is locked. Agents cannot access secrets until you unlock it.': 'Хранилище заблокировано. Агенты получат доступ к секретам после разблокировки.',

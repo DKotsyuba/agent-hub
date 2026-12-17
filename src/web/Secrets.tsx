@@ -247,6 +247,16 @@ export function Secrets({ mode, query, back }: {
   return <SecretsSession query={query} back={back} />;
 }
 
+/** Shows the status check or its recovery guidance before offering any unlock controls. */
+export function VaultStatusCheck({ busy, error, retry }: { busy: boolean; error: string | null; retry: () => void }) {
+  const { label } = useWebText();
+  return <>
+    {error ? <p className="web-warning" role="alert">{label(error)}</p>
+      : <p className="web-muted">{label(busy ? 'Checking vault status…' : 'Check vault status to continue.')}</p>}
+    {!busy && <Button data-secrets-entry type="button" onClick={retry}>{label('Check vault status')}</Button>}
+  </>;
+}
+
 /** Revalidates the tab credential on entry and owns all unlocked view data for this mount. */
 function SecretsSession({ query, back }: { query: URLSearchParams; back: () => void }) {
   const { label } = useWebText();
@@ -406,7 +416,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     setUnlocked(true);
   }
 
-  /** Restores the public status, then verifies a saved session if the vault is available. */
+  /** Checks public status before saved access and gives browser recovery guidance on a status refusal. */
   function checkStatus(focus = false) {
     run(async signal => {
       const currentStatus = await sendVault({ op: 'vault_status' }, signal);
@@ -432,6 +442,11 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
         setRemembered(false);
         setError(currentStatus.mode === 'passkey' ? 'Your vault session ended. Sign in again.' : errors[failure.code]);
       }
+    }, code => {
+      if (code !== 'forbidden' && code !== 'unauthorized') return false;
+      focusUnlock.current = true;
+      reset(true, 'Vault status request was refused. Open Hub in your browser at the same private HTTPS address and try again.');
+      return true;
     });
   }
 
@@ -582,7 +597,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   }
 
   return <div className="secrets-page" ref={root}>
-    {(error || uncertain) && <p className="web-warning" role="alert">
+    {((status && error) || uncertain) && <p className="web-warning" role="alert">
       {error && label(error)}{error && uncertain && ' '}
       {uncertain && label('Outcome unknown. Refresh the list or history before submitting another change.')}
     </p>}
@@ -590,10 +605,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     <div className={unlocked ? 'secrets-feedback' : 'sr-only'} role="status">{busy ? label('Working…') : saved ? label('Changes saved.') : ''}</div>
     {!unlocked ? <section className="secrets-card secrets-unlock" aria-labelledby="secrets-unlock-title">
       <div className="secrets-card-heading"><KeyRound size={20} aria-hidden="true" /><h2 id="secrets-unlock-title">{label('Unlock Secrets')}</h2></div>
-      {!status ? <>
-        <p className="web-muted">{label(busy ? 'Checking vault status…' : 'Check vault status to continue.')}</p>
-        {!busy && <Button data-secrets-entry type="button" onClick={() => checkStatus(true)}>{label('Check vault status')}</Button>}
-      </> : remembered ? <>
+      {!status ? <VaultStatusCheck busy={busy} error={error} retry={() => checkStatus(true)} /> : remembered ? <>
         <p className="web-muted">{label(busy ? 'Checking saved access…' : 'Hub could not verify the access saved in this tab.')}</p>
         {!busy && <div className="secrets-actions">
           <Button data-secrets-entry type="button" onClick={() => checkStatus(true)}>{label('Check vault status')}</Button>
