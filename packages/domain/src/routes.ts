@@ -182,7 +182,7 @@ export const SECRETS_SUCCESSES = {
   list: secretsObject({ ok: oneOf(true), data: array(secretsMetadata) }),
   // Old audit entries can still describe a request made before HTTP use was removed.
   audit: secretsObject({ ok: oneOf(true), data: array(secretsObject({
-    at: count, uid: secretsUid, op: oneOf('list', 'audit', 'put', 'rotate', 'grant', 'domains', 'revoke', 'use', 'request', 'env'),
+    at: count, uid: secretsUid, op: matching(/[a-z][a-z_]{0,63}/, 'operation code'),
     name: nullable(secretsName), ok: bool,
     domain: optional(secretsText(253, /[^a-z0-9.-]/)), reason: optional(matching(/[a-z][a-z_]{0,63}/, 'reason code')),
     count: optional(count),

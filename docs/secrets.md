@@ -82,7 +82,7 @@ The following operations require the legacy token in legacy mode or a session in
 | Request object | Success data |
 | --- | --- |
 | `{"op":"list"}` | Array of metadata objects |
-| `{"op":"audit"}` | Newest-first entries with `at` (Unix seconds), `uid`, `op`, `name` (nullable) and `ok`; use records can add `domain`, `reason` (a refusal code) and `count` (consecutive identical records) |
+| `{"op":"audit"}` | Newest-first entries with `at` (Unix seconds), `uid`, `op`, `name` (nullable) and `ok`; use records can add `domain`, `reason` (a refusal code) and `count` (identical records it stands for) |
 | `{"op":"put","name":string,"description":string,"project":string\|null,"uids":number[],"expires_at":number\|null,"value":string}` with optional `"mode":"trusted"`, `"domains":string[]` and `"body":boolean` | `{"name":string}` |
 | `{"op":"rotate","name":string,"revision":number,"value":string}` | `{"name":string}` |
 | `{"op":"grant","name":string,"revision":number,"uids":number[]}` | `{"name":string}` |
@@ -91,7 +91,7 @@ The following operations require the legacy token in legacy mode or a session in
 
 Metadata contains `name`, `description`, `project`, `mode`, `url`, `method`, `uids`, `expires_at` and `revision`, plus `domains` and `body` together when the producer supports allowed domains. Names are unique across projects and match `[A-Z][A-Z0-9_]{0,63}`. `project` is null for a global entry or a 1–64 character ASCII slug using letters, digits, periods, underscores and hyphens. `mode` is `trusted` or `protected` for a disabled legacy entry. Hub returns `url` and `method` as null, including when reading older daemon replies that contain endpoint metadata. `expires_at` is a Unix second or null. Revisions must fit a JavaScript safe integer. Each list of grants contains at most 64 Linux UIDs.
 
-Create accepts only trusted mode. Hub rejects `url` and `method` on create, including explicit nulls. The audit feed retains historical `request` and `env` entries and adds `use` and `domains`; the producer returns at most 2000 entries. The API scope is vault access, metadata, audit history and owner management.
+Create accepts only trusted mode. Hub rejects `url` and `method` on create, including explicit nulls. The audit feed retains historical `request` and `env` entries and adds `run`, `use` and `domains`. Hub accepts any well-formed operation code and shows an unknown one as "Other". The producer returns at most 2000 entries. The API scope is vault access, metadata, audit history and owner management.
 
 The UTF-8 limits are 512 bytes for descriptions and 8192 bytes for secret values. Values exclude control characters. Each Unix socket request and reply is one JSON line of at most 1 MiB including the final newline. The HTTP listener caps incoming bodies and may reject oversized traffic before it reaches the route. Hub submits one operation per request. Agent Secrets atomically checks the supplied revision for rotate, grant, domains and revoke. It checks name uniqueness on create. Grant replaces the entire UID list and increments the revision. Domains replaces both the host list and the body switch. Rotate changes only the value. After a lost reply, refresh metadata to determine the outcome before deciding whether to submit another action. Hub does not retry.
 

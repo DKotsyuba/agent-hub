@@ -37,7 +37,7 @@ const errors: Record<VaultFailure, string> = {
 /** Localized operation names. Other producer strings stay out of the audit table. */
 const auditOps: ReadonlyMap<string, string> = new Map([
   ['list', 'List'], ['audit', 'Audit'], ['put', 'Create'], ['rotate', 'Rotate'], ['grant', 'Grant'],
-  ['domains', 'Domains'], ['use', 'Use'], ['revoke', 'Revoke'], ['request', 'Legacy HTTPS request'], ['env', 'Export to CLI'],
+  ['domains', 'Domains'], ['use', 'Use'], ['run', 'Run start'], ['revoke', 'Revoke'], ['request', 'Legacy HTTPS request'], ['env', 'Export to CLI'],
 ]);
 
 /** Readable refusal codes. An unknown code is never echoed. */

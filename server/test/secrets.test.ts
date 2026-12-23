@@ -445,6 +445,8 @@ test('a producer with allowed domains keeps the new fields and receives the doma
     { at: 3, uid: 7, op: 'use', name: METADATA.name, ok: false, domain: 'other.example.test', reason: 'domain_not_allowed', count: 12 },
     { at: 2, uid: 7, op: 'domains', name: METADATA.name, ok: true },
     { at: 1, uid: 7, op: 'env', name: null, ok: false },
+    { at: 0, uid: 7, op: 'run', name: null, ok: false, reason: 'not_found', count: 1 },
+    { at: 0, uid: 7, op: 'later_operation', name: null, ok: true },
   ];
   const domains = { op: 'domains', name: METADATA.name, revision: 4, domains: ['api.example.test', 'ws.example.test'], body: false };
   const put = { op: 'put', ...METADATA, value: SECRET };

@@ -191,6 +191,7 @@ export const secretsRu = {
   'Enter at most 32 hosts.': 'Укажите не больше 32 узлов.',
   'Domains': 'Домены',
   'Use': 'Использование',
+  'Run start': 'Запуск программы',
   'Repeats': 'Повторов',
   'The domain is not allowed for this key.': 'Домен не разрешён для этого ключа.',
   'Request bodies and WebSocket messages are not allowed for this key.': 'Для этого ключа подстановка в тела запросов и сообщения WebSocket запрещена.',
