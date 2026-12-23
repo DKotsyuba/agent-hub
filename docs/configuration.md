@@ -90,14 +90,14 @@ The unit creates `/var/lib/agent-hub` (mode `0700`) for persistent disk-scan sta
 
 These administrator steps are derived from the release layout in `scripts/release.mjs`, the shipped unit and [RELEASING.md](../RELEASING.md#publish-and-activate). They need root, Linux x86-64 with glibc 2.39 or newer, and systemd.
 
-The archive unpacks into `agent-hub-0.4.49-linux-x86_64/` with fixed contents and modes: `bin/agent-hub` and `bin/hub-server` (0755), `libexec/agent-hub-observer` (0755), `share/web/`, `share/systemd/agent-hub.service`, `etc/agent-hub/connections.json`, `LICENSE` and `THIRD_PARTY_NOTICES.md` (0644).
+The archive unpacks into `agent-hub-0.4.60-linux-x86_64/` with fixed contents and modes: `bin/agent-hub` and `bin/hub-server` (0755), `libexec/agent-hub-observer` (0755), `share/web/`, `share/systemd/agent-hub.service`, `etc/agent-hub/connections.json`, `LICENSE` and `THIRD_PARTY_NOTICES.md` (0644).
 
 ```sh
 sha256sum --check SHA256SUMS
 sudo mkdir -p /opt/agent-hub
-sudo tar -xzf agent-hub-0.4.49-linux-x86_64.tar.gz -C /opt/agent-hub
-sudo mv /opt/agent-hub/agent-hub-0.4.49-linux-x86_64 /opt/agent-hub/0.4.49
-sudo ln -sfn /opt/agent-hub/0.4.49 /opt/agent-hub/current
+sudo tar -xzf agent-hub-0.4.60-linux-x86_64.tar.gz -C /opt/agent-hub
+sudo mv /opt/agent-hub/agent-hub-0.4.60-linux-x86_64 /opt/agent-hub/0.4.60
+sudo ln -sfn /opt/agent-hub/0.4.60 /opt/agent-hub/current
 sudo install -m 0644 /opt/agent-hub/current/share/systemd/agent-hub.service /etc/systemd/system/agent-hub.service
 sudo install -d -m 0755 /etc/agent-hub
 sudo install -m 0644 /opt/agent-hub/current/etc/agent-hub/connections.json /etc/agent-hub/connections.json

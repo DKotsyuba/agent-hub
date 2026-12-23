@@ -21,7 +21,7 @@ You need Linux on x86-64 with glibc 2.39 or newer. Installing the standalone ter
 curl -fsSL https://raw.githubusercontent.com/DKotsyuba/agent-hub/main/install.sh | bash
 ```
 
-This downloads the pinned `v0.4.49` release archive from `DKotsyuba/agent-hub`, verifies its fixed SHA-256 checksum in a private staging directory before extracting, and installs only the `agent-hub` binary to `~/.local/bin/agent-hub` without overwriting a symlink or a different existing file.
+This downloads the pinned `v0.4.60` release archive from `DKotsyuba/agent-hub`, verifies its fixed SHA-256 checksum in a private staging directory before extracting, and installs only the `agent-hub` binary to `~/.local/bin/agent-hub` without overwriting a symlink or a different existing file.
 
 Verify the binary and try demonstration mode separately in an interactive terminal (use `agent-hub` directly if `~/.local/bin` is already on your `PATH`):
 
@@ -30,7 +30,7 @@ Verify the binary and try demonstration mode separately in an interactive termin
 ~/.local/bin/agent-hub --demo
 ```
 
-Expected first result: `agent-hub 0.4.49`, then the terminal Overview filled with clearly labelled demonstration data (`q` quits, `?` lists keys). See the [installation guide](docs/installation.md) for manual archive verification, `PATH` notes, retries and removal.
+Expected first result: `agent-hub 0.4.60`, then the terminal Overview filled with clearly labelled demonstration data (`q` quits, `?` lists keys). See the [installation guide](docs/installation.md) for manual archive verification, `PATH` notes, retries and removal.
 
 For live local data, install the full release archive (`hub-server`, `agent-hub-observer`, web assets and the systemd unit) on a machine that runs at least one of Agent Run, Agent Pool, Agent Quota, Agent Memory or Agent Bridge: set the service account and the sockets in the shipped unit and connection template, then enable the unit. The service answers as ready and `agent-hub` opens the Overview with your sessions. Every step is in [Install and activate](docs/configuration.md#install-and-activate).
 
