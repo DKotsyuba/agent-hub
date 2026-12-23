@@ -1,5 +1,5 @@
 /** Browser-only owner protocol for the Secrets endpoint. */
-import { SECRETS_DOMAIN_LIMIT, isSecretsDomain } from '@agent-hub/domain';
+import { SECRETS_DOMAIN_LIMIT, isSecretsDomain, isSecretsDomainRule } from '@agent-hub/domain';
 
 /** Owner inventory metadata without endpoint fields. Timestamps are Unix seconds. */
 export type SecretMetadata = {
@@ -87,10 +87,10 @@ function fieldsWithin(value: unknown, required: string, optional: string): value
   return record(value, [required, ...present].join(' '));
 }
 
-/** A bounded list of unique exact host names. */
+/** A bounded list of unique allowed hosts. */
 function domainList(value: unknown): value is string[] {
   return Array.isArray(value) && value.length <= SECRETS_DOMAIN_LIMIT && new Set(value).size === value.length
-    && value.every(host => typeof host === 'string' && isSecretsDomain(host));
+    && value.every(host => typeof host === 'string' && isSecretsDomainRule(host));
 }
 
 /** Validates inventory metadata and discards legacy endpoint fields before it enters view state. */
@@ -129,27 +129,27 @@ export function domainSupport(rows: readonly SecretMetadata[], previous: boolean
 /** One reason the entered hosts cannot be saved, with the offending entry and its usable host name. */
 export type DomainProblem = { message: string; entry?: string; suggestion?: string };
 
-/** Explains why one entry is not an exact host name. */
+/** Explains why one entry is not an allowed host. */
 function domainProblem(entry: string): DomainProblem {
   const bare = entry.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0].replace(/^.*@/, '').replace(/:\d*$/, '')
     .replace(/\.$/, '').toLowerCase();
   const message = /^\[|:[^/]*:|^(?:[a-z]+:\/\/)?\d+(?:\.\d+){3}(?::|\/|$)/i.test(entry) ? 'IP addresses are not allowed. Enter a host name.'
-    : entry.includes('*') ? 'Wildcards are not allowed. Add each host separately.'
     : entry.includes('://') ? 'Enter only the host name, without a scheme or path.'
     : /[/?#@]/.test(entry) ? 'Enter only the host name, without a path or user name.'
     : entry.includes(':') ? 'Enter only the host name, without a port.'
     : /[^\x21-\x7e]/.test(entry) ? 'Use the punycode (xn--) form of an international host name.'
     : entry !== entry.toLowerCase() ? 'Use lowercase letters only.'
     : entry.endsWith('.') ? 'Remove the final dot.'
+    : entry.includes('*') ? 'A wildcard works only as the whole first part before a name with a dot, as in *.example.com.'
     : !entry.includes('.') ? 'A host name needs at least one dot, as in api.example.com.'
     : 'This is not a valid host name.';
-  return { message, entry, ...(bare !== entry && isSecretsDomain(bare) && { suggestion: bare }) };
+  return { message, entry, ...(bare !== entry && isSecretsDomainRule(bare) && { suggestion: bare }) };
 }
 
 /** Parses hosts separated by lines, spaces or commas. Reports the first problem and changes no entry. */
 export function secretDomains(text: string): { domains: string[] } | { problem: DomainProblem } {
   const domains = text.split(/[\s,]+/).filter(Boolean);
-  const invalid = domains.find(entry => !isSecretsDomain(entry));
+  const invalid = domains.find(entry => !isSecretsDomainRule(entry));
   if (invalid !== undefined) return { problem: domainProblem(invalid) };
   const repeated = domains.find((entry, index) => domains.indexOf(entry) !== index);
   if (repeated !== undefined) return { problem: { message: 'This host is listed twice.', entry: repeated } };

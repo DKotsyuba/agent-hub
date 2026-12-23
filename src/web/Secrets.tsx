@@ -95,7 +95,7 @@ function DomainFields({ item }: { item?: SecretMetadata }) {
   const noteId = useId();
   return <fieldset className="secrets-form">
     <legend>{label('Allowed domains')}</legend>
-    <Field title={label('Host names')} hint={label('One exact host per line, such as api.example.com. Add or delete lines; up to 32. A key without domains cannot be used.')}>
+    <Field title={label('Host names')} hint={label('One host per line, such as api.example.com, or *.example.com for every host one level below. Add or delete lines; up to 32. A key without domains cannot be used.')}>
       <textarea className="secrets-domains" name="domains" rows={4} defaultValue={item?.domains?.join('\n') ?? ''}
         autoComplete="off" spellCheck={false} autoCorrect="off" autoCapitalize="none" />
     </Field>

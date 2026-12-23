@@ -287,7 +287,7 @@ test('cleanup guidance identifies the unused credential by name', () => {
 });
 
 /** A row as a producer with allowed domains returns it, plus the form fields a browser would submit. */
-const scoped = { ...row, domains: ['api.example.com'], body: false };
+const scoped = { ...row, domains: ['api.example.com', '*.example.org'], body: false };
 function formFields(values: Record<string, string>) {
   const data = new FormData();
   for (const [name, value] of Object.entries(values)) data.set(name, value);
@@ -316,6 +316,10 @@ test('both producer shapes are read, and support is judged from the rows', async
   const use = { at: 1, uid: 1001, op: 'use', name: row.name, ok: false, domain: 'b.example', reason: 'body_not_allowed', count: 3 };
   data = [use];
   assert.deepEqual(await sendSecret(token, { op: 'audit' }, signal), [use]);
+  for (const bad of [{ ...use, value: 'x' }, { ...use, domain: '*.example.com' }]) {
+    data = [bad];
+    await assert.rejects(sendSecret(token, { op: 'audit' }, signal), { message: 'invalid_reply' });
+  }
   data = [{ ...use, value: 'x' }];
   await assert.rejects(sendSecret(token, { op: 'audit' }, signal), { message: 'invalid_reply' });
 });
@@ -323,13 +327,17 @@ test('both producer shapes are read, and support is judged from the rows', async
 test('hosts follow the producer rules and each mistake is explained without rewriting it', () => {
   assert.deepEqual(secretDomains(' api.example.com\nws.example.com, 1.2.example '), { domains: ['api.example.com', 'ws.example.com', '1.2.example'] });
   assert.deepEqual(secretDomains(''), { domains: [] });
+  assert.deepEqual(secretDomains('*.example.com api.example.com'), { domains: ['*.example.com', 'api.example.com'] });
   for (const [input, message, suggestion] of [
     ['https://api.example.com/v1?x=1', /without a scheme or path/, 'api.example.com'],
     ['api.example.com:443', /without a port/, 'api.example.com'],
     ['api.example.com/path', /without a path/, 'api.example.com'],
     ['API.example.com', /lowercase/, 'api.example.com'],
     ['api.example.com.', /final dot/, 'api.example.com'],
-    ['*.example.com', /Wildcards/, undefined],
+    ['*.com', /wildcard/, undefined],
+    ['api*.example.com', /wildcard/, undefined],
+    ['*.*.example.com', /wildcard/, undefined],
+    ['https://*.example.com/', /without a scheme/, '*.example.com'],
     ['127.0.0.1', /IP addresses/, undefined],
     ['https://10.0.0.1/', /IP addresses/, undefined],
     ['[::1]', /IP addresses/, undefined],
@@ -377,7 +385,7 @@ test('domain controls appear only for a producer that supports them', () => {
   assert.match(form('put', true), /name="domains".*role="switch"/);
   assert.match(form('put', true), /a process never receives the value/);
   assert.doesNotMatch(form('put', true), /checked=""/);
-  assert.match(form('domains', true), />api\.example\.com<\/textarea>/);
+  assert.match(form('domains', true), />api\.example\.com\n\*\.example\.org<\/textarea>/);
 });
 
 test('audit history shows the domain, repeat count and a readable refusal', () => {

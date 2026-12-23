@@ -40,7 +40,7 @@ With the Agent Secrets version that has allowed domains, a process never receive
 
 Hub offers domain editing only after the metadata list shows that the producer supports it. An empty vault reveals nothing, so the create form gains the domain fields once a listed key carries them. A key without the fields means the producer does not support domains; an empty `domains` array means none are set.
 
-A domain is an exact lowercase ASCII host name (punycode for international names) with at least one dot and a final label that starts with a letter: no scheme, port, path, wildcard, IP address or final dot. Each name is at most 253 characters with labels of at most 63, and a key has at most 32 unique names.
+A domain is an exact lowercase ASCII host name (punycode for international names) with at least one dot and a final label that starts with a letter: no scheme, port, path, IP address or final dot. With Agent Secrets 0.2.1 or later, `*.example.com` allows every host exactly one label below `example.com`, but not `example.com` itself; version 0.2.0 refuses it. The name after `*.` needs a dot of its own. Each name is at most 253 characters with labels of at most 63, and a key has at most 32 unique names.
 
 ### Legacy token access
 

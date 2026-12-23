@@ -440,7 +440,7 @@ test('malformed, overlong and unknown producer frames cannot disclose data or tr
 test('a producer with allowed domains keeps the new fields and receives the domain operation once', async () => {
   const resident = await fixture();
   const api = handler(resident.config);
-  const row = { ...METADATA, mode: 'trusted', revision: 4, url: null, method: null, domains: ['api.example.test'], body: true };
+  const row = { ...METADATA, mode: 'trusted', revision: 4, url: null, method: null, domains: ['api.example.test', '*.example.test'], body: true };
   const audit = [
     { at: 3, uid: 7, op: 'use', name: METADATA.name, ok: false, domain: 'other.example.test', reason: 'domain_not_allowed', count: 12 },
     { at: 2, uid: 7, op: 'domains', name: METADATA.name, ok: true },
@@ -448,7 +448,7 @@ test('a producer with allowed domains keeps the new fields and receives the doma
     { at: 0, uid: 7, op: 'run', name: null, ok: false, reason: 'not_found', count: 1 },
     { at: 0, uid: 7, op: 'later_operation', name: null, ok: true },
   ];
-  const domains = { op: 'domains', name: METADATA.name, revision: 4, domains: ['api.example.test', 'ws.example.test'], body: false };
+  const domains = { op: 'domains', name: METADATA.name, revision: 4, domains: ['api.example.test', '*.example.test'], body: false };
   const put = { op: 'put', ...METADATA, value: SECRET };
   const ops = [LIST, { op: 'audit' }, domains, put, { ...put, domains: ['api.example.test'] }, { ...put, body: true }];
   resident.respondWith(({ request }) => {
@@ -483,7 +483,7 @@ test('domain requests and replies outside the contract are refused', async () =>
   try {
     for (const body of [
       { ...domains, uids: [] }, { ...domains, body: undefined }, { ...domains, domains: undefined },
-      { ...domains, body: null }, { ...domains, domains: ['A.example'] }, { ...domains, domains: ['*.example.com'] },
+      { ...domains, body: null }, { ...domains, domains: ['A.example'] }, { ...domains, domains: ['*.com'] }, { ...domains, domains: ['a.*.example.com'] },
       { ...domains, domains: ['https://a.example'] }, { ...domains, domains: ['127.0.0.1'] },
       { ...domains, domains: ['a.example', 'a.example'] },
       { ...domains, domains: Array.from({ length: 33 }, (_, i) => `h${i}.example`) },
@@ -497,7 +497,7 @@ test('domain requests and replies outside the contract are refused', async () =>
       [LIST, [{ ...row, domains: [] }]], [LIST, [{ ...row, body: false }]],
       [LIST, [{ ...row, domains: ['A.example'], body: false }]], [LIST, [{ ...row, domains: [], body: false, value: SECRET }]],
       [{ op: 'audit' }, [{ ...record, value: SECRET }]], [{ op: 'audit' }, [{ ...record, reason: 'free text ' + SECRET }]],
-      [{ op: 'audit' }, [{ ...record, domain: 'a.example/path' }]], [{ op: 'audit' }, [{ ...record, count: -1 }]],
+      [{ op: 'audit' }, [{ ...record, domain: 'a.example/path' }]], [{ op: 'audit' }, [{ ...record, domain: '*.example.com' }]], [{ op: 'audit' }, [{ ...record, count: -1 }]],
     ];
     for (const [body, data] of replies) {
       resident.respondWith(() => JSON.stringify({ ok: true, data }) + '\n');

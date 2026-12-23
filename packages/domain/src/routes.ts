@@ -14,7 +14,7 @@ import { processBoundary, processId, processSourceId, sessionProcesses, sessionP
 import { sessionSubagents, subagentId } from './subagents.ts';
 import { SYSTEM_LIMITS, systemDirection, systemFilter, systemSnapshot, systemSort } from './system.ts';
 import { type Decoded, type Decoder, array, bool, count, invalid, matching, nullable, object, oneOf, optional, tagged, text } from './schema.ts';
-import { SECRETS_DOMAIN_LIMIT, isSecretsDomain } from './secrets-domains.ts';
+import { SECRETS_DOMAIN_LIMIT, isSecretsDomainRule } from './secrets-domains.ts';
 
 /** Process readiness and fixture/live mode are independent of source availability. */
 export const health = object({ ready: oneOf(true, false), apiVersion: oneOf(API_VERSION), release: text, mode: oneOf('live', 'fixture') });
@@ -98,11 +98,11 @@ const secretsShared = {
   uids: secretsUids, expires_at: nullable(count),
 };
 
-/** Accepts the producer's bounded list of unique exact host names. */
+/** Accepts the producer's bounded list of unique allowed hosts. */
 const secretsDomains: Decoder<string[]> = (value, path = '$') => {
   if (!Array.isArray(value) || value.length > SECRETS_DOMAIN_LIMIT) return invalid(path, 'up to 32 host names');
   const hosts = array(text)(value, path);
-  return hosts.every(isSecretsDomain) && new Set(hosts).size === hosts.length ? hosts : invalid(path, 'unique host names');
+  return hosts.every(isSecretsDomainRule) && new Set(hosts).size === hosts.length ? hosts : invalid(path, 'unique host names');
 };
 
 /** Destination fields are absent from producers that predate allowed domains. */

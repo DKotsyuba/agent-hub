@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.60] - 2026-12-23
+
+### Added
+
+- Accept wildcard hosts such as `*.example.com` in the allowed domains of an Agent Secrets key. Saving one needs Agent Secrets 0.2.1. Install this Hub release first, because earlier releases reject a list that contains a wildcard.
+
 ## [0.4.59] - 2026-12-23
 
 ### Added
@@ -991,6 +997,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.60]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.60
 [0.4.59]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.59
 [0.4.58]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.58
 [0.4.57]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.57
