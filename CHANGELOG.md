@@ -8,6 +8,11 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 - Leave chats that the title index marks as non-interactive out of the Memory transcript session list by default. The list says how many are hidden and can show them; search still lists every match. An index without the mark changes nothing.
 
+### Added
+
+- CI now runs `scripts/check-bridge-only.sh`, which refuses tracked code that
+  writes text into an agent session without Agent Bridge.
+
 ## [0.4.49] - 2026-12-14
 
 ### Removed
