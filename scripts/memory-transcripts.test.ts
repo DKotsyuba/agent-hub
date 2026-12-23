@@ -14,7 +14,8 @@ mock.module('../src/web/empty', () => ({ EmptyState: () => null }));
 mock.module('../src/web/memory-documents', () => ({ DocumentBody: () => null }));
 
 const {
-  appendPage, applyRefresh, fitHeight, loadPage, needsMessageReader, SessionCardIdentity, startAutoRefresh, REFRESH_INTERVAL_MS,
+  appendPage, applyRefresh, familyPage, fitHeight, HiddenToggle, listedRoots, loadPage, needsMessageReader, SessionCardIdentity,
+  startAutoRefresh, REFRESH_INTERVAL_MS,
 } = await import('../src/web/memory-transcripts.tsx');
 type Feed = import('../src/web/memory-transcripts.tsx').Feed;
 
@@ -434,5 +435,72 @@ describe('primary transcript navigation', () => {
     const moved = sessions.map(s => s.id === 'run' ? { ...s, parent_session: 'two' } : s);
     const next = applyRefresh(held, { sessions: moved, rows: held.rows, next: 1 });
     expect(families(next.sessions, 'two').children.map(s => s.id)).toEqual(['run']);
+  });
+});
+
+describe('non-interactive chats', () => {
+  const person = { id: 'person', origin: 'primary', at: 8 };
+  const probe = { id: 'probe', origin: 'primary', at: 9, interactive: false };
+  const request = { session: '', query: '', before: null };
+
+  /** Serves one catalog and records which sessions were requested. */
+  function archive(sessions: unknown[]) {
+    const asked: (string | null)[] = [];
+    const fetcher = (async (url: string) => {
+      const chosen = new URL(url, 'http://hub').searchParams.get('session');
+      asked.push(chosen);
+      return Response.json({ sessions, rows: [row('e1', chosen ?? 'probe')], next: null });
+    }) as unknown as typeof fetch;
+    return { asked, fetcher };
+  }
+
+  test('are left out of the list until shown, and counted', () => {
+    const roots = [probe, person];
+    expect(listedRoots(roots, { show: false, searching: false })).toEqual({ list: [person], quiet: 1, hidden: 1 });
+    expect(listedRoots(roots, { show: true, searching: false })).toEqual({ list: roots, quiet: 1, hidden: 0 });
+  });
+
+  test('stay listed as search results and while selected', () => {
+    const roots = [probe, person];
+    expect(listedRoots(roots, { show: false, searching: true }).list).toEqual(roots);
+    expect(listedRoots(roots, { show: false, searching: false, selected: 'probe' }))
+      .toEqual({ list: roots, quiet: 1, hidden: 0 });
+  });
+
+  test('are not chosen for the landing page unless shown', async () => {
+    const hidden = archive([probe, person]);
+    await familyPage('w', request, new AbortController().signal, false, hidden.fetcher);
+    expect(hidden.asked).toEqual([null, 'person']);
+    const shown = archive([probe, person]);
+    await familyPage('w', request, new AbortController().signal, true, shown.fetcher);
+    expect(shown.asked).toEqual([null]);
+  });
+
+  test('leave the landing page empty when a workspace has nothing else', async () => {
+    const only = archive([probe]);
+    const page = await familyPage('w', request, new AbortController().signal, false, only.fetcher);
+    expect(page.rows).toEqual([]);
+    expect(page.next).toBeNull();
+    expect(page.sessions).toEqual([probe]);
+  });
+
+  test('accept only a boolean mark from the server and repaint when it changes', async () => {
+    await expect(loadPage('w', request, new AbortController().signal,
+      archive([{ ...probe, interactive: 'false' }]).fetcher)).rejects.toThrow('Invalid transcript response');
+    const held = feed([row('e1', 'person')], { sessions: [person], auto: 'person' });
+    const next = applyRefresh(held, page(held.rows, null, [{ ...person, interactive: false }]));
+    expect(next.sessions).toEqual([{ ...person, interactive: false }]);
+  });
+
+  test('offer a counted toggle in English and Russian only when there is something to toggle', () => {
+    const text = (show: boolean, ru: boolean) => {
+      const button = HiddenToggle({ show, quiet: 3, hidden: show ? 0 : 2, ru, toggle() {} }) as unknown as
+        { props: { children: unknown[] } };
+      return button.props.children.join('');
+    };
+    expect([text(false, false), text(true, false), text(false, true), text(true, true)]).toEqual([
+      'Show hidden · 2', 'Hide non-interactive · 3', 'Показать скрытые · 2', 'Скрыть неинтерактивные · 3',
+    ]);
+    expect(HiddenToggle({ show: false, quiet: 1, hidden: 0, ru: false, toggle() {} })).toBeNull();
   });
 });
