@@ -25,12 +25,44 @@ With no file, or a file without a `run` section, Run defaults to the shared brok
 | --- | --- |
 | `run.socket`, `run.broker_uid` | Agent Run broker socket and the Unix UID that must own it and appear as the connected peer. Without `broker_uid` the same-user private socket policy applies |
 | `quota.socket`, `quota.server_uid` | Agent Quota socket and service UID; both are given together. Linux default `/run/agent-quota/quota.sock` |
+| `quota.redeem.socket`, `quota.redeem.server_uid` | Optional split for the reset-credit action: `redeem_reset_credit` and `redeem_status` go only to this second Quota socket, owned by the given UID. See [Split redeem endpoint](#split-redeem-endpoint) |
 | `pool.socket`, `pool.server_uid` | Agent Pool read-only group observer socket, or `pool.program` and `pool.config` for the owner observer program. Linux default `/run/agent-pool/observer.sock` |
 | `memory.socket`, `memory.server_uid`, `memory.workspaces` | Agent Memory resident. The resident lists no workspaces of its own, so a resident that serves several projects needs their names in `workspaces` |
 | `bridge.config` | Agent Bridge interfaces configuration; its `[observer]` entry needs a diagnostics-only grant in the running Bridge service |
 | `worktree` | Accepted and ignored |
 
 Before using a Unix socket the server checks that the configured UID owns the socket and its directory, that no directory above it is writable by group or others, that the socket is not accessible to others, and that the connected peer has that UID. Socket paths must be absolute. A Run card shows its error code, and a socket or group failure adds a hint.
+
+## Split redeem endpoint
+
+Quota reads (snapshots, reset-credit balances, priority and plan) always use `quota.socket`. When Agent Quota
+runs as separate read and write services, add a `redeem` block so that the Hub's only Quota write, redeeming one
+banked reset credit, and its status read reach the write service alone:
+
+```json
+"quota": {
+  "socket": "/run/agent-quota/quota.sock", "server_uid": 1001,
+  "redeem": { "socket": "/run/agent-quota-redeem/quota.sock", "server_uid": 1002 }
+}
+```
+
+- Without `quota.redeem` nothing changes: the action uses `quota.socket` as before and sends no extra query.
+- The redeem UID must be nonzero, not the shared service UID 999 and not the ordinary `quota.server_uid`,
+  and the redeem socket must be a different path (compared normalized) than `quota.socket`. Both fields are
+  required together. A `null`, missing, malformed or non-split block disables the action (`state: "failed"`,
+  `reason: "quota_unavailable"`) rather than sending it to `quota.socket`.
+- The split socket passes the same checks as the ordinary one: the redeem UID owns the socket and its directory,
+  the socket is not accessible to others, and its directory is not writable by group or others.
+- Before every split submission the Hub asks that same protected socket for one fresh native snapshot,
+  `{version:1, method:"snapshot", accounts:[account]}`, and sends the redeem only when the reply is
+  `{version:1, result:{schema_version:2, ...}}` with exactly one row for that account whose `reset_credits`
+  are `known`, with a positive `available_count`, a valid `observed_at` and exactly one credit with the
+  requested `id`, `usable_now: true` and resets left. Otherwise nothing is sent and the attempt answers
+  `state: "failed"`, `reason: "credit_unavailable"` (403 `forbidden` when the protected service refuses the
+  Hub, `quota_unavailable` when it cannot be read). The web view of the ordinary snapshot is advisory only.
+- The Hub never retries a redeem and never falls back to the ordinary socket when the split endpoint is missing,
+  untrusted, refused or silent. The ordinary Quota service therefore needs no write access for this action.
+- Other fields in the `quota` section are ignored by the Hub and do not change the ordinary endpoint.
 
 ## Environment
 
@@ -43,6 +75,8 @@ Before using a Unix socket the server checks that the configured UID owns the so
 | `STATE_DIRECTORY` | Set by systemd from `StateDirectory=`; preferred over `AGENT_HUB_STATE_DIR` |
 
 API cursor signing keys are process-local: after a restart, older continuations return `stale_boundary` and the client reloads that edge.
+
+Agent Secrets management uses three optional environment settings and a private owner token. See [Agent Secrets](secrets.md).
 
 ## Service unit
 

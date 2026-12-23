@@ -12,7 +12,12 @@ import { notesEn, notesRu } from '../memory-notes-strings';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
 const { MemoryTabs, memoryHref, memoryView } = await import('../memory');
-const { AnchorLine, NoteRow, NotesPageBody, NotesView, ReviewQueue, NOTES_DEFAULT } = await import('../memory-notes');
+const { AnchorLine, NoteRow, NotesPageBody, NotesView, PriorityScope, ReviewQueue, NOTES_DEFAULT } = await import('../memory-notes');
+
+/** The list's write scope for a static row: the workspace, and a reload that a static render never reaches. */
+function NotesTestScope({ workspace, children }: { workspace: string; children: ReactElement }) {
+  return <PriorityScope.Provider value={{ workspace, changed: () => {} }}>{children}</PriorityScope.Provider>;
+}
 
 /** Static markup of one element under the chosen locale. */
 function render(element: ReactElement, locale: 'ru' | 'en' = 'ru') {
@@ -211,6 +216,94 @@ test('the review queue panel renders its header before the reads resolve and off
   const html = render(<ReviewQueue workspace="canary-main" count={4} now={now} defaultOpen />);
   assert.match(text(html), /Непроверенное 4/);
   assert.doesNotMatch(text(html), /Подтвердить|Отклонить|Удалить/);
+});
+
+/** The form controls of a static render: one record per `<select>` with its options and its current selection. */
+function selects(html: string) {
+  return [...html.matchAll(/<select([^>]*)>([\s\S]*?)<\/select>/g)].map(([, attributes, body]) => ({
+    id: /id="([^"]*)"/.exec(attributes)?.[1], disabled: /\bdisabled=""/.test(attributes),
+    options: [...body.matchAll(/<option([^>]*)>([^<]*)<\/option>/g)].map(([, option, text]) => ({ value: /value="([^"]*)"/.exec(option)![1], text, selected: /\bselected=""/.test(option) })),
+  }));
+}
+
+test('a task detail offers the priority editor with every level and a clear choice; other notes do not', () => {
+  // Outside the notes list (no write scope) the editor is absent, so a row alone never writes.
+  for (const locale of ['ru', 'en'] as const) {
+    const html = render(<ul><NoteRow item={row('note-102')} now={now} showCategory={false} /></ul>, locale);
+    assert.doesNotMatch(html, /<select|note-priority/);
+    assert.doesNotMatch(render(<ul><NoteRow item={row('note-31')} now={now} showCategory /></ul>, locale), /<select/);
+  }
+  const editor = (locale: 'ru' | 'en' = 'ru') => {
+    const html = render(<ul><NotesTestScope workspace="canary-main"><NoteRow item={row('note-102')} now={now} showCategory={false} /></NotesTestScope></ul>, locale);
+    const form = /<form class="note-priority" aria-label="([^"]*)"/.exec(html);
+    const button = /<button[^>]*type="submit"[^>]*>([^<]*)<\/button>/.exec(html);
+    assert.ok(form && button, 'the editor has its form and explicit action');
+    return { html, label: form[1], action: button[1], saveDisabled: /\bdisabled=""/.test(button[0]), selects: selects(html) };
+  };
+  const ru = editor();
+  assert.deepEqual([ru.label, ru.action], ['Приоритет', 'Сохранить приоритет']);
+  assert.equal(ru.saveDisabled, true, 'nothing is sent until another level is chosen');
+  assert.match(ru.html, /<label for="priority-note-102">Приоритет<\/label>/);
+  // The real markup: the clear choice, then every level in order, and the task's current priority selected.
+  assert.deepEqual(ru.selects, [{ id: 'priority-note-102', disabled: false, options: [
+    { value: '', text: 'не задан', selected: false }, { value: 'p0', text: 'p0', selected: true }, { value: 'p1', text: 'p1', selected: false },
+    { value: 'p2', text: 'p2', selected: false }, { value: 'p3', text: 'p3', selected: false },
+  ] }]);
+  const en = editor('en');
+  assert.deepEqual([en.label, en.action], ['Priority', 'Save priority']);
+  assert.deepEqual(en.selects[0].options.map(option => [option.value, option.text, option.selected]), [['', 'not set', false], ['p0', 'p0', true], ['p1', 'p1', false], ['p2', 'p2', false], ['p3', 'p3', false]]);
+  // A task whose detail was not read has no revision to check, so it offers no editor at all.
+  const unread = render(<ul><NotesTestScope workspace="canary-main"><NoteRow item={{ ...row('note-102'), detail: null }} now={now} showCategory={false} /></NotesTestScope></ul>);
+  assert.deepEqual(selects(unread), []);
+  assert.match(text(unread), /Подробности заметки не получены/);
+  // The page keeps the resident's order: a task page is rendered as received.
+  const tasks = page({ category: 'task', limit: 20 }).items.map(item => item.id);
+  assert.ok(tasks.length > 1);
+  const body = render(<NotesPageBody data={page({ category: 'task', limit: 20 })} code={undefined} filters={{ ...NOTES_DEFAULT, category: 'task' }} first now={now} more={() => {}} />);
+  assert.deepEqual([...body.matchAll(/<code class="note-id">(note-\d+)<\/code>/g)].map(match => match[1]), tasks);
+  assert.match(text(render(<NotesView workspace={main} now={now} />)), /Hub только показывает заметки и меняет приоритет задач/);
+});
+
+test('the priority request sends one guarded POST and turns every refusal into a safe outcome', async () => {
+  const { requestNotePriority, NotePriorityError } = await import('../note-priority');
+  const sent: Array<{ url: string; init: RequestInit }> = [];
+  const replies: Array<[number, unknown]> = [];
+  globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+    sent.push({ url: String(url), init });
+    const [status, body] = replies.shift()!;
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  const input = { workspace: 'canary-main', id: 'note-102', expect_revision: 3, priority: 'p2' as const };
+  /** Every call so far was one POST to the one route: an explicit action is never repeated or followed by another request. */
+  const onePostPerAction = async (actions: number) => {
+    assert.equal(sent.length, actions);
+    assert.equal(sent.filter(item => item.init.method === 'POST' && item.url === '/api/memory/notes/priority').length, actions);
+  };
+  try {
+    replies.push([200, { workspace: 'canary-main', id: 'note-102', priority: 'p2' }]);
+    assert.deepEqual(await requestNotePriority(input, new AbortController().signal), { workspace: 'canary-main', id: 'note-102', priority: 'p2' });
+    await onePostPerAction(1);
+    assert.equal(sent[0].init.mode, 'same-origin');
+    assert.equal((sent[0].init.headers as Record<string, string>)['x-agent-hub-note-priority'], '1');
+    assert.equal(sent[0].init.body, JSON.stringify(input));
+    const refusals = [
+      [409, 'priority_conflict', 'conflict'], [503, 'priority_not_sent', 'not_sent'], [502, 'outcome_unknown', 'unknown'], [403, 'forbidden', 'forbidden'],
+      [429, 'priority_quota', 'quota'], [503, 'priority_refused', 'refused'], [404, 'not_found', 'refused'], [400, 'invalid_request', 'refused'], [422, 'unsupported_capability', 'refused'],
+      [503, 'source_unavailable', 'refused'],
+      // An unrecognized code or status is an unknown outcome, so the list is reloaded before another attempt.
+      [409, 'other', 'unknown'], [500, 'outcome_unknown', 'unknown'],
+    ] as const;
+    for (const [index, [status, code, outcome]] of refusals.entries()) {
+      replies.push([status, { error: { code, message: 'Private diagnostic' } }]);
+      await assert.rejects(requestNotePriority(input, new AbortController().signal),
+        (error: unknown) => error instanceof NotePriorityError && error.outcome === outcome && !error.message.includes('Private'), `${status} ${code}`);
+      await onePostPerAction(2 + index);
+    }
+    // A reply about another note or priority is not reported as saved.
+    replies.push([200, { workspace: 'canary-main', id: 'note-103', priority: 'p2' }]);
+    await assert.rejects(requestNotePriority(input, new AbortController().signal), NotePriorityError);
+    await onePostPerAction(2 + refusals.length);
+  } finally { delete (globalThis as { fetch?: unknown }).fetch; }
 });
 
 test('every Notes string has a Russian and an English entry and both catalogs include them', () => {

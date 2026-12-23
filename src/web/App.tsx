@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useViewportInsets } from './viewport';
-import { Activity, ArrowLeft, Brain, ChartNoAxesCombined, Bot, Cpu, Gauge, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
+import { Activity, ArrowLeft, Brain, ChartNoAxesCombined, Bot, Cpu, Gauge, KeyRound, Layers3, LayoutDashboard, RefreshCw, Settings, Download, PanelLeft, List, Copy, Check } from 'lucide-react';
 import { version as webVersion } from '../../package.json';
 import type { Topic } from '@agent-hub/domain';
 import { Button } from '../components/ui/button';
@@ -23,6 +23,7 @@ import { STATISTICS_PATH, statisticsHref, statisticsRoute, statisticsTitle, type
 import { applyPalette, palettes, savedPalette } from './palette';
 import { SystemMonitor } from './system';
 import { Memory, memoryHref, memoryView } from './memory';
+import { Secrets } from './Secrets';
 import { HeldAlert, HeldContext } from './held';
 import { useServerHealth } from './connection';
 import { ConnectionLost } from './connection-lost';
@@ -35,6 +36,7 @@ const navigation = [
   ['stats', STATISTICS_PATH, 'Statistics', ChartNoAxesCombined],
   ['system', '/system', 'System monitor', Cpu],
   ['memory', '/memory', 'Memory', Brain],
+  ['secrets', '/secrets', 'Secrets', KeyRound],
 ] as const;
 
 /** URL is the sole source of screen, selection, tab and filter identity. */
@@ -84,7 +86,7 @@ function CopyId({ id }: { id: string }) {
 
 /** Picks only the inventory and visible detail topics, plus its metadata dependencies. */
 function topicsFor(kind: ReturnType<typeof locationView>['kind'], id: string | null, tab: string): Topic[] {
-  if (kind === 'stats' || kind === 'system' || kind === 'memory') return [];
+  if (kind === 'stats' || kind === 'system' || kind === 'memory' || kind === 'secrets') return [];
   if (!id) return [kind];
   if (kind === 'sessions') return [kind, `session:${id}:detail`,
     ...(tab !== 'result' ? [`session:${id}:initial-task` as Topic] : []),
@@ -143,7 +145,7 @@ export default function App() {
     if (health.value) setServerRelease(health.value.release);
   }, [health.value]);
   const updateAvailable = appUpdate.waiting || (!!serverRelease && serverRelease !== webVersion);
-  const transport = kind === 'stats' || kind === 'system' || kind === 'memory'
+  const transport = kind === 'stats' || kind === 'system' || kind === 'memory' || kind === 'secrets'
     ? (health.error ? 'disconnected' : health.value ? 'connected' : 'connecting') : live.connection;
   const unreachable = health.unreachable;
   const connection = unreachable ? 'Server unreachable' : transport;
@@ -274,7 +276,8 @@ export default function App() {
     fallbackFocus.current = false;
     /** Uses a visible navigation control when this entry has no saved focus target. */
     const focusRoute = () => {
-      const back = document.querySelector<HTMLElement>('.web-main [data-focus-key="back"]');
+      const back = [...document.querySelectorAll<HTMLElement>('.web-main [data-focus-key="back"]')]
+        .find(item => item.getClientRects().length);
       const current = [...document.querySelectorAll<HTMLElement>('.web-section-nav [aria-current="page"]')]
         .find(item => item.getClientRects().length);
       quietFocus(back ?? current, { preventScroll: true });
@@ -415,7 +418,7 @@ export default function App() {
             </Button></DialogTrigger></RailHint>
             <DialogContent className="settings-dialog" onCloseAutoFocus={quietReturnFocus}>
               <DialogTitle>{label('Settings')}</DialogTitle>
-              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–6 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
+              <DialogDescription>{label('Keyboard shortcuts')} · {label('0–7 Switch screen · R Refresh · / Search · ? Help')}</DialogDescription>
               <div className="web-settings-fields">
                 <span>{label('Palette')}</span>
                 <Choice label={label('Palette')} value={palette} options={palettes.map(value => [value, label(value)])} onChange={value => { const selected = palettes.find(item => item === value); if (selected) setPalette(selected); }} />
@@ -457,7 +460,10 @@ export default function App() {
             filter={<div className="web-overview-period"><Expand title={label('Period filter') + (query.has('from') || query.has('to') ? ' · ' + label('Filtered') : '')}>
               <Period query={query} update={update} />
             </Expand></div>} /> : kind === 'incidents'
-            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : kind === 'memory' ? <Memory query={query} workspace={query.get('workspace')} view={memoryView(query.get('view'))} now={Math.max(now, lastRead ?? 0)}
+            ? <Incidents query={query} next={cursor => update({ cursor }, true)} /> : kind === 'stats' && statsTab ? <Statistics tab={statsTab} select={value => go(statisticsHref(value as StatisticsTab) + location.search, true, false)} /> : kind === 'system' ? <SystemMonitor fixture={health.value?.mode === 'fixture'} /> : kind === 'secrets' ? <Secrets mode={health.value?.mode} query={query} back={() => {
+              if (current.current.from === '/secrets') history.back();
+              else go('/secrets', true);
+            }} /> : kind === 'memory' ? <Memory query={query} workspace={query.get('workspace')} view={memoryView(query.get('view'))} now={Math.max(now, lastRead ?? 0)}
               select={name => go(memoryHref(name, memoryView(query.get('view'))), true, false)}
               selectView={(name, next) => go(memoryHref(name, next), true, false)} /> : <Quota now={Math.max(now, lastRead ?? 0)} account={query.get('account')} />}
         </>}

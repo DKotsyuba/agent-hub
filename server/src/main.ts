@@ -4,14 +4,16 @@ import { chmod, lstat, realpath, unlink } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SECRETS_PATH } from '@agent-hub/domain';
 import { createDiskTree, DISK_SCAN_INTERVAL_MS, diskWorker } from './disk-tree.ts';
-import { createHttp } from './http.ts';
+import { ACTION_BODY_LIMIT, createHttp } from './http.ts';
 import { errorResponse, HubError } from './errors.ts';
 import { createNativeClient } from './observer.ts';
 import { createQuotaRedeemClient, createRedeemService } from './redeem.ts';
 import { createPriorityService } from './priority.ts';
 import { createPlanService } from './plan.ts';
 import { createMemoryService } from './memory.ts';
+import { secretsConfig } from './secrets.ts';
 import project from '../../package.json';
 
 /** Limited Bun server controls used by the application. */
@@ -70,7 +72,7 @@ function publicOrigin(value: string | undefined): string | undefined {
   return url.origin;
 }
 
-/** Binds the selected transport and grants only the owned Unix socket group access. */
+/** Binds the selected transport and keeps the ordinary HTTP admission limit when Secrets is enabled. */
 export async function listen(http: ReturnType<typeof createHttp>, transport: { unix: string } | { port: number }) {
   const unix = 'unix' in transport ? transport.unix : null;
   if (unix !== null) await prepareSocket(unix);
@@ -81,11 +83,14 @@ export async function listen(http: ReturnType<typeof createHttp>, transport: { u
     listener = runtime.serve({
       ...('unix' in transport ? transport : { hostname: '127.0.0.1' as const, port: transport.port }),
       idleTimeout: 35,
-      maxRequestBodySize: 1024,
+      maxRequestBodySize: http.maxRequestBodySize,
       fetch(request, server) {
-        if (request.method === 'GET' && (request.headers.has('transfer-encoding') ||
-            Number(request.headers.get('content-length')) !== 0 || request.body !== null)) {
-          return Promise.resolve(errorResponse(new HubError('invalid_request')));
+        if (new URL(request.url).pathname !== SECRETS_PATH) {
+          const length = Number(request.headers.get('content-length'));
+          if (length > ACTION_BODY_LIMIT) return Promise.resolve(new Response(null, { status: 413 }));
+          if (request.method === 'GET' && (request.headers.has('transfer-encoding') || length !== 0 || request.body !== null)) {
+            return Promise.resolve(errorResponse(new HubError('invalid_request')));
+          }
         }
         return http.fetch(request, () => server.timeout(request, 0), unix !== null ? 'unix' : 'loopback');
       },
@@ -132,6 +137,7 @@ async function main(): Promise<void> {
     priority: createPriorityService(),
     plan: createPlanService(),
     memory: createMemoryService(),
+    secrets: secretsConfig(),
     diskTree,
   });
   const listener = await listen(http, unix === null ? { port: Number(value) } : { unix });

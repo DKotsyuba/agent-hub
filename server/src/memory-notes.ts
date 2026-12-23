@@ -1,8 +1,8 @@
 /**
- * Read-only Agent Memory notes: projections of the resident's `note_list` data, `show note-N` text and `review_digest`.
+ * Agent Memory notes: projections of the resident's `note_list` data, `show note-N` text and `review_digest`.
  *
- * Hub never writes notes. The reader sends `note_list`, `show` for `note-N` references and `review_digest` without
- * `ack`, nothing else. A resident older than 0.8.0 closes the connection on the unknown note methods while its
+ * These are read projections. The reader sends `note_list`, `show` for `note-N` references and `review_digest` without
+ * `ack`, nothing else; the one note write, a task's `priority` field, lives in `taskPriority`. A resident older than 0.8.0 closes the connection on the unknown note methods while its
  * status still reads; that combination is reported as `unsupported`, never as an empty list.
  */
 import { dependencyWarning, memoryNotesSummary, noteDetail, type MemoryNotesDigest, type MemoryNotesPage, type MemoryNotesSummary, type NoteAnchor, type NoteDetail, type NoteItem } from '@agent-hub/domain';

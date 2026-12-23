@@ -4,14 +4,87 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
-### Changed
-
-- Leave chats that the title index marks as non-interactive out of the Memory transcript session list by default. The list says how many are hidden and can show them; search still lists every match. An index without the mark changes nothing.
+## [0.4.60] - 2026-12-23
 
 ### Added
 
 - CI now runs `scripts/check-bridge-only.sh`, which refuses tracked code that
   writes text into an agent session without Agent Bridge.
+- Accept wildcard hosts such as `*.example.com` in the allowed domains of an Agent Secrets key. Saving one needs Agent Secrets 0.2.1. Install this Hub release first, because earlier releases reject a list that contains a wildcard.
+
+## [0.4.59] - 2026-12-23
+
+### Added
+
+- Manage the domains each Agent Secrets key can be sent to, and whether request bodies and WebSocket messages are included. The list marks keys that have no domain, and usage history shows the domain, repeat count and reason for a refusal. These need the Agent Secrets version with the marker proxy; with 0.1.4 the page works as before. Install this Hub release before upgrading Agent Secrets, because earlier Hub releases reject the new replies.
+
+### Changed
+
+- Describe the new Agent Secrets model, in which a process receives a placeholder instead of the value.
+
+## [0.4.58] - 2026-12-23
+
+### Changed
+
+- Leave chats that the title index marks as non-interactive out of the Memory transcript session list by default. The list says how many are hidden and can show them; search still lists every match. An index without the mark changes nothing.
+
+## [0.4.57] - 2026-12-17
+
+### Removed
+
+- Remove protected secret creation and endpoint settings. Upgrade to Agent Secrets 0.1.4 first. Owners can see and revoke disabled legacy records, and audit history retains earlier request entries.
+
+### Changed
+
+- Explain that the trusted runner gives the process the actual secret value and exact-value output masking reduces accidental disclosure.
+
+## [0.4.56] - 2026-12-17
+
+### Added
+
+- Set up a fresh Agent Secrets vault or migrate a legacy vault by pairing a local owner CLI code with Hub and enrolling a passkey and recovery code. Pairing requires Agent Secrets 0.1.3.
+
+## [0.4.55] - 2026-12-17
+
+### Fixed
+
+- Preserve the required browser origin on Agent Secrets requests from the installed web app, and show browser recovery steps if the vault status check is refused.
+
+## [0.4.54] - 2026-12-17
+
+### Added
+
+- Activate the Agent Secrets vault with a passkey and recovery code, manage passkeys, sign out of a session or lock the vault for everyone. Upgrade Agent Secrets to 0.1.2 first and retire older Hub instances before activation.
+
+## [0.4.53] - 2026-12-17
+
+### Fixed
+
+- Align the HTTP method control with the HTTPS endpoint field when creating a protected secret.
+
+## [0.4.52] - 2026-12-17
+
+### Changed
+
+- Remember the verified Agent Secrets owner token for the current browser tab. Hub checks it again after navigation or reload and clears it on Lock or an access refusal.
+
+## [0.4.51] - 2026-12-17
+
+### Added
+
+- Optionally manage Agent Secrets from the owner web interface. Unlock with a private token to view metadata and audit history, create and rotate secrets, change UID grants, or revoke a secret. Hub verifies the Unix socket peer and keeps secret values out of responses and logs.
+
+## [0.4.50] - 2026-12-14
+
+### Added
+
+- Optionally route quota reset requests and status checks to a separate service. Hub checks the selected credit there before submitting a reset. Ordinary usage views continue to use the main Quota service.
+
+- Set, change and clear the priority (`p0`–`p3`) of an existing task from the Agent notes page, behind the same guard as the other Agent Memory actions. Hub re-reads the task and sends one `note_update` of the `priority` field only; a stale revision is refused and a lost reply is never resent.
+
+### Changed
+
+- Tasks keep Agent Memory's default priority order across pages; Hub no longer sorts a page by status.
 
 ## [0.4.49] - 2026-12-14
 
@@ -926,6 +999,17 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.60]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.60
+[0.4.59]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.59
+[0.4.58]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.58
+[0.4.57]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.57
+[0.4.56]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.56
+[0.4.55]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.55
+[0.4.54]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.54
+[0.4.53]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.53
+[0.4.52]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.52
+[0.4.51]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.51
+[0.4.50]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.50
 [0.4.49]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.49
 [0.4.48]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.48
 [0.4.47]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.47

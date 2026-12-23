@@ -8,6 +8,7 @@ Agent Hub is a dashboard for the coding agents working on your machine: it shows
 - **Keep an eye on quota.** Check each account's remaining windows, reset times and burn pace before you start more work, and set your own provider priority when a limit would otherwise expire unused.
 - **Review agent pools.** Open a pool's members, discussion, proposals, votes and deliveries, and read its completion record.
 - **Look inside agent memory.** Search what your agents remembered, triage unverified notes, read their documents, and find duplicate notes and code.
+- **Manage API keys.** With [Agent Secrets](https://github.com/DKotsyuba/agent-secrets), unlock the key vault with a passkey, choose which accounts may use a key and which domains it may be sent to, and review its use. Hub never shows a stored value.
 - **Watch the host.** Browse running processes, the disk tree and Docker containers, and see model speed and task statistics.
 
 The web interface and the terminal client show the same data from the same server. The few actions Hub offers, such as starting a duplicate check, importing notes into documents or stopping a container, run only after you choose them and only if the owning service allows it.
@@ -39,7 +40,7 @@ You delegate a refactor to three agents and leave for an hour. Back at the Overv
 
 Hub sits beside services that keep running without it:
 
-- **Sources it reads:** Agent Run (sessions), Agent Pool (pools), Agent Quota (limits and pace), Agent Memory (index, notes, documents, duplicates) and Agent Bridge (deliveries and incidents). Each is optional and can be older or absent; its card then says so.
+- **Sources it reads:** Agent Run (sessions), Agent Pool (pools), Agent Quota (limits and pace), Agent Memory (index, notes, documents, duplicates), Agent Bridge (deliveries and incidents) and Agent Secrets (key metadata and use history). Each is optional and can be older or absent; its card then says so.
 - **Ways in:** the web interface, the `agent-hub` terminal client, and the versioned HTTP API with a live event stream ([API](docs/api.md)).
 - **Remote access:** an optional private HTTPS gateway in front of Hub's local socket. Hub has no login of its own, so access is granted by your network ([configuration](docs/configuration.md)).
 
@@ -55,6 +56,7 @@ Releases are built for Linux x86-64 only. Memory, the host monitor and statistic
 - [HTTP API and terminal client](docs/api.md): routes, examples, actions, command-line options
 - [Source read contracts](docs/sources.md): what Hub reads from each service
 - [Docker actions](docs/docker-actions.md): the guarded container, image and volume controls
+- [Agent Secrets](docs/secrets.md): vault setup, access, allowed domains and the route contract
 - [Verification](docs/verification.md): checks, evidence and untested areas
 - [Server details](server/README.md) and [terminal client details](terminal/README.md)
 - [Releasing](RELEASING.md) and [changelog](CHANGELOG.md)

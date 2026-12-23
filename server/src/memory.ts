@@ -8,7 +8,8 @@
  * `note-N` reference and `review_digest` without `ack`, and for duplicates `duplicate_summary`, `duplicates`,
  * `duplicate_candidates` and `duplicate_check`. The guarded owner routes send `duplicate_check_start` after a fresh
  * `duplicate_check` read reported `can_start: true`. The `workspace_settings` method requires an explicitly eligible
- * workspace. Hub has no Markdown migration route and never sends `markdown_migration`. Never `refresh`, `register`, `unregister` or any note write. Documents share the resident's note listing but belong to the
+ * workspace. The task priority route sends `note_update` with only the `priority` field, once, after a fresh `show`
+ * confirmed a task at the expected revision. Hub has no Markdown migration route and never sends `markdown_migration`. Never `refresh`, `register`, `unregister` or any note write but that one priority field. Documents share the resident's note listing but belong to the
  * Documents view. A capable resident filters notes at the source, with bounded fallbacks for older releases.
  * The reply is projected into typed DTOs here. A resident older
  * than the `Progress {json}` status line, or one that omits a report field, still projects: every missing field
@@ -17,13 +18,15 @@
  */
 import { readFile, lstat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { DUPLICATE_CANDIDATE_LIMIT, MEMORY_SEARCH, type DuplicateCheckStartRequest, type DuplicateCheckStarted, memoryDocument, memoryDocumentRevision, memoryDocuments, type ApiRequest, type MemoryHit, type MemoryNotesDigest, type MemoryNotesPage, type NoteItem, type MemoryNotesSummary, type MemoryOverview, type MemorySearch, type MemoryState, type MemoryVacuum, type MemoryVacuumRun, type MemoryWorkspace, type Observation, resourceId } from '@agent-hub/domain';
+import { DUPLICATE_CANDIDATE_LIMIT, MEMORY_SEARCH, type DuplicateCheckStartRequest, type DuplicateCheckStarted, memoryDocument, memoryDocumentRevision, memoryDocuments, type ApiRequest, type MemoryHit,
+  type NoteDetail, type NotePriorityApplied, type NotePriorityWriteRequest, type MemoryNotesDigest, type MemoryNotesPage, type NoteItem, type MemoryNotesSummary, type MemoryOverview, type MemorySearch, type MemoryState, type MemoryVacuum, type MemoryVacuumRun, type MemoryWorkspace, type Observation, resourceId } from '@agent-hub/domain';
 import { HubError } from './errors.ts';
 import { LINE_LIMIT, clean, code, finite, record, str, whole } from './memory-text.ts';
 import { DOCUMENT_CATEGORY, SHOW_CONCURRENCY, dropDocuments, isDocumentRow, mapLimited, noteRows, parseDigest, parseNoteList, parseNoteRow, parseNoteShow, parseNotesSummary } from './memory-notes.ts';
 import { exchange, QuotaRedeemError, type QuotaEndpoint } from './redeem.ts';
 import { DuplicateStartError, parseDuplicateCandidates, parseDuplicateCheck, parseDuplicateGroups, parseDuplicateStart, parseDuplicateSummary, unsupportedDuplicates } from './memory-duplicates.ts';
 import { parseSettingsSnapshot, SettingsError, settingsRefusal, type SettingsRequest } from './settings.ts';
+import { NotePriorityError } from './note-priority.ts';
 
 /** The resident answers within its own read deadline; one status page is small. */
 const TIMEOUT_MS = 5000;
@@ -788,6 +791,92 @@ export function createMemoryService(resolve: () => Promise<MemoryConfig | null> 
       }
     },
 
+    /**
+     * Changes only the `priority` field of one existing task on an explicit owner POST; the HTTP layer has already applied
+     * the mutation guard. A fresh `show` must confirm a task at the client's expected revision before the single
+     * `note_update` is sent, so another note is never written and a stale form never overwrites a newer change, and only
+     * to an explicitly allowed workspace. The write is sent once: a reply lost, unreadable or not about this task after
+     * sending is `outcome_unknown`. Refusals keep a safe code; producer text never leaves.
+     */
+    async taskPriority(input: NotePriorityWriteRequest, signal: AbortSignal): Promise<NotePriorityApplied> {
+      const { workspace, id } = input;
+      let owner: QuotaEndpoint;
+      let active: MemoryConfig;
+      try {
+        const config = await resolve();
+        if (!config || signal.aborted) throw new HubError('source_unavailable');
+        // A write, like settings, needs a configured workspace or one that opt-in discovery lists now.
+        if (!await explicitlyAllowedWorkspace(config, workspace)) throw new HubError('not_found');
+        owner = await endpoint(config);
+        active = config;
+      } catch (error) {
+        if (!(error instanceof HubError && error.code === 'not_found')) throw new NotePriorityError('priority_not_sent');
+        throw error;
+      }
+      const selection = { workspace };
+      let current: NoteDetail;
+      try {
+        const shown = await call(active, { selection, method: 'show', arguments: { reference: id } });
+        // The page head is `note-N · category · state · rev N · workspace`.
+        const head = shown.text.split('\n', 1)[0]?.split(' · ');
+        if (!head || head[0] !== id || head[4] !== workspace) throw new HubError('invalid_projection');
+        if (head[1] !== 'task') throw new HubError('invalid_request');
+        const detail = parseNoteShow(shown.text);
+        if (!detail) throw new HubError('invalid_projection');
+        current = detail;
+      } catch (error) {
+        const code = error instanceof MemoryError ? error.code : null;
+        if (code === 'invalid_reference' || code === 'not_found') throw new HubError('not_found');
+        // A resident that closes on `show` (it predates the note methods) or does not answer is unavailable, nothing was sent.
+        if (error instanceof QuotaRedeemError) throw new HubError('source_unavailable');
+        throw memoryManagementError(error);
+      }
+      if (current.revision === null || current.revision !== input.expect_revision) throw new NotePriorityError('priority_conflict');
+      auditNotePriority(workspace, id, 'attempted');
+      let raw: unknown;
+      try {
+        raw = await exchange(owner, { version: 1, selection, method: 'note_update', arguments: { id, expect_revision: input.expect_revision, fields: { priority: input.priority } } }, timeoutMs, undefined, signal);
+      } catch (error) {
+        const outcome = error instanceof QuotaRedeemError && error.failure === 'uncertain' ? 'outcome_unknown'
+          : error instanceof QuotaRedeemError && error.failure === 'not_sent' ? 'not_sent' : null;
+        auditNotePriority(workspace, id, outcome ?? 'refused:transport');
+        if (outcome === 'outcome_unknown') throw new NotePriorityError('outcome_unknown');
+        if (outcome === 'not_sent') throw new NotePriorityError('priority_not_sent');
+        if (error instanceof QuotaRedeemError && error.failure === 'forbidden') throw new HubError('forbidden');
+        throw new HubError('source_unavailable');
+      }
+      let reply: Reply;
+      try { reply = unwrap(raw, true); }
+      catch (error) {
+        const code = error instanceof MemoryError ? error.code : 'invalid';
+        if (code === 'invalid' || code === 'incompatible') {
+          auditNotePriority(workspace, id, 'outcome_unknown');
+          throw new NotePriorityError('outcome_unknown');
+        }
+        auditNotePriority(workspace, id, 'refused:' + code);
+        throw priorityRefusal(code);
+      }
+      // Only a well-formed refusal proves that a dispatched write was rejected.
+      if ('error' in reply.data) {
+        const code = record(reply.data.error).code;
+        if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(code) || 'action' in reply.data) {
+          auditNotePriority(workspace, id, 'outcome_unknown');
+          throw new NotePriorityError('outcome_unknown');
+        }
+        auditNotePriority(workspace, id, 'refused:' + code);
+        throw priorityRefusal(code, true);
+      }
+      // Only a complete success about this task counts as applied; anything else may hide a saved change.
+      const applied = reply.cursor === null && (reply.data.action === 'updated' || reply.data.action === 'unchanged')
+        && reply.data.category === 'task' && reply.data.id === Number(id.slice('note-'.length)) && whole(reply.data.revision) !== null;
+      if (!applied) {
+        auditNotePriority(workspace, id, 'outcome_unknown');
+        throw new NotePriorityError('outcome_unknown');
+      }
+      auditNotePriority(workspace, id, 'applied');
+      return { workspace, id, priority: input.priority };
+    },
+
     /** Sends one settings action with a dispatch boundary, preserving uncertainty after a write. */
     async settings({ workspace, ...args }: SettingsRequest, signal: AbortSignal) {
       const mutating = args.action !== 'get';
@@ -839,6 +928,29 @@ function uncertainMemoryWrite(error: unknown): boolean {
   return error instanceof QuotaRedeemError && error.failure === 'uncertain'
     || error instanceof MemoryError && (error.code === 'invalid' || error.code === 'incompatible')
     || error instanceof HubError && error.code === 'invalid_projection';
+}
+
+/**
+ * A resident refusal of a task priority write, as a public code. `note_conflict`, `note_forbidden` and `note_quota` are
+ * the resident's note refusals (`result.data.error.code`); the others are envelope codes. The resident's text is never forwarded.
+ */
+function priorityRefusal(code: string, fromData = false): Error {
+  if (code === 'note_conflict' || /conflict|stale|revision/.test(code)) return new NotePriorityError('priority_conflict');
+  if (code === 'note_forbidden') return new HubError('forbidden');
+  if (code === 'note_quota') return new NotePriorityError('priority_quota');
+  if (DENIED.has(code)) return new HubError('forbidden');
+  if (code === 'unsupported_method') return new HubError('unsupported_capability');
+  if (code === 'invalid_reference' || code === 'not_found') return new HubError('not_found');
+  if (code === 'invalid_request' || code === 'invalid_query') return new HubError('invalid_request');
+  // A note refusal Hub does not know still means the resident changed nothing: a plain refusal, never retried.
+  if (fromData) return new NotePriorityError('priority_refused');
+  // Any other envelope refusal (a closed store, an unknown code) is named by its safe code in the journal only.
+  return new HubError('source_unavailable');
+}
+
+/** One safe journal line per priority attempt: the workspace and note id are names; no caller identity or producer text. */
+function auditNotePriority(workspace: string, note: string, outcome: string): void {
+  console.error(JSON.stringify({ event: 'memory_note_priority', workspace, note, outcome }));
 }
 
 /** Maps generic resident failures to public codes without forwarding producer text. */

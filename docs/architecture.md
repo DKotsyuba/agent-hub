@@ -8,7 +8,7 @@ Browser, terminal client, HTTP client
        -> agent-hub-observer (Rust, one finite process per read)
             -> Agent Run, Agent Pool, Agent Quota, Bridge observer sockets
             -> local process, disk and Docker collectors
-       -> Agent Memory socket (read methods plus the guarded start and settings calls)
+       -> Agent Memory socket (read methods plus the guarded start, settings and task priority calls)
        -> Agent Quota socket (guarded reset-credit, priority and plan calls)
 ```
 

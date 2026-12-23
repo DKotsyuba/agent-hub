@@ -4,9 +4,9 @@ All paths are relative to `/api/v1`. The route table and the response validators
 
 ## Conventions
 
-- A JSON success is `{ data, observations, capabilities? }`, plus `page` on paginated routes. Each observation names its source, outcome, the producer time when reported and Hub's observation time.
+- An observation success is `{ data, observations, capabilities? }`, plus `page` on paginated routes. Each observation names its source, outcome, the producer time when reported and Hub's observation time.
 - HTTP 200 can carry partial data or an independently unavailable source. An empty healthy collection differs from an unavailable one.
-- Errors are `{ error: { code, message, retryable, requestId } }`: 400 invalid input, 403 refused by the guard, 404 missing resource, 405 wrong method, 409 expired revision or execution fence, 422 unsupported producer capability, 429 saturated, 502 invalid or unknown producer outcome, 503 temporarily unavailable source. A 409 tells the client to reload that boundary.
+- Observation errors are `{ error: { code, message, retryable, requestId } }`: 400 invalid input, 403 refused by the guard, 404 missing resource, 405 wrong method, 409 expired revision or execution fence, 422 unsupported producer capability, 429 saturated, 502 invalid or unknown producer outcome, 503 temporarily unavailable source. A 409 tells the client to reload that boundary.
 - Pagination returns `page: { next, previous, resume }` with opaque cursors bound to the route and its filters. Page size defaults to 50 and is capped at 200. Treat cursors, `execution` selectors and boundaries as opaque.
 - Long text arrives in pages with `offsetBytes` and `totalBytes`; display or copy it only after the assembled bytes pass their digest or revision check.
 
@@ -54,7 +54,7 @@ The event stream sends `ready`, `changed` and `source-state` frames and a heartb
 
 ## Actions
 
-These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-Type: application/json`, a matching `Origin`, and a fixed header; the producer decides who may act. Every attempt writes one structured log line. A lost reply is reported as `outcome_unknown` and is never resent under a new request ID.
+The producer decides who may act. Guarded JSON writes require a matching `Origin`, `Content-Type: application/json` and the action header specified below, where applicable. The ordinary JSON body limit is 1 KiB. Agent Secrets uses its own proof rules and frame limit. Hub records structured action outcomes and never retries a write after a lost reply.
 
 | Route | Header | Body | Result |
 | --- | --- | --- | --- |
@@ -64,13 +64,35 @@ These are the only writes. Each requires a JSON body of at most 1 KiB, `Content-
 | `POST /quota/plans/set`, `/clear` | same guard | See `server/src/plan.ts` and `packages/domain/src/plan.ts` | Applied plan |
 | `POST /memory/duplicates/check/start` | `X-Agent-Hub-Duplicates: 1` | `{workspace, corpus}` (`code`, `docs`, `all`) | 202 with the recorded check; progress through `GET /memory/duplicates/check` |
 | `POST /api/memory/settings` | `X-Agent-Hub-Settings: 1` | `{workspace, action: save, revision, limits}` or `{workspace, action: reset, revision}` | Settings snapshot; conflicts are kept for review (`packages/domain/src/memory-settings.ts`) |
+| `POST /api/memory/notes/priority` | `X-Agent-Hub-Note-Priority: 1` | `{workspace, id: note-N, expect_revision, priority: p0..p3 or null}` | `{workspace, id, priority}`; the only note write (`packages/domain/src/memory-note-priority.ts`) |
 | `POST /system/disk-tree/scan` | same guard | empty | 202 `scan_started_at_ms` |
 | `POST /system/docker/action` | `X-Agent-Hub-Docker: 1` | `{kind, op, id, tag?}` | Per-target results; see [docker-actions.md](docker-actions.md) |
+| `POST /secrets` | `X-Secrets-Token` with a setup ticket, legacy token or vault session as required by the operation | Vault pairing, setup, access, passkeys, recovery, metadata, audit and secret management, including allowed domains | Agent Secrets envelope; see [Agent Secrets](secrets.md) |
+
+Hub enforces the explicit Origin guard on every Agent Secrets operation. Redeem a local CLI code with `vault_pair` and pass the resulting setup ticket in the header for `vault_setup`. Legacy activation still requires a verified legacy token. Once activated, only a daemon-issued session can authorize management. See the [HTTP contract](secrets.md#http-contract) for exact operations, envelope, frame limit and errors.
 
 The settings snapshot can include `migration_mode: true`. While it is set,
 Memory suspends the three note write rates and reports their effective values
 as zero. Storage limits and saved quotas still apply to their usual scopes.
 The CLI controls this mode. A zero value alone never indicates suspension.
+
+The task priority route changes only the `priority` field of an existing task,
+and only in a workspace that is configured or that opt-in discovery lists now,
+like the settings route. Hub has no route that creates a note or edits any other
+field. Before the write, Hub reads `show note-N` in that workspace again and
+sends one `note_update` only when the note is still a task at `expect_revision`.
+A stale revision is `priority_conflict` (409) and nothing is sent; a note of
+another category is `invalid_request`. The resident's own refusals keep their
+meaning: `note_conflict` is `priority_conflict` (409), `note_forbidden` is
+`forbidden` (403) and `note_quota` is `priority_quota` (429); any other note
+refusal is `priority_refused` (503). Agent Memory alone
+decides whether the caller may write, and Hub shows only that the change was not
+allowed. A reply is applied only when it is a complete success about this task
+(`action` `updated` or `unchanged`, the note's number, category `task`, an
+integer revision); a lost, unreadable or mismatched reply is `outcome_unknown`
+(502). Nothing is ever resent; the page then reloads the list. Tasks are listed
+in Agent Memory's default priority order, which holds across pages; Hub sends no
+sort argument and does not reorder a page.
 
 Field-level requirements and every refusal code are in [`server/README.md`](../server/README.md). No route launches agents, cancels sessions or changes pools.
 

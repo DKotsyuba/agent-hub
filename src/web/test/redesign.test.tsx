@@ -80,9 +80,18 @@ test('keyboard focus never draws an outline or ring and no container takes focus
   assert.match(css, /:focus-visible \{\s*background-color: var\(--focus-fill/);
   // Inputs and selects keep their resting border instead of the ring colour.
   assert.match(css, /\[data-slot=input\], \[data-slot=select-trigger\][^{]*\):focus-visible[^{]*\{\s*border-color: var\(--border\)/);
-  // Only the tooltip anchors (the disk table's icon, the Docker tab's disabled buttons and info icon) are focusable non-buttons; headings, regions and tab panels are not.
+  // The Secrets detail heading only receives focus during navigation. It stays out of the tab order.
+  const secrets = readFileSync(new URL('../Secrets.tsx', import.meta.url), 'utf8');
+  assert.match(secrets, /<h2[^>]*tabIndex=\{-1\} data-secrets-detail>/);
+  // Only the established tooltip anchors have other explicit focus targets.
   const sources = readdirSync(new URL('..', import.meta.url)).filter(name => /\.tsx$/.test(name));
-  const focusable = sources.flatMap(name => [...readFileSync(new URL('../' + name, import.meta.url), 'utf8').matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name));
+  const focusable = sources.flatMap(name => {
+    const source = readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+    const withoutNavigationHeadings = name === 'Secrets.tsx'
+      ? source.replace(/<h2[^>]*tabIndex=\{-1\} data-secrets-detail>/, '')
+      : name === 'SecretsVault.tsx' ? source.replace(/<h3 ref=\{heading\} tabIndex=\{-1\}>/g, '') : source;
+    return [...withoutNavigationHeadings.matchAll(/tabIndex=\{(-?\d+)\}/g)].map(() => name);
+  });
   assert.deepEqual(focusable.sort(), ['DockerActions.tsx', 'SystemStorage.tsx']);
 });
 

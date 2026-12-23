@@ -1,4 +1,5 @@
 /** Russian translations for v1-specific chrome and normalized producer enum values. */
+import { secretsRu } from './secrets-strings';
 import { dockerEn, dockerRu } from './docker-strings';
 import { notesEn, notesRu } from './memory-notes-strings';
 import { subagentsEn, subagentsRu } from './subagents-strings';
@@ -6,6 +7,7 @@ import { duplicatesEn, duplicatesRu } from './memory-duplicates-strings';
 
 export const translations: Record<string, string> = {
   ...dockerRu,
+  ...secretsRu,
   ...notesRu,
   ...subagentsRu,
   ...duplicatesRu,
@@ -351,7 +353,7 @@ export const translations: Record<string, string> = {
   Sessions: 'Сессии', Quota: 'Квоты', 'Bridge incidents': 'Инциденты Bridge',
   'Session detail': 'Сведения о сессии', 'Pool detail': 'Сведения о пуле',
   Navigation: 'Навигация', Language: 'Язык', 'Refresh cadence': 'Период обновления', sec: 'с',
-  'Keyboard shortcuts': 'Сочетания клавиш', '0–6 Switch screen · R Refresh · / Search · ? Help': '0–6 Экран · R Обновить · / Поиск · ? Справка',
+  'Keyboard shortcuts': 'Сочетания клавиш',
   'Tasks': 'Задачи', 'Tab tasks': 'Задачи', 'Statistics': 'Статистика', 'Statistics sections': 'Разделы статистики', 'Tab stats': 'Статистика',
   'reasoning': 'размышл.','More metrics': 'Ещё показатели', 'Cost will appear once models have prices': 'Стоимость появится после задания цен', 'No ratings yet': 'Оценок пока нет','Task statistics': 'Статистика задач', 'Task statistics unavailable': 'Статистика задач недоступна',
   'Agent Stats does not serve task statistics yet': 'Этот Agent Stats ещё не отдаёт статистику задач. Обновите Agent Stats.',

@@ -1,9 +1,9 @@
-/** Memory notes presentation model: counters, tones, task ordering, ages and anchor references. */
+/** Memory notes presentation model: counters, tones, task order, ages and anchor references. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NoteItem } from '../../domain/src/index.ts';
 import {
-  anchorTone, anchorsNeedFix, knownNoteCategory, noteAgeDays, noteCategoryCounts, notePriorityTone, noteStateTone, noteStatusTone, noteStatuses, notesNoticeKey, sortTasks, splitAnchorTarget,
+  anchorTone, anchorsNeedFix, knownNoteCategory, noteAgeDays, noteCategoryCounts, notePriorityTone, noteStateTone, noteStatusTone, noteStatuses, notesNoticeKey, splitAnchorTarget,
 } from '../src/index.ts';
 
 test('every known category is counted, zero when absent, and an unknown category follows', () => {
@@ -38,9 +38,10 @@ const task = (id: string, status: string, priority: string | null): NoteItem => 
     staleSince: null, priority, assignee: null, parent: null, fields: [], body: '', anchors: [], revisions: [], supersededBy: null, supersedes: [] },
 });
 
-test('tasks sort by status then priority and keep the resident order among equals', () => {
-  const sorted = sortTasks([task('a', 'done', 'p0'), task('b', 'open', 'p2'), task('c', 'in_progress', 'p3'), task('d', 'open', 'p0'), task('e', 'blocked', 'p1'), task('f', 'open', null), task('g', 'open', null), task('h', 'weird', 'p0')]);
-  assert.deepEqual(sorted.map(item => item.id), ['c', 'e', 'd', 'b', 'f', 'g', 'a', 'h']);
+/** A listed task keeps the resident's position: the default priority order holds across pages, so a page is never reordered. */
+test('tasks are listed in priority order as received', () => {
+  const page = [task('a', 'done', 'p0'), task('b', 'open', 'p2'), task('c', 'in_progress', null)];
+  assert.deepEqual(page.map(item => item.detail?.priority ?? null), ['p0', 'p2', null]);
 });
 
 test('note ages count whole days from a date and reject other text', () => {

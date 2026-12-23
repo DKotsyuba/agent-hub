@@ -2,7 +2,7 @@
 import {
   API_RESPONSES, API_VERSION, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH,
   duplicateCheckStarted, duplicateCheckStartRequest, type ApiRequest, type Capabilities, type HubEvent,
-  matchesPoolState, type Observation, type Page, type RouteName, type Topic, parseApiRequest, textChunk,
+  matchesPoolState, NOTE_PRIORITY_HEADER, NOTE_PRIORITY_HEADER_VALUE, NOTE_PRIORITY_PATH, notePriorityWriteRequest, type Observation, type Page, type RouteName, type Topic, parseApiRequest, textChunk,
 } from '../../domain/src/index.ts';
 import processFixtures from './run-processes-v1.json' with { type: 'json' };
 import { fixtureSubagentHistory, fixtureSubagents } from './subagents.ts';
@@ -114,6 +114,11 @@ export function createFixtureFetch(scenario: FixtureScenario): typeof fetch {
       try { started = duplicateCheckStartRequest(await request.json()); } catch { return errorResponse('invalid_request'); }
       const check = { ...startingCheck, corpus: started.corpus, startedAtMs: catalog.clockMs };
       return Response.json(duplicateCheckStarted({ ...started, check }), { status: 202, headers });
+    }
+    if (request.method === 'POST' && url.pathname === NOTE_PRIORITY_PATH) {
+      if (request.headers.get(NOTE_PRIORITY_HEADER) !== NOTE_PRIORITY_HEADER_VALUE) return errorResponse('forbidden');
+      try { return Response.json(notePriorityWriteRequest(await request.json()), { headers }); }
+      catch { return errorResponse('invalid_request'); }
     }
     if (request.method !== 'GET') return errorResponse('method_not_allowed');
     let query: ApiRequest;

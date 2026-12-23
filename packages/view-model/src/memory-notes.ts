@@ -1,5 +1,5 @@
-/** Framework-free Memory notes model: category counters, state and anchor tones, task ordering and anchor references. */
-import type { MemoryNotesSummary, NoteCategory, NoteItem } from '../../domain/src/index.ts';
+/** Framework-free Memory notes model: category counters, state and anchor tones and anchor references. Tasks keep the resident's priority order across pages. */
+import type { MemoryNotesSummary, NoteCategory } from '../../domain/src/index.ts';
 import { NOTE_CATEGORIES } from '../../domain/src/index.ts';
 
 /** Tone shared with the status badges. */
@@ -62,16 +62,6 @@ export function noteAgeDays(date: string | null | undefined, now: number): numbe
   if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return null;
   const at = Date.parse(date.length === 10 ? date + 'T00:00:00Z' : date);
   return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 86_400_000)) : null;
-}
-
-/** Task order on a board: work in flight first, blocked next, then waiting, undecided backlog, finished and dropped last, urgent before relaxed. */
-const TASK_ORDER = ['in_progress', 'blocked', 'open', 'backlog', 'done', 'cancelled'];
-
-/** Sorts one page of tasks by status then priority; other notes keep the resident's order. */
-export function sortTasks(items: readonly NoteItem[]): NoteItem[] {
-  const rank = (item: NoteItem) => { const index = TASK_ORDER.indexOf(item.status ?? ''); return index < 0 ? TASK_ORDER.length : index; };
-  return items.map((item, index) => ({ item, index })).sort((a, b) =>
-    rank(a.item) - rank(b.item) || (a.item.detail?.priority ?? 'p9').localeCompare(b.item.detail?.priority ?? 'p9') || a.index - b.index).map(entry => entry.item);
 }
 
 /** A note anchor target split into its parts; a target of another kind (symbol, commit, glob, report) is kept whole. */
