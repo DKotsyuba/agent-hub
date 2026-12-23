@@ -16,7 +16,7 @@ Tests and screenshots are evidence about the code under test. They are never liv
 
 ## What is tested
 
-- The Linux CI gate (`.github/workflows/ci.yml`) runs type checks, contract, server, terminal and observer tests, the release build and the archive smoke on x86-64.
+- The Linux CI gate (`.github/workflows/ci.yml`) runs type checks, contract, server, terminal and observer tests, the release build and the archive smoke on x86-64. It also runs `scripts/check-bridge-only.sh`, which refuses tracked code that writes text into an agent session without Agent Bridge.
 - Unit and contract suites cover the quota snapshot and pace views, pool inventory, chat and completion records, session history, initial task and exports, memory notes, documents, duplicates, settings and the absence of the retired migration route, statistics, processes, disk tree, Docker inventory and actions, and every action guard.
 - Docker actions are checked for never sending a forced call.
 

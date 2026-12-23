@@ -93,6 +93,9 @@ jobs:
           npm run test:contract
           npm test --workspace agent-hub-server
 
+      - name: Check Agent Bridge delivery boundary
+        run: sh scripts/check-bridge-only.sh
+
       - name: Check and build the native observer
         run: |
           manifest=server/observer/Cargo.toml
