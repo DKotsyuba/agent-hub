@@ -4,6 +4,14 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Manage the domains each Agent Secrets key can be sent to, and whether request bodies and WebSocket messages are included. The list marks keys that have no domain, and usage history shows the domain, repeat count and reason for a refusal. These need the Agent Secrets version with the marker proxy; with 0.1.4 the page works as before. Install this Hub release before upgrading Agent Secrets, because earlier Hub releases reject the new replies.
+
+### Changed
+
+- Describe the new Agent Secrets model, in which a process receives a placeholder instead of the value.
+
 ## [0.4.57] - 2026-12-17
 
 ### Removed

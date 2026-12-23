@@ -85,7 +85,7 @@ export async function prepareSecretsFrame(config: SecretsConfig, input: SecretsR
       case 'vault_keys': case 'vault_add': case 'vault_remove': case 'vault_recovery': case 'vault_logout': case 'vault_lock':
         wire = { ...input, session: proof };
         break;
-      case 'list': case 'audit': case 'put': case 'rotate': case 'grant': case 'revoke': {
+      case 'list': case 'audit': case 'put': case 'rotate': case 'grant': case 'domains': case 'revoke': {
         // Both credentials have the same shape. A missing file must still allow the daemon to verify a session.
         const session = await checkLegacyToken(config, proof) === null ? null : proof;
         const request = input.op === 'put' ? { ...input, mode: 'trusted' } : input;

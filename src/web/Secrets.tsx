@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Link, useWebText } from './ui';
 import {
   type SecretAudit, type SecretMetadata, type SecretMutation, SecretsError,
-  isHex32, secretName, sendSecret, secretGrants, validSecretValue,
+  isHex32, secretName, sendSecret, secretDomains, secretGrants, validSecretValue, domainSupport, type DomainProblem,
 } from './secrets-client';
 import { forgetSecretsTabToken, readSecretsTabToken, rememberSecretsTabToken, revalidateSecretsTab, verifySecretsTabToken } from './secrets-session';
 import { VaultAccess, VaultLock, VaultUnlock, type VaultFailure, type VaultRun } from './SecretsVault';
@@ -37,7 +37,16 @@ const errors: Record<VaultFailure, string> = {
 /** Localized operation names. Other producer strings stay out of the audit table. */
 const auditOps: ReadonlyMap<string, string> = new Map([
   ['list', 'List'], ['audit', 'Audit'], ['put', 'Create'], ['rotate', 'Rotate'], ['grant', 'Grant'],
-  ['revoke', 'Revoke'], ['request', 'Legacy HTTPS request'], ['env', 'Export to CLI'],
+  ['domains', 'Domains'], ['use', 'Use'], ['revoke', 'Revoke'], ['request', 'Legacy HTTPS request'], ['env', 'Export to CLI'],
+]);
+
+/** Readable refusal codes. An unknown code is never echoed. */
+const auditReasons: ReadonlyMap<string, string> = new Map([
+  ['domain_not_allowed', 'The domain is not allowed for this key.'],
+  ['body_not_allowed', 'Request bodies and WebSocket messages are not allowed for this key.'],
+  ['forbidden', 'Access was denied.'], ['expired', 'The secret has expired.'], ['not_found', 'The secret does not exist.'],
+  ['conflict', 'The name already exists or the secret changed. Refresh the list.'],
+  ['invalid_request', 'The request was invalid.'], ['unavailable', 'Agent Secrets was unavailable.'],
 ]);
 
 /** Dobi UID shortcuts are explicit additions to the manually entered grants. */
@@ -63,12 +72,14 @@ function Field({ title, children, hint }: { title: string; children: ReactElemen
 }
 
 /** Writes manual and opt-in grant fields without treating project metadata as authorization. */
-function GrantFields({ initial }: { initial: readonly number[] }) {
+function GrantFields({ initial, domains }: { initial: readonly number[]; domains: boolean }) {
   const { label } = useWebText();
   return <fieldset className="secrets-form">
     <legend>{label('Unix UID grants')}</legend>
     <p className="secrets-note">{label('A Unix UID grants access across all projects that share it. The project field is for organization only.')}</p>
-    <Field title={label('Numeric UIDs')} hint={label('Separate UIDs with commas or spaces. Leave empty for owner-only access.')}>
+    <Field title={label('Numeric UIDs')} hint={label(domains
+      ? 'Separate UIDs with commas or spaces. With passkey access, only listed UIDs can use the key, and an empty list allows none.'
+      : 'Separate UIDs with commas or spaces. Leave empty for owner-only access.')}>
       <Input name="uids" defaultValue={initial.join(', ')} autoComplete="off" spellCheck={false} />
     </Field>
     <fieldset className="secrets-uids">
@@ -78,50 +89,89 @@ function GrantFields({ initial }: { initial: readonly number[] }) {
   </fieldset>;
 }
 
-/** Form for one explicit trusted create, rotation, grant change or revocation. */
-function SecretForm({ action, item, onSubmit }: {
+/** Host list and body switch shared by create and domain editing. Hosts are never rewritten for the owner. */
+function DomainFields({ item }: { item?: SecretMetadata }) {
+  const { label } = useWebText();
+  const noteId = useId();
+  return <fieldset className="secrets-form">
+    <legend>{label('Allowed domains')}</legend>
+    <Field title={label('Host names')} hint={label('One exact host per line, such as api.example.com. Add or delete lines; up to 32. A key without domains cannot be used.')}>
+      <textarea className="secrets-domains" name="domains" rows={4} defaultValue={item?.domains?.join('\n') ?? ''}
+        autoComplete="off" spellCheck={false} autoCorrect="off" autoCapitalize="none" />
+    </Field>
+    <label className="secrets-switch">
+      <input type="checkbox" role="switch" name="body" defaultChecked={item?.body ?? false} aria-describedby={noteId} />
+      {label('Request bodies and WebSocket messages')}
+    </label>
+    <small id={noteId} className="web-muted">{label('When on, the value can also be inserted into request bodies and into WebSocket messages sent to these domains, not only into the address and headers.')}</small>
+  </fieldset>;
+}
+
+/** A rejected submit: the message, the field to focus and, for hosts, the offending entry. */
+type FormProblem = DomainProblem & { field: 'value' | 'uids' | 'expiry' | 'domains' };
+
+/** Validates one submitted form and builds its single request. Create omits destination fields left at their defaults. */
+export function secretSubmission(action: SecretMutation['op'], item: SecretMetadata | undefined, fields: FormData, value: string):
+  { request: SecretMutation } | { problem: FormProblem } | null {
+  const grants = secretGrants(String(fields.get('uids') ?? ''), fields.getAll('known_uid').map(Number));
+  const hosts = secretDomains(String(fields.get('domains') ?? ''));
+  const body = fields.get('body') !== null;
+  if ((action === 'put' || action === 'rotate') && !validSecretValue(value)) {
+    return { problem: { field: 'value', message: 'Enter a value of up to 8192 UTF-8 bytes without control characters.' } };
+  }
+  if ((action === 'put' || action === 'grant') && grants === null) {
+    return { problem: { field: 'uids', message: 'Enter up to 64 valid numeric Unix UIDs.' } };
+  }
+  if ((action === 'put' || action === 'domains') && 'problem' in hosts) {
+    return { problem: { field: 'domains', ...hosts.problem } };
+  }
+  const domains = 'domains' in hosts ? hosts.domains : [];
+  if (action === 'put' && grants !== null) {
+    const expiry = String(fields.get('expiry') ?? '');
+    const expiresAt = expiry ? Math.floor(new Date(expiry).getTime() / 1000) : null;
+    if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000)) {
+      return { problem: { field: 'expiry', message: 'Enter a valid future expiry date.' } };
+    }
+    return { request: { op: action, name: String(fields.get('name')), value, mode: 'trusted',
+      description: String(fields.get('description')), project: String(fields.get('project')) || null, uids: grants,
+      expires_at: expiresAt, ...(domains.length > 0 && { domains }), ...(body && { body }) } };
+  }
+  if (!item) return null;
+  const target = { name: item.name, revision: item.revision };
+  if (action === 'rotate') return { request: { op: action, ...target, value } };
+  if (action === 'grant' && grants !== null) return { request: { op: action, ...target, uids: grants } };
+  if (action === 'domains') return { request: { op: action, ...target, domains, body } };
+  return action === 'revoke' ? { request: { op: action, ...target } } : null;
+}
+
+/** Button and submit captions for each action. */
+const actionTitles: Record<SecretMutation['op'], readonly [open: string, submit: string]> = {
+  put: ['Create secret', 'Create secret'], rotate: ['Rotate value', 'Rotate value'], grant: ['Edit UID grants', 'Save grants'],
+  domains: ['Edit domains', 'Save domains'], revoke: ['Revoke secret', 'Revoke secret'],
+};
+
+/** Form for one explicit trusted create, rotation, grant or domain change, or revocation. */
+export function SecretForm({ action, item, domains, onSubmit }: {
   action: SecretMutation['op'];
   item?: SecretMetadata;
+  /** The producer has shown that it accepts allowed domains. */
+  domains: boolean;
   onSubmit: (request: SecretMutation) => void;
 }) {
   const { label } = useWebText();
-  const [error, setError] = useState('');
+  const [problem, setProblem] = useState<FormProblem | null>(null);
   const password = useRef<HTMLInputElement>(null);
-  const title = action === 'put' ? 'Create secret' : action === 'rotate' ? 'Rotate value' : action === 'grant' ? 'Save grants' : 'Revoke secret';
 
   /** Validates one submit and hands off a request at most once. */
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = takePassword(password.current);
-    const fields = new FormData(event.currentTarget);
-    const grants = secretGrants(String(fields.get('uids') ?? ''), fields.getAll('known_uid').map(Number));
-    if ((action === 'put' || action === 'rotate') && !validSecretValue(value)) {
-      setError('Enter a value of up to 8192 UTF-8 bytes without control characters.');
-      password.current?.focus();
-      return;
-    }
-    if ((action === 'put' || action === 'grant') && grants === null) {
-      setError('Enter up to 64 valid numeric Unix UIDs.');
-      event.currentTarget.querySelector<HTMLInputElement>('[name=uids]')?.focus();
-      return;
-    }
-    if (action === 'put' && grants !== null) {
-      const expiry = String(fields.get('expiry') ?? '');
-      const expiresAt = expiry ? Math.floor(new Date(expiry).getTime() / 1000) : null;
-      if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000)) {
-        setError('Enter a valid future expiry date.');
-        event.currentTarget.querySelector<HTMLInputElement>('[name=expiry]')?.focus();
-        return;
-      }
-      onSubmit({ op: action, name: String(fields.get('name')), value, mode: 'trusted',
-        description: String(fields.get('description')), project: String(fields.get('project')) || null, uids: grants,
-        expires_at: expiresAt });
-    } else if (item) {
-      const target = { name: item.name, revision: item.revision };
-      if (action === 'rotate') onSubmit({ op: action, ...target, value });
-      if (action === 'grant' && grants !== null) onSubmit({ op: action, ...target, uids: grants });
-      if (action === 'revoke') onSubmit({ op: action, ...target });
-    }
+    const result = secretSubmission(action, item, new FormData(event.currentTarget), takePassword(password.current));
+    if (!result) return;
+    if ('request' in result) return onSubmit(result.request);
+    setProblem(result.problem);
+    const { field } = result.problem;
+    if (field === 'value') password.current?.focus();
+    else event.currentTarget.querySelector<HTMLElement>('[name=' + field + ']')?.focus();
   }
 
   return <form className="secrets-form" autoComplete="off" onSubmit={submit}>
@@ -136,38 +186,43 @@ function SecretForm({ action, item, onSubmit }: {
       <Field title={label('Expires (local time, optional)')}><Input name="expiry" type="datetime-local" /></Field>
     </>}
     {(action === 'put' || action === 'grant') && <p className="secrets-note">
-      {label('The CLI passes the actual secret value to the process it starts. Grant access only to Unix users you trust with the value. Exact-value masking in stdout and stderr only helps prevent accidental disclosure.')}
+      {label('With an Agent Secrets version that supports allowed domains, a process never receives the value: it gets a placeholder, and Agent Secrets inserts the value only into HTTPS and wss requests to the allowed domains. Older versions do not give this protection. Grant access only to Unix users you trust to use the key.')}
     </p>}
-    {(action === 'put' || action === 'grant') && <GrantFields initial={item?.uids ?? []} />}
+    {(action === 'put' || action === 'grant') && <GrantFields initial={item?.uids ?? []} domains={domains || item?.domains !== undefined} />}
+    {(action === 'domains' || action === 'put' && domains) && <DomainFields item={item} />}
     {(action === 'put' || action === 'rotate') && <Field title={label(action === 'put' ? 'Secret value' : 'New secret value')}>
       <Input ref={password} {...passwordProps} maxLength={8192} />
     </Field>}
-    {error && <p className="web-warning" role="alert">{label(error)}</p>}
+    {problem && <div className="web-warning" role="alert">
+      <p>{problem.entry !== undefined && <><code>{problem.entry}</code>{': '}</>}{label(problem.message)}</p>
+      {problem.suggestion && <p>{label('Enter this instead:')} <code>{problem.suggestion}</code></p>}
+    </div>}
     <div className="secrets-actions">
       <DialogClose asChild><Button type="button" variant="outline">{label('Cancel')}</Button></DialogClose>
-      <Button type="submit" variant={action === 'revoke' ? 'destructive' : 'default'}>{label(title)}</Button>
+      <Button type="submit" variant={action === 'revoke' ? 'destructive' : 'default'}>{label(actionTitles[action][1])}</Button>
     </div>
   </form>;
 }
 
 /** Confines password inputs to a mounted dialog and closes it as soon as a submit is accepted. */
-function SecretAction({ action, item, disabled, mutate }: {
-  action: SecretMutation['op']; item?: SecretMetadata; disabled: boolean; mutate: (request: SecretMutation) => boolean;
+function SecretAction({ action, item, domains = false, disabled, mutate }: {
+  action: SecretMutation['op']; item?: SecretMetadata; domains?: boolean; disabled: boolean;
+  mutate: (request: SecretMutation) => boolean;
 }) {
   const { label } = useWebText();
   const [open, setOpen] = useState(false);
-  const titles = { put: 'Create secret', rotate: 'Rotate value', grant: 'Edit UID grants', revoke: 'Revoke secret' };
+  const title = actionTitles[action][0];
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button type="button" disabled={disabled} variant={action === 'put' ? 'default' : 'outline'}>
-      {action === 'put' && <Plus size={16} aria-hidden="true" />}{label(titles[action])}
+      {action === 'put' && <Plus size={16} aria-hidden="true" />}{label(title)}
     </Button></DialogTrigger>
     <DialogContent className="secrets-dialog" showCloseButton={false}>
-      <DialogTitle>{label(titles[action])}{item && <> · <code>{item.name}</code></>}</DialogTitle>
-      <DialogDescription className={action === 'put' || action === 'grant' ? 'sr-only' : undefined}>
+      <DialogTitle>{label(title)}{item && <> · <code>{item.name}</code></>}</DialogTitle>
+      <DialogDescription className={action === 'put' || action === 'grant' || action === 'domains' ? 'sr-only' : undefined}>
         {label(action === 'revoke' ? 'The secret and its grants will be removed immediately. This action cannot be undone.'
-          : action === 'rotate' ? 'The new value replaces the current one immediately.' : titles[action])}
+          : action === 'rotate' ? 'The new value replaces the current one immediately.' : title)}
       </DialogDescription>
-      {open && <SecretForm action={action} item={item} onSubmit={request => {
+      {open && <SecretForm action={action} item={item} domains={domains} onSubmit={request => {
         if (mutate(request)) setOpen(false);
       }} />}
     </DialogContent>
@@ -191,12 +246,20 @@ export function SecretDetail({ item, busy, needsRefresh, refresh, mutate, back }
       <div><dt>{label('Expires')}</dt><dd>{item.expires_at === null ? label('No expiry') : <>
         {clock(item.expires_at * 1000)} {item.expires_at * 1000 <= Date.now() && <span className="web-caution">· {label('Expired')}</span>}
       </>}</dd></div>
-      <div><dt>{label('Unix UID grants')}</dt><dd>{item.uids.join(', ') || label('Owner only')}</dd></div>
+      <div><dt>{label('Unix UID grants')}</dt><dd>{item.uids.join(', ') || label(item.domains ? 'None' : 'Owner only')}</dd></div>
+      {!legacyProtected && item.domains && <>
+        <div><dt>{label('Allowed domains')}</dt><dd>{item.domains.length
+          ? <ul className="secrets-hosts">{item.domains.map(host => <li key={host}><code>{host}</code></li>)}</ul>
+          : label('None')}</dd></div>
+        <div><dt>{label('Request bodies and WebSocket messages')}</dt><dd>{label(item.body ? 'Allowed' : 'Not allowed')}</dd></div>
+      </>}
     </dl>
+    {!legacyProtected && item.domains?.length === 0 && <p className="web-caution">{label('This key cannot be used until you add a domain.')}</p>}
     <div className="secrets-actions">
       {!legacyProtected && <>
         <SecretAction action="rotate" item={item} disabled={busy || needsRefresh} mutate={mutate} />
         <SecretAction action="grant" item={item} disabled={busy || needsRefresh} mutate={mutate} />
+        {item.domains && <SecretAction action="domains" item={item} disabled={busy || needsRefresh} mutate={mutate} />}
       </>}
       <SecretAction action="revoke" item={item} disabled={busy || needsRefresh} mutate={mutate} />
       {needsRefresh && <Button type="button" variant="outline" disabled={busy} onClick={refresh}>{label('Refresh list')}</Button>}
@@ -205,14 +268,16 @@ export function SecretDetail({ item, busy, needsRefresh, refresh, mutate, back }
 }
 
 /** Renders newest-first usage history with only allowed metadata. */
-function AuditHistory({ rows }: { rows: SecretAudit[] }) {
+export function AuditHistory({ rows }: { rows: SecretAudit[] }) {
   const { label, clock } = useWebText();
   if (!rows.length) return <p className="web-muted">{label('No usage recorded.')}</p>;
   return <ul className="secrets-audit" aria-label={label('Usage history')}>
-    {rows.map(({ at, uid, op, name, ok }, index) => <li key={index}>
-      <div><strong>{label(auditOps.get(op) ?? 'Other')}</strong>{name && <> · <code>{name}</code></>}</div>
+    {rows.map(({ at, uid, op, name, ok, domain, reason, count }, index) => <li key={index}>
+      <div><strong>{label(auditOps.get(op) ?? 'Other')}</strong>{name && <> · <code>{name}</code></>}{domain && <> → <code>{domain}</code></>}</div>
       <span className="web-muted">{clock(at * 1000)} · UID {uid}</span>
-      <span className={ok ? 'web-muted' : 'web-caution'}>{label(ok ? 'Succeeded' : 'Denied or failed')}</span>
+      {count !== undefined && count > 1 && <span className="web-muted">{label('Repeats')}: {count}</span>}
+      <span className={ok ? 'web-muted' : 'web-caution'}>{label(ok ? 'Succeeded' : 'Denied or failed')}
+        {reason && <>: {label(auditReasons.get(reason) ?? 'Unrecognized reason.')}</>}</span>
     </li>)}
   </ul>;
 }
@@ -284,9 +349,16 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   const [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [domains, setDomains] = useState(false);
   const selected = query.get('name');
   const historyView = query.get('view') === 'audit';
   const item = !historyView && rows?.find(row => row.name === selected);
+
+  /** Stores a fresh inventory and what it shows about the producer. */
+  function showRows(list: SecretMetadata[]) {
+    setRows(list);
+    setDomains(previous => domainSupport(list, previous));
+  }
 
   /** Aborts an idle visibility read before user work starts or the page exits. */
   function cancelVisibilityCheck() {
@@ -309,6 +381,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     takePassword(password.current);
     setRows(null);
     setAudit(null);
+    setDomains(false);
     setBusy(false);
     setVisibilityFailed(false);
     setSaved(false);
@@ -430,7 +503,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
     if (list === null) return;
     proof.current = token;
     focusUnlock.current = focus && (!selected || historyView);
-    setRows(list);
+    showRows(list);
     setUnlocked(true);
   }
 
@@ -580,7 +653,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       } else {
         const list = await sendSecret(proof.current, { op: 'list' }, signal);
         if (signal.aborted) return;
-        setRows(list);
+        showRows(list);
         setNeedsRefresh(false);
         setUncertain(false);
       }
@@ -590,7 +663,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
   /** Checks the current target before submitting, then refreshes revisions on success. */
   function mutate(request: SecretMutation): boolean {
     if (!proof.current || needsRefresh) return false;
-    if ((request.op === 'rotate' || request.op === 'grant') && !rows?.some(row =>
+    if ((request.op === 'rotate' || request.op === 'grant' || request.op === 'domains') && !rows?.some(row =>
       row.name === request.name && row.revision === request.revision && row.mode === 'trusted')) return false;
     let applied = false;
     return run(async signal => {
@@ -605,7 +678,7 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
       if (request.op === 'revoke') setRows(list => list?.filter(row => row.name !== request.name) ?? null);
       const list = await sendSecret(proof.current, { op: 'list' }, signal);
       if (signal.aborted) return;
-      setRows(list);
+      showRows(list);
       setNeedsRefresh(false);
     }, code => {
       if (applied) return;
@@ -670,13 +743,16 @@ function SecretsSession({ query, back }: { query: URLSearchParams; back: () => v
         <section className="secrets-card secrets-list" aria-labelledby="secrets-list-title">
           <div className="secrets-card-heading"><h2 id="secrets-list-title">{label('Stored secrets')}</h2></div>
           <div className="secrets-actions">
-            <SecretAction action="put" disabled={busy || needsRefresh} mutate={mutate} />
+            <SecretAction action="put" domains={domains} disabled={busy || needsRefresh} mutate={mutate} />
             <Button type="button" variant="outline" disabled={busy} onClick={() => refresh(false)}><RefreshCw size={16} aria-hidden="true" />{label('Refresh list')}</Button>
           </div>
           {rows?.length ? <ul>
             {rows.map(row => <li key={row.name}><Link className="secrets-row" data-focus-key={'secrets:' + row.name}
               aria-current={selected === row.name ? 'page' : undefined} href={'/secrets?name=' + row.name}>
-              <span><code>{row.name}</code><small>{row.mode === 'protected' && <>{label('Disabled')} · </>}{row.project ?? label('Global')}</small></span>
+              <span><code>{row.name}</code><small>{row.mode === 'protected' && <>{label('Disabled')} · </>}{row.project ?? label('Global')}</small>
+                {row.mode === 'trusted' && row.domains && <small className={row.domains.length ? undefined : 'web-caution'}>
+                  {row.domains.length ? row.domains.join(', ') : label('No domains: unusable until one is added')}
+                </small>}</span>
               <ChevronRight size={16} aria-hidden="true" />
             </Link></li>)}
           </ul> : <p className="web-muted">{label('No secrets stored.')}</p>}

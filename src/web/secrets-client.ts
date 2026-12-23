@@ -1,4 +1,5 @@
 /** Browser-only owner protocol for the Secrets endpoint. */
+import { SECRETS_DOMAIN_LIMIT, isSecretsDomain } from '@agent-hub/domain';
 
 /** Owner inventory metadata without endpoint fields. Timestamps are Unix seconds. */
 export type SecretMetadata = {
@@ -9,16 +10,24 @@ export type SecretMetadata = {
   uids: number[];
   expires_at: number | null;
   revision: number;
+  /** Allowed hosts and body substitution. Both are absent when the producer predates allowed domains. */
+  domains?: string[];
+  body?: boolean;
 };
 
 /** A usage record contains no request or response content. */
-export type SecretAudit = { at: number; uid: number; op: string; name: string | null; ok: boolean };
+export type SecretAudit = {
+  at: number; uid: number; op: string; name: string | null; ok: boolean;
+  /** Use records add the destination, a refusal code and the number of identical records it stands for. */
+  domain?: string; reason?: string; count?: number;
+};
 
 /** Operations that may alter secret state after an explicit submit. */
 export type SecretMutation =
   | ({ op: 'put'; value: string; mode: 'trusted' } & Omit<SecretMetadata, 'mode' | 'revision'>)
   | { op: 'rotate'; name: string; revision: number; value: string }
   | { op: 'grant'; name: string; revision: number; uids: number[] }
+  | { op: 'domains'; name: string; revision: number; domains: string[]; body: boolean }
   | { op: 'revoke'; name: string; revision: number };
 
 /** The browser has no wire type for invoking or exporting a secret. */
@@ -71,27 +80,81 @@ function unixSeconds(value: unknown): value is number {
   return unsigned(value, 8_640_000_000_000);
 }
 
+/** Checks required fields and refuses anything beyond them and the listed optional ones. */
+function fieldsWithin(value: unknown, required: string, optional: string): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const present = optional.split(' ').filter(key => Object.hasOwn(value, key));
+  return record(value, [required, ...present].join(' '));
+}
+
+/** A bounded list of unique exact host names. */
+function domainList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= SECRETS_DOMAIN_LIMIT && new Set(value).size === value.length
+    && value.every(host => typeof host === 'string' && isSecretsDomain(host));
+}
+
 /** Validates inventory metadata and discards legacy endpoint fields before it enters view state. */
 function metadata(value: unknown): SecretMetadata | null {
-  const fields = 'name description project mode uids expires_at revision';
-  if (!(record(value, fields) || record(value, fields + ' url') || record(value, fields + ' method')
-    || record(value, fields + ' url method'))) return null;
-  const { name, description, project, mode, uids, expires_at, revision, url, method } = value;
+  if (!fieldsWithin(value, 'name description project mode uids expires_at revision', 'url method domains body')) return null;
+  const { name, description, project, mode, uids, expires_at, revision, url, method, domains, body } = value;
+  const destinations = Object.hasOwn(value, 'domains');
   if (typeof name !== 'string' || !secretName.test(name)
     || typeof description !== 'string' || project !== null && typeof project !== 'string'
     || mode !== 'trusted' && mode !== 'protected'
     || url != null && (mode !== 'protected' || typeof url !== 'string')
     || method != null && (mode !== 'protected' || method !== 'POST' && method !== 'GET')
     || !Array.isArray(uids) || uids.length > 64 || !uids.every(uid)
-    || expires_at !== null && !unixSeconds(expires_at) || !unsigned(revision)) return null;
-  return { name, description, project, mode, uids, expires_at, revision };
+    || expires_at !== null && !unixSeconds(expires_at) || !unsigned(revision)
+    || destinations !== Object.hasOwn(value, 'body')
+    || destinations && (!domainList(domains) || typeof body !== 'boolean')) return null;
+  return { name, description, project, mode, uids, expires_at, revision,
+    ...(destinations && { domains: domains as string[], body: body as boolean }) };
 }
 
 /** Checks a usage record before allowing it into view state. */
 function audit(value: unknown): value is SecretAudit {
-  return record(value, 'at uid op name ok') && unixSeconds(value.at) && uid(value.uid)
+  return fieldsWithin(value, 'at uid op name ok', 'domain reason count') && unixSeconds(value.at) && uid(value.uid)
     && typeof value.op === 'string' && (value.name === null || typeof value.name === 'string' && secretName.test(value.name))
-    && typeof value.ok === 'boolean';
+    && typeof value.ok === 'boolean'
+    && (value.domain === undefined || typeof value.domain === 'string' && isSecretsDomain(value.domain))
+    && (value.reason === undefined || typeof value.reason === 'string' && /^[a-z][a-z_]{0,63}$/.test(value.reason))
+    && (value.count === undefined || unsigned(value.count));
+}
+
+/** Whether the producer accepts allowed domains. An empty inventory reveals nothing, so the last answer stands. */
+export function domainSupport(rows: readonly SecretMetadata[], previous: boolean): boolean {
+  return rows.length ? rows.every(row => row.domains !== undefined) : previous;
+}
+
+/** One reason the entered hosts cannot be saved, with the offending entry and its usable host name. */
+export type DomainProblem = { message: string; entry?: string; suggestion?: string };
+
+/** Explains why one entry is not an exact host name. */
+function domainProblem(entry: string): DomainProblem {
+  const bare = entry.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0].replace(/^.*@/, '').replace(/:\d*$/, '')
+    .replace(/\.$/, '').toLowerCase();
+  const message = /^\[|:[^/]*:|^(?:[a-z]+:\/\/)?\d+(?:\.\d+){3}(?::|\/|$)/i.test(entry) ? 'IP addresses are not allowed. Enter a host name.'
+    : entry.includes('*') ? 'Wildcards are not allowed. Add each host separately.'
+    : entry.includes('://') ? 'Enter only the host name, without a scheme or path.'
+    : /[/?#@]/.test(entry) ? 'Enter only the host name, without a path or user name.'
+    : entry.includes(':') ? 'Enter only the host name, without a port.'
+    : /[^\x21-\x7e]/.test(entry) ? 'Use the punycode (xn--) form of an international host name.'
+    : entry !== entry.toLowerCase() ? 'Use lowercase letters only.'
+    : entry.endsWith('.') ? 'Remove the final dot.'
+    : !entry.includes('.') ? 'A host name needs at least one dot, as in api.example.com.'
+    : 'This is not a valid host name.';
+  return { message, entry, ...(bare !== entry && isSecretsDomain(bare) && { suggestion: bare }) };
+}
+
+/** Parses hosts separated by lines, spaces or commas. Reports the first problem and changes no entry. */
+export function secretDomains(text: string): { domains: string[] } | { problem: DomainProblem } {
+  const domains = text.split(/[\s,]+/).filter(Boolean);
+  const invalid = domains.find(entry => !isSecretsDomain(entry));
+  if (invalid !== undefined) return { problem: domainProblem(invalid) };
+  const repeated = domains.find((entry, index) => domains.indexOf(entry) !== index);
+  if (repeated !== undefined) return { problem: { message: 'This host is listed twice.', entry: repeated } };
+  if (domains.length > SECRETS_DOMAIN_LIMIT) return { problem: { message: 'Enter at most 32 hosts.' } };
+  return { domains };
 }
 
 /** Parses separated decimal UIDs and merges opt-in choices without duplicates. */
@@ -116,7 +179,7 @@ export function sendSecret(token: string, request: SecretMutation, signal: Abort
 /** Sends one guarded same-origin request, treating any 401 or 403 as an access refusal. */
 export async function sendSecret(token: string, request: OwnerRequest, signal: AbortSignal) {
   if (!isHex32(token)) throw new SecretsError('unauthorized');
-  if (!['list', 'audit', 'put', 'rotate', 'grant', 'revoke'].includes(request.op)) throw new SecretsError('invalid_request');
+  if (!['list', 'audit', 'put', 'rotate', 'grant', 'domains', 'revoke'].includes(request.op)) throw new SecretsError('invalid_request');
   const data = await postSecrets(request, token, signal);
   if (request.op === 'list') {
     if (Array.isArray(data)) {

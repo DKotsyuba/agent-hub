@@ -13,6 +13,7 @@ export * from './events.ts';
 export * from './observations.ts';
 export * from './pools.ts';
 export * from './routes.ts';
+export * from './secrets-domains.ts';
 export * from './sessions.ts';
 export * from './redeem.ts';
 export * from './priority.ts';

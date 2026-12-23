@@ -251,7 +251,7 @@ test('onboarding rejects forged producer replies and echoed proofs', async () =>
   } finally { await api.http.close(); await resident.close(); }
 });
 
-test('the listener wraps all six owner operations for legacy and session access and only returns redacted metadata', async () => {
+test('the listener wraps all owner operations for legacy and session access and only returns redacted metadata', async () => {
   const resident = await fixture();
   const api = handler(resident.config);
   const socket = join(resident.directory, 'h');
@@ -434,5 +434,73 @@ test('malformed, overlong and unknown producer frames cannot disclose data or tr
     await refused(await api.send({ op: 'rotate', name: METADATA.name, revision: 1, value: SECRET }), 503, 'unavailable');
     assert.equal(resident.requests.length, badReplies.length + 6);
     assert.equal(resident.connections(), resident.requests.length);
+  } finally { await api.http.close(); await resident.close(); }
+});
+
+test('a producer with allowed domains keeps the new fields and receives the domain operation once', async () => {
+  const resident = await fixture();
+  const api = handler(resident.config);
+  const row = { ...METADATA, mode: 'trusted', revision: 4, url: null, method: null, domains: ['api.example.test'], body: true };
+  const audit = [
+    { at: 3, uid: 7, op: 'use', name: METADATA.name, ok: false, domain: 'other.example.test', reason: 'domain_not_allowed', count: 12 },
+    { at: 2, uid: 7, op: 'domains', name: METADATA.name, ok: true },
+    { at: 1, uid: 7, op: 'env', name: null, ok: false },
+  ];
+  const domains = { op: 'domains', name: METADATA.name, revision: 4, domains: ['api.example.test', 'ws.example.test'], body: false };
+  const put = { op: 'put', ...METADATA, value: SECRET };
+  const ops = [LIST, { op: 'audit' }, domains, put, { ...put, domains: ['api.example.test'] }, { ...put, body: true }];
+  resident.respondWith(({ request }) => {
+    const { op, name } = request as { op: string; name?: string };
+    return JSON.stringify({ ok: true, data: op === 'list' ? [row] : op === 'audit' ? audit : { name } }) + '\n';
+  });
+  const log = console.error;
+  console.error = () => {};
+  try {
+    for (const request of ops) {
+      const response = await api.send(request);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.deepEqual(API_RESPONSES.secrets(result), result);
+      if (request === LIST) assert.deepEqual(result.data, [row]);
+      else if (request.op === 'audit') assert.deepEqual(result.data, audit);
+    }
+    // Create forwards destination fields only when the request carries them.
+    assert.deepEqual(resident.requests, ops.map(request => ({
+      op: 'hub', session: null, request: request.op === 'put' ? { ...request, mode: 'trusted' } : request,
+    })));
+    resident.respondWith(() => '{"ok":true,"data":{"name":"DIFFERENT"}}\n');
+    await refused(await api.send(domains), 503, 'unavailable');
+    assert.equal(resident.connections(), ops.length + 1);
+  } finally { console.error = log; await api.http.close(); await resident.close(); }
+});
+
+test('domain requests and replies outside the contract are refused', async () => {
+  const resident = await fixture();
+  const api = handler(resident.config);
+  const domains = { op: 'domains', name: METADATA.name, revision: 1, domains: ['a.example'], body: false };
+  try {
+    for (const body of [
+      { ...domains, uids: [] }, { ...domains, body: undefined }, { ...domains, domains: undefined },
+      { ...domains, body: null }, { ...domains, domains: ['A.example'] }, { ...domains, domains: ['*.example.com'] },
+      { ...domains, domains: ['https://a.example'] }, { ...domains, domains: ['127.0.0.1'] },
+      { ...domains, domains: ['a.example', 'a.example'] },
+      { ...domains, domains: Array.from({ length: 33 }, (_, i) => `h${i}.example`) },
+      { op: 'put', ...METADATA, value: SECRET, domains: ['localhost'] },
+      { op: 'grant', name: METADATA.name, revision: 1, uids: [], domains: [] },
+    ]) await refused(await api.send(body), 400, 'invalid_request');
+    assert.equal(resident.connections(), 0);
+    const row = { ...METADATA, mode: 'trusted', revision: 1 };
+    const record = { at: 1, uid: 2, op: 'use', name: null, ok: true };
+    const replies: [object, unknown][] = [
+      [LIST, [{ ...row, domains: [] }]], [LIST, [{ ...row, body: false }]],
+      [LIST, [{ ...row, domains: ['A.example'], body: false }]], [LIST, [{ ...row, domains: [], body: false, value: SECRET }]],
+      [{ op: 'audit' }, [{ ...record, value: SECRET }]], [{ op: 'audit' }, [{ ...record, reason: 'free text ' + SECRET }]],
+      [{ op: 'audit' }, [{ ...record, domain: 'a.example/path' }]], [{ op: 'audit' }, [{ ...record, count: -1 }]],
+    ];
+    for (const [body, data] of replies) {
+      resident.respondWith(() => JSON.stringify({ ok: true, data }) + '\n');
+      await refused(await api.send(body), 503, 'unavailable');
+    }
+    assert.equal(resident.connections(), replies.length);
   } finally { await api.http.close(); await resident.close(); }
 });

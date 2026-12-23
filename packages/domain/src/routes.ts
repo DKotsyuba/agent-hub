@@ -14,6 +14,7 @@ import { processBoundary, processId, processSourceId, sessionProcesses, sessionP
 import { sessionSubagents, subagentId } from './subagents.ts';
 import { SYSTEM_LIMITS, systemDirection, systemFilter, systemSnapshot, systemSort } from './system.ts';
 import { type Decoded, type Decoder, array, bool, count, invalid, matching, nullable, object, oneOf, optional, tagged, text } from './schema.ts';
+import { SECRETS_DOMAIN_LIMIT, isSecretsDomain } from './secrets-domains.ts';
 
 /** Process readiness and fixture/live mode are independent of source availability. */
 export const health = object({ ready: oneOf(true, false), apiVersion: oneOf(API_VERSION), release: text, mode: oneOf('live', 'fixture') });
@@ -97,8 +98,18 @@ const secretsShared = {
   uids: secretsUids, expires_at: nullable(count),
 };
 
+/** Accepts the producer's bounded list of unique exact host names. */
+const secretsDomains: Decoder<string[]> = (value, path = '$') => {
+  if (!Array.isArray(value) || value.length > SECRETS_DOMAIN_LIMIT) return invalid(path, 'up to 32 host names');
+  const hosts = array(text)(value, path);
+  return hosts.every(isSecretsDomain) && new Set(hosts).size === hosts.length ? hosts : invalid(path, 'unique host names');
+};
+
+/** Destination fields are absent from producers that predate allowed domains. */
+const secretsDestinations = { domains: optional(secretsDomains), body: optional(bool) };
+
 const secretsListRow = secretsObject({
-  ...secretsShared, mode: oneOf('trusted', 'protected'), revision: count,
+  ...secretsShared, ...secretsDestinations, mode: oneOf('trusted', 'protected'), revision: count,
   url: optional(nullable(legacySecretsUrl)), method: optional(oneOf('GET', 'POST', null)),
 });
 
@@ -108,6 +119,7 @@ function secretsMetadata(value: unknown, path = '$') {
   if ((url != null || method != null) && (row.mode !== 'protected' || url == null || method == null)) {
     return invalid(path, 'legacy protected destination pair');
   }
+  if ((row.domains === undefined) !== (row.body === undefined)) return invalid(path, 'domains and body together');
   return { ...row, url: null, method: null };
 }
 
@@ -146,9 +158,10 @@ export const secretsRequest = tagged('op', {
   vault_lock: secretsObject({ op: oneOf('vault_lock') }),
   list: secretsObject({ op: oneOf('list') }),
   audit: secretsObject({ op: oneOf('audit') }),
-  put: secretsObject({ op: oneOf('put'), ...secretsShared, value: secretsValue, mode: optional(oneOf('trusted')) }),
+  put: secretsObject({ op: oneOf('put'), ...secretsShared, ...secretsDestinations, value: secretsValue, mode: optional(oneOf('trusted')) }),
   rotate: secretsObject({ op: oneOf('rotate'), name: secretsName, revision: count, value: secretsValue }),
   grant: secretsObject({ op: oneOf('grant'), name: secretsName, revision: count, uids: secretsUids }),
+  domains: secretsObject({ op: oneOf('domains'), name: secretsName, revision: count, domains: secretsDomains, body: bool }),
   revoke: secretsObject({ op: oneOf('revoke'), name: secretsName, revision: count }),
 });
 
@@ -169,10 +182,12 @@ export const SECRETS_SUCCESSES = {
   list: secretsObject({ ok: oneOf(true), data: array(secretsMetadata) }),
   // Old audit entries can still describe a request made before HTTP use was removed.
   audit: secretsObject({ ok: oneOf(true), data: array(secretsObject({
-    at: count, uid: secretsUid, op: oneOf('list', 'audit', 'put', 'rotate', 'grant', 'revoke', 'request', 'env'),
+    at: count, uid: secretsUid, op: oneOf('list', 'audit', 'put', 'rotate', 'grant', 'domains', 'revoke', 'use', 'request', 'env'),
     name: nullable(secretsName), ok: bool,
+    domain: optional(secretsText(253, /[^a-z0-9.-]/)), reason: optional(matching(/[a-z][a-z_]{0,63}/, 'reason code')),
+    count: optional(count),
   })) }),
-  put: secretsMutation, rotate: secretsMutation, grant: secretsMutation, revoke: secretsMutation,
+  put: secretsMutation, rotate: secretsMutation, grant: secretsMutation, domains: secretsMutation, revoke: secretsMutation,
 };
 
 /** Validates any Secrets success envelope when the submitted operation is unknown. */

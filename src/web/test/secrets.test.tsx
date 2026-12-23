@@ -4,11 +4,12 @@ import test, { type TestContext } from 'node:test';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocaleProvider } from '../../i18n';
-import { sendSecret, secretGrants, validSecretValue } from '../secrets-client';
+import { domainSupport, sendSecret, secretDomains, secretGrants, validSecretValue } from '../secrets-client';
 import { forgetSecretsTabToken, readSecretsTabToken, verifySecretsTabToken } from '../secrets-session';
 
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
-const { LegacyTokenAccess, SecretDetail, Secrets, VaultStatusCheck } = await import('../Secrets');
+const { AuditHistory, LegacyTokenAccess, SecretDetail, SecretForm, Secrets, VaultStatusCheck, secretSubmission } = await import('../Secrets');
+const { Dialog } = await import('../../components/ui/dialog');
 const { VaultSetup } = await import('../SecretsVaultSetup');
 const { UnusedPasskey } = await import('../SecretsVault');
 
@@ -283,4 +284,108 @@ test('cleanup guidance identifies the unused credential by name', () => {
   assert.equal(renderLocalized(<UnusedPasskey name="" />), '');
   assert.match(renderLocalized(<UnusedPasskey name={name} />), /unused passkey.*<strong>Agent Secrets · abcd1234<\/strong>/);
   assert.match(renderLocalized(<UnusedPasskey name={name} />, 'ru'), /неиспользуемый ключ.*<strong>Agent Secrets · abcd1234<\/strong>/);
+});
+
+/** A row as a producer with allowed domains returns it, plus the form fields a browser would submit. */
+const scoped = { ...row, domains: ['api.example.com'], body: false };
+function formFields(values: Record<string, string>) {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(values)) data.set(name, value);
+  return data;
+}
+
+test('both producer shapes are read, and support is judged from the rows', async context => {
+  let data: unknown;
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, data }));
+  const signal = new AbortController().signal;
+  data = [{ ...scoped, url: null, method: null }];
+  const current = await sendSecret(token, { op: 'list' }, signal);
+  assert.deepEqual(current, [scoped]);
+  data = [row];
+  const older = await sendSecret(token, { op: 'list' }, signal);
+  assert.equal('domains' in older[0], false);
+  assert.equal(domainSupport(current, false), true);
+  assert.equal(domainSupport([{ ...scoped, domains: [] }], false), true);
+  assert.equal(domainSupport(older, true), false);
+  assert.equal(domainSupport([], false), false);
+  assert.equal(domainSupport([], true), true);
+  for (const bad of [{ ...row, domains: [] }, { ...row, body: false }, { ...scoped, domains: ['A.b'] }, { ...scoped, extra: 1 }]) {
+    data = [bad];
+    await assert.rejects(sendSecret(token, { op: 'list' }, signal), { message: 'invalid_reply' });
+  }
+  const use = { at: 1, uid: 1001, op: 'use', name: row.name, ok: false, domain: 'b.example', reason: 'body_not_allowed', count: 3 };
+  data = [use];
+  assert.deepEqual(await sendSecret(token, { op: 'audit' }, signal), [use]);
+  data = [{ ...use, value: 'x' }];
+  await assert.rejects(sendSecret(token, { op: 'audit' }, signal), { message: 'invalid_reply' });
+});
+
+test('hosts follow the producer rules and each mistake is explained without rewriting it', () => {
+  assert.deepEqual(secretDomains(' api.example.com\nws.example.com, 1.2.example '), { domains: ['api.example.com', 'ws.example.com', '1.2.example'] });
+  assert.deepEqual(secretDomains(''), { domains: [] });
+  for (const [input, message, suggestion] of [
+    ['https://api.example.com/v1?x=1', /without a scheme or path/, 'api.example.com'],
+    ['api.example.com:443', /without a port/, 'api.example.com'],
+    ['api.example.com/path', /without a path/, 'api.example.com'],
+    ['API.example.com', /lowercase/, 'api.example.com'],
+    ['api.example.com.', /final dot/, 'api.example.com'],
+    ['*.example.com', /Wildcards/, undefined],
+    ['127.0.0.1', /IP addresses/, undefined],
+    ['https://10.0.0.1/', /IP addresses/, undefined],
+    ['[::1]', /IP addresses/, undefined],
+    ['localhost', /at least one dot/, undefined],
+    ['пример.рф', /punycode/, undefined],
+    ['a_b.example', /not a valid host/, undefined],
+    ['a.example a.example', /listed twice/, undefined],
+  ] as const) {
+    const result = secretDomains(input);
+    assert.ok('problem' in result, input);
+    assert.match(result.problem.message, message, input);
+    assert.equal(result.problem.suggestion, suggestion, input);
+  }
+  const hosts = (length: number) => Array.from({ length }, (_, i) => `h${i}.example`).join(' ');
+  assert.ok('domains' in secretDomains(hosts(32)));
+  assert.ok('problem' in secretDomains(hosts(33)));
+});
+
+test('form submission builds the domain operation and adds create fields only when given', () => {
+  assert.deepEqual(secretSubmission('domains', scoped, formFields({ domains: 'a.example\nb.example', body: 'on' }), ''),
+    { request: { op: 'domains', name: row.name, revision: 1, domains: ['a.example', 'b.example'], body: true } });
+  assert.deepEqual(secretSubmission('domains', scoped, formFields({ domains: '' }), ''),
+    { request: { op: 'domains', name: row.name, revision: 1, domains: [], body: false } });
+  const rejected = secretSubmission('domains', scoped, formFields({ domains: 'https://a.example/x' }), '');
+  assert.ok(rejected && 'problem' in rejected && rejected.problem.field === 'domains');
+  const create = { name: 'NEW', description: '', project: '', uids: '' };
+  const plain = secretSubmission('put', undefined, formFields(create), 'fake');
+  assert.ok(plain && 'request' in plain && !('domains' in plain.request) && !('body' in plain.request));
+  const full = secretSubmission('put', undefined, formFields({ ...create, domains: 'a.example', body: 'on' }), 'fake');
+  assert.ok(full && 'request' in full && full.request.op === 'put');
+  assert.deepEqual([full.request.domains, full.request.body], [['a.example'], true]);
+});
+
+test('domain controls appear only for a producer that supports them', () => {
+  const detail = (item: typeof row | typeof scoped, locale = 'en') => renderLocalized(
+    <SecretDetail item={item} busy={false} needsRefresh={false} refresh={() => {}} mutate={() => false} back={() => {}} />, locale);
+  assert.doesNotMatch(detail(row), /domain/i);
+  assert.match(detail(scoped), /Allowed domains.*api\.example\.com.*Not allowed.*Edit domains/);
+  assert.doesNotMatch(detail(scoped), /cannot be used/);
+  assert.match(detail({ ...scoped, domains: [] }), /This key cannot be used until you add a domain\./);
+  assert.match(detail({ ...scoped, domains: [] }, 'ru'), /Ключом нельзя пользоваться, пока не добавлен домен\./);
+  const form = (action: 'put' | 'domains', domains: boolean) => renderLocalized(
+    <Dialog><SecretForm action={action} item={action === 'domains' ? scoped : undefined} domains={domains} onSubmit={() => {}} /></Dialog>);
+  assert.doesNotMatch(form('put', false), /name="domains"|name="body"/);
+  assert.match(form('put', true), /name="domains".*role="switch"/);
+  assert.match(form('put', true), /a process never receives the value/);
+  assert.doesNotMatch(form('put', true), /checked=""/);
+  assert.match(form('domains', true), />api\.example\.com<\/textarea>/);
+});
+
+test('audit history shows the domain, repeat count and a readable refusal', () => {
+  const rows = [{ at: 1, uid: 1001, op: 'use', name: row.name, ok: false, domain: 'b.example', reason: 'domain_not_allowed', count: 4 },
+    { at: 1, uid: 1001, op: 'domains', name: row.name, ok: false, reason: 'new_code' }];
+  const en = renderLocalized(<AuditHistory rows={rows} />);
+  assert.match(en, /Use<\/strong>.*b\.example.*Repeats.*4.*The domain is not allowed for this key\./);
+  assert.match(en, /Domains<\/strong>.*Unrecognized reason\./);
+  assert.doesNotMatch(en, /new_code|domain_not_allowed/);
+  assert.match(renderLocalized(<AuditHistory rows={rows} />, 'ru'), /Домен не разрешён для этого ключа\./);
 });
