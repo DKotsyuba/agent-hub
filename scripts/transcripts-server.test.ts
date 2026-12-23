@@ -43,6 +43,10 @@ mock.module('node:fs/promises', () => ({
       worker: { origin: 'run', parent_session: 'root', identity: { client: 'codex', model: 'gpt-run' } },
       orphan: { origin: 'native_child', parent_session: 'hidden', identity: { client: 'claude', model: 'claude-child' } },
       mismatch: { origin: 'codex', title: 'Wrong origin', identity: { client: 'codex', account: 'os-owner' } },
+      probe: { origin: 'primary', interactive: false },
+      person: { origin: 'primary', interactive: true },
+      unsure: { origin: 'primary', interactive: 'false' },
+      quietChild: { origin: 'native_child', interactive: false },
       hidden: { origin: 'primary', title: 'Outside the page', identity: { client: 'claude', account: 'os-owner' } },
     });
   },
@@ -163,6 +167,21 @@ test('projects only validated card identity from the matching primary title entr
     page.sessions = original;
     indexPresent = true;
   }
+});
+
+test('marks only primaries the index explicitly calls non-interactive', async () => {
+  const original = page.sessions;
+  page.sessions = [
+    { id: 'probe', origin: 'primary' }, { id: 'person', origin: 'primary', interactive: false },
+    { id: 'unsure', origin: 'primary' }, { id: 'quietChild', origin: 'native_child' },
+  ] as typeof page.sessions;
+  try {
+    const result = await readTranscripts(new URLSearchParams({ workspace: 'fixture' })) as typeof page;
+    expect(result.sessions).toEqual([
+      { id: 'probe', origin: 'primary', interactive: false }, { id: 'person', origin: 'primary' },
+      { id: 'unsure', origin: 'primary' }, { id: 'quietChild', origin: 'native_child' },
+    ] as typeof page.sessions);
+  } finally { page.sessions = original; }
 });
 
 test('only an absent archive configuration produces an unconnected empty page', async () => {
