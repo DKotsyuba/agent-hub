@@ -7,6 +7,7 @@
 | [HTTP API and terminal client](api.md) | Read routes, examples, live events, guarded actions, command-line options, fixtures |
 | [Source read contracts](sources.md) | What Hub reads from Agent Run, Pool, Quota, Memory, Bridge and the host |
 | [Docker actions](docker-actions.md) | The container, image, volume and build-cache controls and their refusals |
+| [Agent Secrets](secrets.md) | Vault setup and access, grants, allowed domains, the route contract |
 | [Verification](verification.md) | Available checks, what they prove, and what remains untested |
 | [Dependencies](dependencies.md) | Provenance record of third-party dependencies |
 | [Third-party Linux material](third-party-linux.md) | Licenses bundled with the release |
