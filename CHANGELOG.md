@@ -4,6 +4,8 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.59] - 2026-12-23
+
 ### Added
 
 - Manage the domains each Agent Secrets key can be sent to, and whether request bodies and WebSocket messages are included. The list marks keys that have no domain, and usage history shows the domain, repeat count and reason for a refusal. These need the Agent Secrets version with the marker proxy; with 0.1.4 the page works as before. Install this Hub release before upgrading Agent Secrets, because earlier Hub releases reject the new replies.
@@ -11,6 +13,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 ### Changed
 
 - Describe the new Agent Secrets model, in which a process receives a placeholder instead of the value.
+
+## [0.4.58] - 2026-12-23
+
+### Changed
+
+- Leave chats that the title index marks as non-interactive out of the Memory transcript session list by default. The list says how many are hidden and can show them; search still lists every match. An index without the mark changes nothing.
 
 ## [0.4.57] - 2026-12-17
 
@@ -983,6 +991,8 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.59]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.59
+[0.4.58]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.58
 [0.4.57]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.57
 [0.4.56]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.56
 [0.4.55]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.55

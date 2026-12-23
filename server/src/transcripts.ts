@@ -48,15 +48,19 @@ export function readTranscripts(params: URLSearchParams): Promise<unknown> {
   });
 }
 
-/** Only the scoped title index supplies identity for archive-authorized primary sessions. */
+/** Only the scoped title index supplies identity and the non-interactive mark for authorized sessions. */
 async function withTitles(workspace: string, page: {
   sessions: {
     id: string; origin: string; title?: string; parent_session?: string;
     identity?: { client: 'codex' | 'claude'; account?: string; model?: string };
+    interactive?: boolean;
   }[];
 }) {
   try {
-    for (const session of page.sessions) delete session.identity;
+    for (const session of page.sessions) {
+      delete session.identity;
+      delete session.interactive;
+    }
     const titles = JSON.parse(await readFile('/etc/agent-memory/hub/' + workspace + '.titles.json', 'utf8'));
     const visible = new Set(page.sessions.map(session => session.id));
     for (const session of page.sessions) {
@@ -70,6 +74,8 @@ async function withTitles(workspace: string, page: {
         session.title = entry.title.trim().slice(0, 160);
       }
       if (session.origin === 'primary') {
+        // Only an explicit false marks a run no person drove; anything else stays an ordinary chat.
+        if (entry.interactive === false) session.interactive = false;
         const card = entry.identity;
         if (card?.client !== 'codex' && card?.client !== 'claude') continue;
         session.identity = { client: card.client };

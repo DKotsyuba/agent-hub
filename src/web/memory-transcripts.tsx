@@ -7,6 +7,8 @@ import { DocumentBody } from './memory-documents';
 type Session = {
   title?: string; parent_session?: string; contextOnly?: boolean; id: string; origin: string; at: number;
   identity?: SessionIdentity;
+  /** False only for a primary session the title index marks as having had no person. */
+  interactive?: boolean;
 };
 
 /** Source metadata for a verified native primary session. */
@@ -63,9 +65,10 @@ function hasScope(value: unknown): value is Omit<Session, 'identity'> & Record<s
     && 'at' in value && typeof value.at === 'number' && Number.isFinite(value.at);
 }
 
-/** Validates the optional identity on a primary session without requiring it on older servers. */
+/** Validates the optional identity and mark of a session without requiring them on older servers. */
 function hasSession(value: unknown): value is Session {
   if (!hasScope(value)) return false;
+  if ('interactive' in value && typeof value.interactive !== 'boolean') return false;
   if (!('identity' in value)) return true;
   const { identity } = value;
   return value.origin === 'primary' && typeof identity === 'object' && identity !== null
@@ -148,18 +151,39 @@ export function searchFamilies(matches: Session[], catalog: Session[]): Session[
   });
 }
 
-/** Pin the unfiltered landing page to a primary even when a worker spoke last. */
-async function familyPage(workspace: string, request: Request, signal: AbortSignal): Promise<Page> {
-  const page = await loadPage(workspace, request, signal);
+/**
+ * Chooses the primary chats the session list shows. Non-interactive runs are left out until the
+ * viewer asks for them; a search lists every match, and the selected chat is never removed.
+ * `quiet` counts the non-interactive chats and `hidden` the ones missing from `list`.
+ */
+export function listedRoots(roots: Session[], view: { show: boolean; searching: boolean; selected?: string }) {
+  const list = view.show || view.searching ? roots
+    : roots.filter(root => root.interactive !== false || root.id === view.selected);
+  return { list, quiet: roots.filter(root => root.interactive === false).length, hidden: roots.length - list.length };
+}
+
+/**
+ * Pins the unfiltered landing page to a primary even when a worker spoke last. A non-interactive
+ * run is pinned only while such runs are shown.
+ */
+export async function familyPage(
+  workspace: string,
+  request: Request,
+  signal: AbortSignal,
+  showHidden = false,
+  fetcher: typeof fetch = fetch,
+): Promise<Page> {
+  const page = await loadPage(workspace, request, signal, fetcher);
   if (request.query && page.sessions.length) {
-    const catalog = await loadPage(workspace, { session: '', query: '', before: null }, signal);
+    const catalog = await loadPage(workspace, { session: '', query: '', before: null }, signal, fetcher);
     return { ...page, sessions: searchFamilies(page.sessions, catalog.sessions) };
   }
   if (!request.query && !request.session && !request.before) {
-    const primary = page.sessions.find(session => session.origin === 'primary');
+    const primary = page.sessions.find(session => session.origin === 'primary'
+      && (showHidden || session.interactive !== false));
     if (!primary) return { ...page, rows: [], next: null };
     if (page.rows[0]?.session !== primary.id) {
-      return loadPage(workspace, { ...request, session: primary.id }, signal);
+      return loadPage(workspace, { ...request, session: primary.id }, signal, fetcher);
     }
   }
   return page;
@@ -211,7 +235,7 @@ function sameSessions(a: Session[], b: Session[]): boolean {
     const other = b[index];
     return session.id === other.id && session.origin === other.origin
       && session.parent_session === other.parent_session && session.contextOnly === other.contextOnly
-      && session.title === other.title && session.at === other.at
+      && session.title === other.title && session.at === other.at && session.interactive === other.interactive
       && session.identity?.client === other.identity?.client && session.identity?.account === other.identity?.account
       && session.identity?.model === other.identity?.model;
   });
@@ -541,6 +565,10 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
   const [draftMode, setDraftMode] = useState<SearchMode>('lexical');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  // Page loads read the current choice without restarting when it changes.
+  const shown = useRef(showHidden);
+  shown.current = showHidden;
   const sentinel = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLElement>(null);
   const messages = useRef<HTMLDivElement>(null);
@@ -559,7 +587,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     /** Appends one page in server order and discards results from superseded requests. */
     async function load() {
       try {
-        const page = await familyPage(workspace, request, controller.signal);
+        const page = await familyPage(workspace, request, controller.signal, shown.current);
         if (controller.signal.aborted) return;
         const boundary = page.rows.at(-1)?.id;
         if (page.next !== null && (!boundary || boundary === request.before)) {
@@ -604,7 +632,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     setRefreshing(true);
     void (async () => {
       try {
-        const page = await familyPage(workspace, { ...start.request, session: start.request.session || start.auto, before: null }, controller.signal);
+        const page = await familyPage(workspace, { ...start.request, session: start.request.session || start.auto, before: null }, controller.signal, shown.current);
         if (controller.signal.aborted) return;
         setRefreshFailed(false);
         setFeed(current => current.request === start.request ? applyRefresh(current, page) : current);
@@ -701,6 +729,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     return item.origin === 'run' ? 'Agent Run' : 'Native';
   }
   const primary = group.roots.find(item => item.id === group.root);
+  const listed = listedRoots(group.roots, { show: showHidden, searching: !!request.query, selected: group.root });
 
   /** Clears accumulated results and starts a fresh request for the selected filters. */
   function show(session: string, query = request.query, mode = request.mode ?? 'lexical') {
@@ -718,6 +747,13 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
       auto: '',
       status: 'loading',
     }));
+  }
+
+  /** Shows or hides non-interactive runs, moving off a chat that leaves the list or onto the first one. */
+  function toggleHidden() {
+    const next = !showHidden;
+    setShowHidden(next);
+    if (!request.query && (next ? !selected : primary?.interactive === false)) show('');
   }
 
   /** Submits the requested matching mode across the workspace, or clears an empty search. */
@@ -740,9 +776,13 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
     <section className="memory-transcripts" data-children={group.children.length > 0} data-families={sessions.some(item => !!item.parent_session)} ref={section} aria-label={ru ? 'Переписки' : 'Transcripts'}>
       <style>{styles}</style>
       <aside className="memory-transcripts-sidebar" aria-label={ru ? 'Сеансы' : 'Sessions'}>
-        <h3>{ru ? 'Сеансы' : 'Sessions'}</h3>
+        <div className="memory-transcripts-heading">
+          <h3>{ru ? 'Сеансы' : 'Sessions'}</h3>
+          {!request.query && <HiddenToggle show={showHidden} quiet={listed.quiet} hidden={listed.hidden}
+            ru={ru} toggle={toggleHidden} />}
+        </div>
         <ul className="memory-transcripts-sessions">
-          {group.roots.map(session => (
+          {listed.list.map(session => (
             <li key={session.id}>
               <button type="button" aria-current={session.id === group.root ? 'true' : undefined}
                 onClick={() => session.contextOnly ? show(session.id, '', 'lexical') : show(session.id)}>
@@ -750,6 +790,7 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
                 {session.identity && <SessionCardIdentity identity={session.identity} ru={ru} />}
                 <small><TranscriptTime at={session.at} ru={ru} /></small>
                 {session.contextOnly && <small>{ru ? 'Совпадение у сабагента' : 'Subagent match'}</small>}
+                {session.interactive === false && <small>{ru ? 'Неинтерактивный запуск' : 'Non-interactive run'}</small>}
               </button>
             </li>
           ))}
@@ -824,7 +865,10 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
           {status === 'ready' && rows.length === 0 && (
             <p role="status">{request.query
               ? (ru ? 'Совпадений не найдено.' : 'No matching messages found.')
-              : (ru ? 'Сообщений не найдено.' : 'No messages found.')}</p>
+              : !listed.list.length && listed.hidden > 0
+                ? (ru ? 'Здесь только неинтерактивные запуски. Они скрыты.'
+                  : 'Only non-interactive runs here. They are hidden.')
+                : (ru ? 'Сообщений не найдено.' : 'No messages found.')}</p>
           )}
           <ol className="memory-transcripts-messages" aria-busy={status === 'loading'}>
             {rows.map(row => (
@@ -880,6 +924,20 @@ function WorkspaceTranscripts({ workspace, ru }: { workspace: string; ru: boolea
       {reader && <MessageReader workspace={workspace} selected={reader} ru={ru} close={() => setReader(null)} />}
     </section>
   );
+}
+
+/** Offers to show or hide non-interactive runs and says how many are affected; absent when none are. */
+export function HiddenToggle({ show, quiet, hidden, ru, toggle }: {
+  show: boolean; quiet: number; hidden: number; ru: boolean; toggle: () => void;
+}) {
+  const count = show ? quiet : hidden;
+  if (!count) return null;
+  const text = show
+    ? (ru ? 'Скрыть неинтерактивные' : 'Hide non-interactive')
+    : (ru ? 'Показать скрытые' : 'Show hidden');
+  return <button type="button" className="memory-transcripts-hidden-toggle" onClick={toggle}>
+    {text} · {count}
+  </button>;
 }
 
 /** Shows the reported client and available metadata on bounded lines inside the session button. */
@@ -996,6 +1054,7 @@ const styles = `
 .memory-transcripts-messages header { font-size: .8rem; }
 .memory-transcripts-scope { margin: 0; }
 .memory-transcripts-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.memory-transcripts .memory-transcripts-hidden-toggle { font-size: .75rem; padding-block: .15rem; }
 .memory-transcripts-sentinel { min-height: 1px; }
 .memory-transcripts form {
   display: flex;
