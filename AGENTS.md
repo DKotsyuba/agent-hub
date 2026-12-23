@@ -42,6 +42,7 @@ Agent Hub is an observation server with a web interface and a terminal client. I
 With Node 26.13, Bun 1.4.4 and Rust 1.98.1 pinned (`rust-toolchain.toml`), after `npm ci --ignore-scripts` and `cargo fetch --locked --manifest-path server/observer/Cargo.toml`:
 
 ```sh
+sh scripts/check-bridge-only.sh
 npm run typecheck && npm run typecheck --workspace agent-hub-terminal
 npm run test:contract
 npm test --workspace agent-hub-server
@@ -49,6 +50,8 @@ npm run observer:build
 npm test --workspace agent-hub-terminal && npm run test:node --workspace agent-hub-terminal
 npm run build:release -- "$TMPDIR/payload"
 ```
+
+`sh scripts/check-bridge-only.sh` refuses tracked code that writes text into an agent session without Agent Bridge; reviewed exceptions live in `bridge-only.allow`.
 
 Observer lint and tests, matching CI:
 
