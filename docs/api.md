@@ -59,9 +59,11 @@ The producer decides who may act. Guarded JSON writes require a matching `Origin
 | Route | Header | Body | Result |
 | --- | --- | --- | --- |
 | `POST /quota/redeem` | `X-Agent-Hub-Action: redeem` | `{account, credit_id}` | Reset-credit attempt record; `GET /quota/redeem/:request_id` reads it |
-| `POST /quota/priority/set`, `/clear` | `X-Agent-Hub-Action: priority` | `{provider, multiplier or excluded, expiry, reason?, expected_revision}` or `{provider, expected_revision}` | Applied rule; 409 on a stale revision |
+| `POST /quota/priority/set`, `/clear` | `X-Agent-Hub-Action: priority` | `{provider, model?, multiplier or excluded, expiry, reason?, expected_revision}` or `{provider, model?, expected_revision}`; with `model` only `excluded: true` for `day` or `forever` | Applied rule; 409 on a stale revision; 404 `unknown_model` |
 | `GET /quota/priority`, `/quota/priority/audit`, `/quota/plans` | none | none | Priority state, 20-entry audit pages, quota plans (`server/src/plan.ts`) |
 | `POST /quota/plans/set`, `/clear` | same guard | See `server/src/plan.ts` and `packages/domain/src/plan.ts` | Applied plan |
+| `GET /quota/labels`, `/quota/labels/audit` | none | none | Custom account names and 20-entry audit pages |
+| `POST /quota/labels/set`, `/clear` | `X-Agent-Hub-Action: label` | `{account, label, expected_revision}` or `{account, expected_revision}` | Applied name; 409 on a stale revision |
 | `POST /memory/duplicates/check/start` | `X-Agent-Hub-Duplicates: 1` | `{workspace, corpus}` (`code`, `docs`, `all`) | 202 with the recorded check; progress through `GET /memory/duplicates/check` |
 | `POST /api/memory/settings` | `X-Agent-Hub-Settings: 1` | `{workspace, action: save, revision, limits}` or `{workspace, action: reset, revision}` | Settings snapshot; conflicts are kept for review (`packages/domain/src/memory-settings.ts`) |
 | `POST /api/memory/notes/priority` | `X-Agent-Hub-Note-Priority: 1` | `{workspace, id: note-N, expect_revision, priority: p0..p3 or null}` | `{workspace, id, priority}`; the only note write (`packages/domain/src/memory-note-priority.ts`) |

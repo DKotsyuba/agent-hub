@@ -4,6 +4,13 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.61] - 2026-12-24
+
+### Added
+
+- Switch single models off on the Quota page, for 24 hours or until you switch them on again. This needs an Agent Quota with model rules; with an older one the switches are hidden.
+- Give a subscription your own name. It replaces the built-in title in the web and terminal clients, with the account id kept beside it; the terminal client only shows it. This needs an Agent Quota with account names.
+
 ## [0.4.60] - 2026-12-23
 
 ### Added
@@ -999,6 +1006,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.61]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.61
 [0.4.60]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.60
 [0.4.59]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.59
 [0.4.58]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.58

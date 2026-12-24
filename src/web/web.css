@@ -243,6 +243,13 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 .web-priority-reason { width: 100%; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; font-size: .875rem; }
 .web-priority-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .web-priority-hint { margin: 0 0 6px; font-size: .813rem; }
+.web-quota-order-models > li[data-off] { color: var(--muted); }
+/* A model with its switch: name, exclusion and switch share one centred line; the open editor takes the next one. */
+.web-quota-order-models > li:has(> .web-priority-chip) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.web-quota-order-models > li:has(> .web-priority-chip) > * { margin-left: 0; }
+.web-quota-order-models > li > .web-priority-editor { flex-basis: 100%; color: var(--foreground); }
+.web-account-id { min-width: 0; overflow-wrap: anywhere; font-size: .75rem; }
+.panel-heading h2, .web-quota-order-head > strong, .web-quota-brief-line > strong { min-width: 0; overflow-wrap: anywhere; }
 .web-priority-history ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: .813rem; overflow-wrap: anywhere; }
 .web-priority-history time { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* The owner's subscription price: one compact line above the account windows; it wraps, never widens the card. */

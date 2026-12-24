@@ -11,13 +11,14 @@ import { client, LiveContext, usePagedRead, useRead } from './data';
 import { HeldContext } from './held';
 import { RedeemButton, RedeemStatus, useRedeem } from './redeem';
 import { modelTitle, sessionModel, quotaAccountTitle, quotaAdviceKind, sessionTitle } from './model';
-import { accountIdentityView, accountTitle, failingAccounts, leadFailure, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceTooFast, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaSnapshot } from '../../packages/view-model/src/index';
+import { accountIdentityView, accountTitle, failingAccounts, leadFailure, paceAccount as accountPace, paceAccountFocus, paceBinding, paceForSnapshot, paceOrderView, paceReserveView, paceTooFast, paceWindow, paceWindowView, projectQuotaSnapshot, projectQuotaStatus, observeOnly, quotaAccountFocus, quotaResetCredits, quotaWindowForecast, quotaNames, modelSwitch, priorityView, windowSeconds, type PaceAccount, type PaceFocus, type PaceWindowView, type QuotaAccount, type QuotaFocus, type QuotaNames, type QuotaSnapshot, type PriorityView } from '../../packages/view-model/src/index';
 import { Loading } from './loading';
 import { EmptyState } from './empty';
 import { SystemOverviewWidget } from './system';
 import { formatRate } from './format';
 import { forecastDuration, PaceBadge, paceBasis, paceColour, paceForecast, paceRecentNote, PaceReserveLine, paceTitle, paceTone, quotaWindowName, windowRate } from './pace';
-import { QuotaPriorityOrder } from './priority';
+import { modelSwitchText, QuotaPriorityOrder, usePriorityList } from './priority';
+import { LabelLine, useLabelList, type LabelSource } from './label';
 import { ProbeFailureAttention, ProbeFailureBadge, useProbeText } from './probe-failure';
 import { PlanLine, usePlanList, type PlanSource } from './plan';
 import { CoverageLine, EmptyRows, Facts, InfoDialog, InfoSection, PageInfo, SourceInfo, href, Link, ReadState, relativeTime, sessionHref, SessionStatus, StatusBadge, Text, useWebText } from './ui';
@@ -114,9 +115,9 @@ export function Overview({ query, filter, now }: { query: URLSearchParams; filte
 }
 
 /** Distinguishes accounts that share one provider title by their stable position among siblings. */
-function quotaAccountTitles(snapshot: QuotaSnapshot, label: (text: string) => string) {
-  // An owner-set title names the account as written; the provider title is the fallback.
-  const titles = snapshot.accounts.map(account => account.identity?.title ?? label(quotaAccountTitle(account, snapshot)));
+function quotaAccountTitles(snapshot: QuotaSnapshot, label: (text: string) => string, names = quotaNames(snapshot)) {
+  // The owner's custom name wins over the account's own identity title; the provider title is the fallback.
+  const titles = snapshot.accounts.map(account => names.account(account.account) ?? account.identity?.title ?? label(quotaAccountTitle(account, snapshot)));
   const siblings = new Map<string, string[]>();
   snapshot.accounts.forEach((account, i) => siblings.set(titles[i], [...siblings.get(titles[i]) ?? [], account.account].sort()));
   return snapshot.accounts.map((account, i) => {
@@ -131,7 +132,8 @@ function failingQuotaAccounts(snapshot: QuotaSnapshot | null | undefined, status
   return failingAccounts(snapshot?.accounts ?? [], status).map(item => {
     const index = snapshot?.accounts.findIndex(account => account.account === item.account) ?? -1;
     const named = index >= 0 ? titles[index]! : null;
-    return { ...item, title: named ? named.title + (named.discriminator ? ' · ' + named.discriminator : '') : label(accountTitle(item.account, item.provider ? [item.provider] : [])) };
+    return { ...item, title: named ? named.title + (named.discriminator ? ' · ' + named.discriminator : '')
+      : (snapshot && quotaNames(snapshot).account(item.account)) ?? label(accountTitle(item.account, item.provider ? [item.provider] : [])) };
   });
 }
 
@@ -155,6 +157,8 @@ export function OverviewQuota({ summary, snapshot, pace, now }: {
 }) {
   const { label, percent, n } = useWebText();
   const lowest = summary.lowest;
+  const names = quotaNames(snapshot);
+  const lowestName = lowest ? names.account(lowest.account) : null;
   const lowestAccount = lowest ? accountTitle(lowest.account, lowest.provider ? [lowest.provider] : []) : null;
   const titles = snapshot ? quotaAccountTitles(snapshot, label) : [];
   // An observe-only subscription is displayed on the Quota page only: Overview ranks the accounts agents use.
@@ -169,10 +173,10 @@ export function OverviewQuota({ summary, snapshot, pace, now }: {
   return <>
     {rows.length > 0 && <div className="web-quota-brief-list">{rows.map(row => row.focus &&
       <OverviewQuotaRow key={row.account.account} account={row.account} title={row.title} discriminator={row.discriminator} focus={row.focus} now={now} />)}</div>}
-    {forecast && !covered && <OverviewExhaustion forecast={forecast} now={now} />}
+    {forecast && !covered && <OverviewExhaustion forecast={forecast} name={names.account(forecast.account)} now={now} />}
     <div className="web-quota-brief-foot">
       {lowest && <p><span>{label('Lowest remaining')}</span> <strong>{percent(lowest.remaining)}</strong>
-        <span className="web-muted"> · {lowestAccount && lowestAccount !== lowest.account ? label(lowestAccount) + ' · ' : ''}{modelTitle(lowest.model)}</span>
+        <span className="web-muted"> · {lowestName ? lowestName + ' · ' : lowestAccount && lowestAccount !== lowest.account ? label(lowestAccount) + ' · ' : ''}{modelTitle(lowest.model)}</span>
         {lowest.stale && <StatusBadge state="Stale" />}</p>}
       <p className="web-muted">{([['Accounts', summary.accounts], ['Exhausted', summary.exhausted], ['Stale', summary.stale], ['Unknown', summary.unknown]] as const)
         .map(([name, count]) => label(name) + ' ' + n(count)).join(' · ')}</p>
@@ -336,7 +340,9 @@ function QuotaResetCredits({ account, title, now }: { account: QuotaAccount; tit
 }
 
 /** Identifies the deficit window separately from the model with the lowest balance. */
-function OverviewExhaustion({ forecast, now }: { forecast: NonNullable<NonNullable<OverviewData['quota']>['exhaustion']>; now: number }) {
+function OverviewExhaustion({ forecast, name, now }: {
+  forecast: NonNullable<NonNullable<OverviewData['quota']>['exhaustion']>; name: string | null; now: number;
+}) {
   const { label, clock, n } = useWebText();
   if (forecast.atMs <= now || forecast.resetAtMs <= now || forecast.atMs > 8.64e15
       || forecast.validUntilMs !== null && forecast.validUntilMs <= now) return null;
@@ -347,7 +353,7 @@ function OverviewExhaustion({ forecast, now }: { forecast: NonNullable<NonNullab
     <time dateTime={new Date(forecast.atMs).toISOString()} title={clock(forecast.atMs)}>
       {label('Runs out in').replace('{time}', forecastDuration((forecast.atMs - now) / 1000, label, n))}
     </time>
-    <span className="web-muted">{account === forecast.account ? window : label(account) + ' · ' + window}</span>
+    <span className="web-muted">{name ? name + ' · ' + window : account === forecast.account ? window : label(account) + ' · ' + window}</span>
   </p>;
 }
 
@@ -434,15 +440,21 @@ function AccountIdentity({ details }: { details: string[] }) {
 
 /** Renders one account with compact samples and an information dialog.
  * `pace` is the producer's view of this account; without it the card keeps the legacy balance forecast. */
-export function QuotaCard({ account, title: providerTitle, discriminator, now, pace, selected = false, plans, onPlanSaved }: {
+export function QuotaCard({ account, title: providerTitle, discriminator, now, pace, selected = false, plans, onPlanSaved, labels, priority, onLabelSaved }: {
   account: QuotaAccount; title: string; discriminator?: string; now: number; pace?: PaceAccount; selected?: boolean;
   /** The owner plan prices of the page; absent, the card only shows what the snapshot carries. */
   plans?: PlanSource; onPlanSaved?: () => void;
+  /** The owner account names of the page; absent, the card shows the snapshot's name read-only. */
+  labels?: LabelSource; onLabelSaved?: () => void;
+  /** The priority rules of the page, to mark switched-off models. */
+  priority?: PriorityView | null;
 }) {
-  const { label, clock, percent, tag } = useWebText();
+  const text = useWebText();
+  const { label, clock, percent, tag } = text;
+  const name = quotaNames({ accounts: [account] }, labels?.view).account(account.account);
   const body = useRef<HTMLDivElement>(null);
   const raw = account.identity ?? pace?.identity, identity = accountIdentityView(raw);
-  const title = identity?.title ?? providerTitle;
+  const title = name ?? identity?.title ?? providerTitle;
   // An account opened from the Overview is brought into view once; later refreshes do not move the page.
   useEffect(() => { if (selected) body.current?.closest('.panel')?.scrollIntoView({ block: 'start' }); }, [selected]);
   const quotaClock = (seconds: number | null) => clock(seconds === null ? null : seconds * 1000);
@@ -450,6 +462,12 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
   const windows = [...account.windows].sort((a, b) => Number(a.lane.startsWith('model:')) - Number(b.lane.startsWith('model:'))
     || (windowSeconds(a.window) ?? Infinity) - (windowSeconds(b.window) ?? Infinity));
   const seconds = now / 1000;
+  /** How a switched-off model of this account is marked; empty for a model that is on. */
+  const offMark = (model: string) => {
+    const provider = account.models.find(item => item.model === model)?.provider;
+    const state = provider && priority?.modelRules ? modelSwitch(priority, provider, model) : null;
+    return state && (state.rule || state.providerRule) ? ' · ' + modelSwitchText(state, seconds, text) : '';
+  };
   const samples = windows.map(window => ({ ...quotaWindowForecast(window, seconds), burn: window.burn, rate: windowRate(window) }));
   // A snapshot window and its pace twin share the exact `(lane, source, window)` identity. Judged with its account's bindings, a burn
   // they all hold is no priority.
@@ -487,8 +505,8 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
           <Facts rows={[[ 'Last sample', quotaClock(window.observedAt)], ['Valid until', quotaClock(window.validUntil)],
             ['Projected reserve', pct(window.projected)], ['Sustainable reserve', pct(window.sustainable)],
             ['Burn', window.burn != null ? formatRate(window.burn / 60, tag) + ' ' + label('pp/hour') : null], ['Risk', label(window.risk)],
-            ['Models', window.models.join(', ')], ['Forecast known', window.forecastKnown], ['Marker', window.marker]]} /></section>)}
-        {account.models.map((model, i) => <section className="web-subcard" key={i}><h3>{modelTitle(model.model)}</h3>
+            ['Models', window.models.map(model => model + offMark(model)).join(', ')], ['Forecast known', window.forecastKnown], ['Marker', window.marker]]} /></section>)}
+        {account.models.map((model, i) => <section className="web-subcard" key={i}><h3>{modelTitle(model.model) + offMark(model.model)}</h3>
           <Facts rows={[[ 'Native model', model.nativeModel ?? model.model], ['Provider', model.provider], ['Score', model.score],
             ['Evidence', label(model.evidence)], ['Last sample', quotaClock(model.newestObservedAt)], ['Exhausted until', quotaClock(model.exhaustedUntil)],
             ['Validity', model.validity.kind === 'until' ? quotaClock(model.validity.at) : label(model.validity.kind)],
@@ -500,6 +518,7 @@ export function QuotaCard({ account, title: providerTitle, discriminator, now, p
   </div>}>
     <div className="web-panel-body" ref={body}>
       {failures.length > 0 && <ProbeFailureBadge failures={failures} now={now} />}
+      <LabelLine account={account.account} title={title} name={name} source={labels} onSaved={onLabelSaved ?? (() => {})} />
       {identity && <AccountIdentity details={identity.details} />}
       <PlanLine account={account.account} title={title} view={plans?.view ?? null} snapshotPlan={account.plan}
         reload={plans?.reload ?? (() => {})} onSaved={onPlanSaved ?? (() => {})} />
@@ -524,6 +543,8 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
   const read = useRead('quota', signal => client.get('quota', { signal }), 'quota');
   const quotaClock = (seconds: number | null) => clock(seconds === null ? null : seconds * 1000);
   const plans = usePlanList();
+  const labels = useLabelList();
+  const priority = usePriorityList();
   const { requestRefresh } = useContext(LiveContext);
   if (read.error && !read.value) return <EmptyState title="Quota data unavailable" description="Quota unavailable description"
     action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />;
@@ -537,13 +558,15 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
       return !forecast.stale && forecast.pace !== null;
     }));
     const collected = snapshot?.coverage.lastCollectionAt ?? status?.lastCollectionAt;
-    const titles = snapshot ? quotaAccountTitles(snapshot, label) : [];
+    const names: QuotaNames = quotaNames(snapshot, labels.view);
+    const titles = snapshot ? quotaAccountTitles(snapshot, label, names) : [];
+    const rules = priority.list && priorityView(priority.list, now / 1000);
     return <>
       {(collected != null || snapshot?.coverage.state === 'partial') && <p className="web-muted web-quota-collected">
         {label('Last collection')} · {collected == null ? label('Unknown') : relativeTime(collected * 1000, now, tag)}
         {snapshot?.coverage.state === 'partial' && <StatusBadge state="partial" />}
       </p>}
-      {pace ? pace.order.length > 0 && <QuotaPriorityOrder order={paceOrderView(pace, now / 1000)} now={now / 1000} />
+      {pace ? pace.order.length > 0 && <QuotaPriorityOrder order={paceOrderView(pace, now / 1000)} now={now / 1000} source={priority} names={names} />
         : snapshot && <p className="web-muted web-quota-legacy">{label('Pace legacy')}</p>}
       {hasPace && <p className="web-muted web-quota-legend">{label('Pace marker legend')}</p>}
       {snapshot ? <>
@@ -553,21 +576,22 @@ export function Quota({ now, account: selected }: { now: number; account?: strin
           {snapshot.accounts.map((account, i) => i % 2 !== column ? null : <div key={account.account} className="web-quota-slot" style={{ order: i }}>
             <QuotaCard account={account} pace={accountPace(pace, account.account)}
               title={titles[i].title} discriminator={titles[i].discriminator} now={now} selected={account.account === selected}
-              plans={plans} onPlanSaved={() => requestRefresh?.()} /></div>)}
+              plans={plans} onPlanSaved={() => requestRefresh?.()}
+              labels={labels} onLabelSaved={() => requestRefresh?.()} priority={rules} /></div>)}
         </div>)}</div>
       </> : <EmptyState title="Quota data unavailable" description="Quota unavailable description" action={<Button variant="outline" onClick={requestRefresh}>{label('Retry')}</Button>} />}
       <PageInfo><SourceInfo heading={label('Quota')} items={observations} topic="quota">
         {status && <><h2>{label('Service status')}</h2><Facts rows={[[ 'Status', label(status.status)], ['Started', quotaClock(status.startedAt)],
           ['Last collection', quotaClock(status.lastCollectionAt)], ['Collection successful', status.lastCollectionOk], ['Sources', status.sourceCount]]} />
           {!!status.external.length && <InfoSection title="External collections">{status.external.map((entry, i) => <Facts key={i} rows={[
-            ['Account', label(accountTitle(entry.account, [entry.provider]))], ['Provider', entry.provider], ['Source', entry.source],
+            ['Account', names.account(entry.account) ?? label(accountTitle(entry.account, [entry.provider]))], ['Provider', entry.provider], ['Source', entry.source],
             ['Accepted', quotaClock(entry.acceptedAt)], ['Revision', entry.revision],
           ]} />)}</InfoSection>}
         </>}
         {snapshot && <><h2>{label('Collection coverage')}</h2><Facts rows={[[ 'Status', label(snapshot.coverage.state)],
           ['Evaluated', quotaClock(snapshot.evaluatedAt)], ['Last collection', quotaClock(snapshot.coverage.lastCollectionAt)],
           ['Collection successful', snapshot.coverage.lastCollectionOk], ['Unobserved', snapshot.coverage.unobserved.join(', ') || '—']]} />
-          {snapshot.coverage.sources.map((entry, i) => <InfoSection key={i} title={entry.source + ' · ' + label(accountTitle(entry.account, [entry.provider]))}><Facts rows={[
+          {snapshot.coverage.sources.map((entry, i) => <InfoSection key={i} title={entry.source + ' · ' + (names.account(entry.account) ?? label(accountTitle(entry.account, [entry.provider])))}><Facts rows={[
             ['Status', label(entry.status)], ['Provider', entry.provider], ['Windows', entry.windows], ['Issues', entry.issues.join(', ') || '—'],
           ]} /></InfoSection>)}
         </>}
