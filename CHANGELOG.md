@@ -4,6 +4,12 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.4.62] - 2026-12-24
+
+### Changed
+
+- The Quota page keeps one line of models per provider. A "Models" button opens a dialog with a switch for each model, which replaces the button and form that every model had in the list.
+
 ## [0.4.61] - 2026-12-24
 
 ### Added
@@ -1006,6 +1012,7 @@ First public release: the terminal Hub for Linux x86-64 (standalone executable).
 
 [0.4.25]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.25
 
+[0.4.62]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.62
 [0.4.61]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.61
 [0.4.60]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.60
 [0.4.59]: https://github.com/DKotsyuba/agent-hub/releases/tag/v0.4.59

@@ -222,6 +222,7 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 .web-quota-order > li + li { border-top: 1px solid var(--border); padding-top: 6px; }
 .web-quota-order-rank { color: var(--muted); font-variant-numeric: tabular-nums; }
 .web-quota-order-head, .web-quota-order-models { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.web-quota-order-head { align-items: center; gap: 4px 10px; }
 .web-quota-order-models { font-size: .813rem; margin: 2px 0 0; padding: 0; list-style: none; flex-direction: column; }
 .web-quota-order-models > li { display: block; overflow-wrap: anywhere; }
 .web-quota-order-models > li > * { margin-left: 6px; vertical-align: middle; }
@@ -243,11 +244,23 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 .web-priority-reason { width: 100%; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; font-size: .875rem; }
 .web-priority-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .web-priority-hint { margin: 0 0 6px; font-size: .813rem; }
-.web-quota-order-models > li[data-off] { color: var(--muted); }
-/* A model with its switch: name, exclusion and switch share one centred line; the open editor takes the next one. */
-.web-quota-order-models > li:has(> .web-priority-chip) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.web-quota-order-models > li:has(> .web-priority-chip) > * { margin-left: 0; }
-.web-quota-order-models > li > .web-priority-editor { flex-basis: 100%; color: var(--foreground); }
+/* One provider's models: the dialog keeps its title and button in place while the list scrolls. */
+.web-model-trigger { gap: 5px; }
+.web-model-dialog { width: min(440px, calc(100vw - 24px)); max-height: 90dvh; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; }
+.web-model-dialog > button { justify-self: end; }
+.web-model-list { min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.web-model-list > p { margin: 0 0 10px; }
+.web-model-expiry { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; font-size: .875rem; }
+.web-model-list ul { margin: 0; padding: 0; list-style: none; }
+.web-model-list li + li { border-top: 1px solid var(--border); }
+.web-model-switch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 4px; font-size: .9375rem; text-align: start; }
+.web-model-switch > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.web-model-switch small { display: block; color: var(--muted); font-size: .8125rem; }
+.web-model-switch[aria-checked=false] > span { color: var(--muted); }
+.web-model-switch > i { flex: none; display: grid; align-items: center; width: 36px; height: 20px; padding: 1px; border: 1px solid var(--border); border-radius: 999px; background: var(--secondary); }
+.web-model-switch > i::before { width: 16px; height: 16px; border-radius: 50%; background: var(--muted); content: ""; }
+.web-model-switch[aria-checked=true] > i { background: var(--primary); }
+.web-model-switch[aria-checked=true] > i::before { justify-self: end; background: var(--primary-foreground); }
 .web-account-id { min-width: 0; overflow-wrap: anywhere; font-size: .75rem; }
 .panel-heading h2, .web-quota-order-head > strong, .web-quota-brief-line > strong { min-width: 0; overflow-wrap: anywhere; }
 .web-priority-history ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: .813rem; overflow-wrap: anywhere; }

@@ -11,7 +11,7 @@ import { pace, snapshotOf } from '../../../terminal/test/quota-pace-fixture.ts';
 Object.defineProperty(globalThis, 'location', { value: { origin: 'http://hub.test' }, configurable: true });
 const { QuotaCard } = await import('../catalog');
 const { LabelEditor, LabelLine } = await import('../label');
-const { ModelSwitchEditor, modelSwitchText } = await import('../priority');
+const { ModelList, modelSwitchText } = await import('../priority');
 const { QuotaOrder } = await import('../pace');
 const { english, translations } = await import('../strings');
 
@@ -75,20 +75,22 @@ test('a switched-off model is named with its end, and the provider rule wins in 
   assert.equal(modelSwitchText(modelSwitch(rules, 'glm', 'glm-5.2'), 100, ru), 'выкл. · навсегда');
   assert.equal(modelSwitchText(modelSwitch(rules, 'glm', 'other'), 100, en), 'on');
   assert.equal(modelSwitchText(modelSwitch(rules, 'codex', 'gpt-6'), 100, en), 'off · provider rule');
-  const editor = (locale: 'ru' | 'en') => render(<ModelSwitchEditor title="GPT 6" state={modelSwitch(rules, 'codex', 'gpt-6')} now={100} busy={false} status={null}
-    onOff={() => {}} onOn={() => {}} onCancel={() => {}} />, locale);
-  assert.match(editor('en'), /provider is excluded \(forever\) and its rule wins/);
-  assert.match(editor('ru'), /Провайдер исключён \(навсегда\)/);
-  for (const text of ['for 24 hours', 'until I switch it on again', 'Switch off', 'Switch on', 'Cancel']) assert.ok(editor('en').includes('>' + text + '</button>'), text);
+  const list = (locale: 'ru' | 'en') => render(<ModelList models={[{ model: 'gpt-6', state: modelSwitch(rules, 'codex', 'gpt-6') }]} now={100} working={null} status={null}
+    onChange={() => {}} />, locale);
+  assert.match(list('en'), /provider is excluded \(forever\) and its rule wins/);
+  assert.match(list('ru'), /Провайдер исключён \(навсегда\)/);
 });
 
-test('the order marks a switched-off model on its own line and lists configured models it does not rank', () => {
-  const order = paceOrderView(pace, pace.evaluatedAt);
-  const first = order[0]!.provider;
-  const html = render(<QuotaOrder order={order} row={provider => provider === first.provider
-    ? { extraModels: ['extra-model'], model: model => ({ off: model === first.models[0]!.model, control: <span>{'switch ' + model}</span> }) } : {}} />, 'en');
-  assert.match(html, /<li data-off="true">/);
-  assert.ok(html.includes('switch extra-model'));
+test('the model list shows one switch per model, the end of a switch-off and both durations', () => {
+  const models = ['glm-5.2', 'other'].map(model => ({ model, state: modelSwitch(rules, 'glm', model) }));
+  const html = render(<ModelList models={models} now={100} working="other" status={null} onChange={() => {}} />, 'en');
+  assert.deepEqual([...html.matchAll(/role="switch" aria-checked="(true|false)"/g)].map(match => match[1]), ['false', 'true']);
+  assert.match(html, /<small>off · until I switch it on again<\/small>/);
+  for (const text of ['for 24 hours', 'until I switch it on again']) assert.ok(html.includes('>' + text + '</button>'), text);
+  assert.equal([...html.matchAll(/aria-busy="true"/g)].length, 1, 'only the model being saved is busy');
+  const readOnly = render(<ModelList models={models} now={100} working={null} status={null} onChange={undefined} />, 'en');
+  assert.equal([...readOnly.matchAll(/role="switch"[^>]*disabled=""/g)].length, 2);
+  assert.ok(!readOnly.includes('for 24 hours'), 'a reader has no duration to choose');
 });
 
 test('every new string has both languages', () => {
