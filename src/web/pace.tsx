@@ -181,8 +181,7 @@ function PaceLegend() {
  * With `model` every model gets its own line carrying the returned switch: `off` replaces the producer's "excluded by owner"
  * text, `below` opens under the line. `extraModels` are configured models the order does not rank. */
 export interface QuotaOrderRow {
-  chip?: ReactNode; action?: ReactNode; below?: ReactNode; extraModels?: string[];
-  model?: (model: string) => { control: ReactNode; off: boolean; below?: ReactNode };
+  chip?: ReactNode; action?: ReactNode; below?: ReactNode;
 }
 
 /** The quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
@@ -206,14 +205,7 @@ export function QuotaOrder({ order, row, notice, extra, name }: {
         <div>
           <div className="web-quota-order-head"><strong>{name?.(provider.provider) ?? label(accountTitle(provider.provider, [provider.provider]))}</strong>
             {extra?.chip}{!usable && <span className="web-quota-order-excluded">{label('Provider unavailable')}</span>}{extra?.action}</div>
-          <ul className="web-quota-order-models">{extra?.model ? [...models.map(({ model }) => model), ...(extra.extraModels ?? [])
-            .filter(id => !models.some(({ model }) => model.model === id)).map(id => ({ model: id, eligibility: 'eligible', reason: '', paceState: 'unknown' }))]
-            .map(model => {
-              const item = extra.model!(model.model);
-              const excluded = item.off && model.reason === 'owner_excluded' ? undefined : paceExclusion(model, label);
-              return <li key={model.model} data-off={item.off || undefined}>{modelTitle(model.model)}
-                {excluded && <span className="web-quota-order-excluded">{excluded}</span>}{item.control}{item.below}</li>;
-            }) : modelGroups(models).map(group => {
+          <ul className="web-quota-order-models">{modelGroups(models).map(group => {
               const excluded = paceExclusion(group.model, label);
               return <li key={group.key}>{group.models.map(modelTitle).join(' · ')}
                 {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
