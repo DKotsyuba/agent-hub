@@ -6,7 +6,7 @@ Hub reads each service only through allowlisted read methods and trusts a value 
 | --- | --- | --- |
 | Agent Run | Unix JSON-RPC socket | Identity and capabilities, agent inventory, status, transcript and subagents, initial task, result and answer chunks, models, limits, legacy pools, run processes |
 | Agent Pool | Read-only group observer socket, or the owner observer program | Identity, list, get with sections, run proof, inventory snapshot, completion record |
-| Agent Quota | Unix socket | `status`, `snapshot`, the pace view, reset-credit and priority calls |
+| Agent Quota | Unix socket | `status`, `snapshot`, the pace view, reset-credit, priority (provider and model rules), plan and account name calls |
 | Agent Memory | Unix socket | `status`, `search`, `note_list`, `show`, `review_digest` (never `ack`), the duplicate reads, documents, workspace settings and `note_update` of a task's `priority` only |
 | Agent Bridge | Diagnostics observer | Overview, delivery and incident pages |
 | Host | Local collectors | Process list, disk tree, Docker inventory |
@@ -19,6 +19,8 @@ A read that needs a newer producer is sent only when that producer advertises th
 
 | Capability or method | Used for | Without it |
 | --- | --- | --- |
+| `model_rules` in `priority_list` | Model switches on the Quota page; checked again before each model write | No switches; model writes are refused |
+| `label_list` and the account `label` | Custom subscription names | Built-in titles, no rename button |
 | `initial_task` | Exact initial task, in `strict` or `current` mode, shown only when every page matches one store, execution, length and SHA-256 | `Initial task unverified`; the first retained user message is never shown as the task |
 | `transcript_exact` | Copy of one historical execution under a store fence and active history pin | No exact copy |
 | `subagents` | Subagent tree | Shown as an older Run, never as an empty tree |

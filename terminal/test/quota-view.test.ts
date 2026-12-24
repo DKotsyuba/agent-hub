@@ -355,3 +355,10 @@ test('account rows show banked reset count and the earliest usable expiry', () =
       { ...row, id: 'unusable', usable_now: false, expires_at: NOW + 100 }] };
   })), /Resets: 2 · expires in 1d 1h/);
 });
+
+test('a custom account name is the card and Overview title, with the account id kept beside it', () => {
+  const snapshot = variant(account => { account.label = 'Work account'; });
+  const id = snapshot.accounts[0]!.account;
+  assert.ok(all(quotaRows(snapshot, NOW, 100)).includes(`Work account  ${id}`));
+  assert.ok(overviewRows(snapshot, NOW, 10).some(row => row.account === 'Work account'));
+});

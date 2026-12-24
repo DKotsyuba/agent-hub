@@ -18,7 +18,7 @@ known credits, positive `available_count`, valid `observed_at`, the requested
 credit with `usable_now: true`); otherwise it answers `failed` with
 `credit_unavailable`. A missing, untrusted, refused or silent split endpoint
 disables or fails the action without fallback or retry. Without the block no
-snapshot query is added. Quota reads, priority and plan always use the
+snapshot query is added. Quota reads, priority, plan and account name calls always use the
 ordinary socket. See
 [Split redeem endpoint](../docs/configuration.md#split-redeem-endpoint).
 
@@ -45,7 +45,8 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
 (`[priority] writer_uids`); the server never widens that.
 
 - `GET /api/v1/quota/priority` returns `priority_list` unchanged
-  (`priority_revision`, `writes_enabled`, `can_write`, `providers`, `rules`).
+  (`priority_revision`, `writes_enabled`, `can_write`, `providers`, `rules`, and
+  from an Agent Quota with model rules `model_rules` and each provider's `models`).
 - `GET /api/v1/quota/priority/audit[?before=ID]` returns one `priority_audit`
   page of 20 entries.
 - `POST /api/v1/quota/priority/set` with `{provider, multiplier | excluded:
@@ -57,9 +58,23 @@ header `X-Agent-Hub-Action: priority`. Agent Quota decides who may write
   `expected_revision` answers 409 with Quota's conflict result (current
   `priority_revision` and rule). Quota refusals keep their codes:
   `priority_writes_disabled`/`unauthorized` 403, `unknown_provider` 404,
-  `reset_unavailable` 422, `storage_error` 503, `outcome_unknown` 502.
-- Each write logs one `quota_priority` JSON line (action, provider, request
-  ID, outcome).
+  `reset_unavailable` 422, `unknown_model` 404, `storage_error` 503,
+  `outcome_unknown` 502.
+- Both POST routes accept an optional `model` (a configured model id). A model
+  `set` takes only `excluded: true` with expiry `day` or `forever`. Before a
+  model write the server reads `priority_list` and answers
+  `unsupported_capability` when it has no `model_rules`, so an older Agent Quota
+  never receives one.
+- Each write logs one `quota_priority` JSON line (action, provider, model,
+  request ID, outcome).
+
+Owner account names (`server/src/label.ts`) follow the plan price routes:
+`GET /api/v1/quota/labels` and `/audit[?before=ID]`, and `POST
+/api/v1/quota/labels/set` with `{account, label, expected_revision}` and
+`/clear` with `{account, expected_revision}` under header
+`X-Agent-Hub-Action: label`. `label` is trimmed, 1 to 64 UTF-8 bytes, without
+control or bidirectional formatting characters. Codes match the plan routes.
+Each write logs one `quota_label` JSON line without the name.
 
 ### Agent Memory
 

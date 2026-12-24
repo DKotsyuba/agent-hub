@@ -5,7 +5,7 @@ Agent Hub is a dashboard for the coding agents working on your machine: it shows
 ## What you can do
 
 - **Follow agent sessions.** See live and finished runs with their history, tool calls, results, subagents and child processes, in a browser or in the terminal.
-- **Keep an eye on quota.** Check each account's remaining windows, reset times and burn pace before you start more work, and set your own provider priority when a limit would otherwise expire unused.
+- **Keep an eye on quota.** Check each account's remaining windows, reset times and burn pace before you start more work, and set your own provider priority when a limit would otherwise expire unused. Switch single models off for a day or until you switch them on again, and give each subscription your own name.
 - **Review agent pools.** Open a pool's members, discussion, proposals, votes and deliveries, and read its completion record.
 - **Look inside agent memory.** Search what your agents remembered, triage unverified notes, read their documents, and find duplicate notes and code.
 - **Manage API keys.** With [Agent Secrets](https://github.com/DKotsyuba/agent-secrets), unlock the key vault with a passkey, choose which accounts may use a key and which domains it may be sent to, and review its use. Hub never shows a stored value.

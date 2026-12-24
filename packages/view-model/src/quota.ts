@@ -1,7 +1,7 @@
 /** Runtime-checked Quota snapshot (schema 2) and status projections for display only.
  * Absent or null producer values stay Unknown; they are never shown as zero capacity. */
 
-import { accountIdentity, type AccountIdentity, type ResetCredits } from '../../domain/src/index.ts';
+import { accountIdentity, accountLabel, type AccountIdentity, type ResetCredits } from '../../domain/src/index.ts';
 import { probeFailures, statusProbeFailures, type ProbeFailure, type StatusProbeFailure } from './probe-failure.ts';
 import { producerAccountPlan, type PlanPrice } from './plan.ts';
 import { array, bool, count, nullable, number, object, text as string } from '../../domain/src/schema.ts';
@@ -37,6 +37,8 @@ export interface QuotaLatch { pool: string; window: string; source: string; acti
 export interface CreditBalance { hasCredits: boolean; unlimited: boolean; balance: string | null }
 
 export interface QuotaAccount { account: string; models: QuotaModel[]; windows: QuotaWindow[]; latches: QuotaLatch[]; advice: string[]; resetCredits?: ResetCredits; creditBalance?: CreditBalance; observeOnly?: boolean; plan?: PlanPrice | null; identity?: AccountIdentity;
+  /** The owner's custom name; null when none is set, absent from an older Agent Quota. Presentation only. */
+  label?: string | null;
   /** Failed credential probes of the account (Agent Quota 0.5.2); absent when none failed or the service is older. */
   probeFailures?: ProbeFailure[] }
 
@@ -231,6 +233,7 @@ export function quotaSnapshot(value: unknown): QuotaSnapshot {
         // Only the producer's explicit `true` marks an account; absent or false is an ordinary account.
         ...(account.observe_only === true ? { observeOnly: true } : {}),
         ...(() => { const identity = accountIdentity(account.identity); return identity ? { identity } : {}; })(),
+        ...(() => { const label = accountLabel(account.label); return label === undefined ? {} : { label }; })(),
         ...(() => { const failures = probeFailures(account.probe_failures); return failures.length ? { probeFailures: failures } : {}; })(),
         ...(() => { const plan = producerAccountPlan(account.plan); return plan === undefined ? {} : { plan }; })(),
         models: rows(account.models, 'models').map(model => {

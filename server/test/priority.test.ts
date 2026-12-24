@@ -214,6 +214,59 @@ test('origin, header, content type and strict input refusals never reach Quota',
   } finally { await env.close(); }
 });
 
+/** A Quota with model rules: its list publishes `model_rules`, and writes echo the model. */
+const withModels: Behavior = request => {
+  if (request.method === 'priority_list') return { version: 1, result: { ...list, providers: [{ provider: 'glm', until_reset_at: null, models: ['glm-5.2'] }], model_rules: [] } };
+  if (request.method !== 'priority_set' && request.method !== 'priority_clear') return standard(request);
+  return { version: 1, result: { status: 'applied', request_id: request.request_id, provider: request.provider, model: request.model, priority_revision: 5, audit_id: 18,
+    previous: null, rule: null, replayed: false } };
+};
+
+test('a model switch is sent with the model after the list shows model rules', async () => {
+  const env = await setup(withModels);
+  try {
+    const response = await post(env.http, 'set', { provider: 'glm', model: 'glm-5.2', excluded: true, expiry: 'day', expected_revision: 4 });
+    assert.equal(response.status, 200);
+    assert.equal(priorityApplied(await response.json()).model, 'glm-5.2');
+    assert.deepEqual(env.quota.requests.map(request => request.method), ['priority_list', 'priority_set']);
+    const sent = env.quota.requests[1]!;
+    assert.deepEqual(Object.keys(sent).sort(), ['excluded', 'expected_revision', 'expiry', 'method', 'model', 'provider', 'request_id', 'version']);
+    // The web page sends the unused fields as null.
+    const web = { provider: 'glm', model: 'glm-5.2', multiplier: null, excluded: true, expiry: 'forever', reason: null, expected_revision: 4 };
+    assert.equal((await post(env.http, 'set', web)).status, 200);
+    assert.deepEqual(Object.keys(env.quota.requests[3]!).sort(), Object.keys(sent).sort());
+    await post(env.http, 'clear', { provider: 'glm', model: 'glm-5.2', expected_revision: 4 });
+    assert.deepEqual(Object.keys(env.quota.requests[5]!).sort(), ['expected_revision', 'method', 'model', 'provider', 'request_id', 'version']);
+    for (const bad of [{ multiplier: 2 }, { expiry: 'until_reset' }, { excluded: false }, { model: '' }, { model: 'a\nb' }]) {
+      const body = { provider: 'glm', model: 'glm-5.2', excluded: true, expiry: 'day', expected_revision: 4, ...bad };
+      assert.equal((await post(env.http, 'set', body)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal(env.quota.requests.length, 6);
+  } finally { await env.close(); }
+});
+
+test('an older Quota without model rules never receives a model write', async () => {
+  const env = await setup();
+  try {
+    const response = await post(env.http, 'set', { provider: 'glm', model: 'glm-5.2', excluded: true, expiry: 'forever', expected_revision: 4 });
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).error.code, 'unsupported_capability');
+    assert.deepEqual(env.quota.requests.map(request => request.method), ['priority_list']);
+  } finally { await env.close(); }
+});
+
+test('unknown_model is a 404, and a reply for another model fails closed', async () => {
+  for (const [reply, status, code] of [[{ version: 1, error: 'unknown_model' }, 404, 'unknown_model'], [null, 502, 'invalid_projection']] as const) {
+    const env = await setup(request => request.method === 'priority_list' ? withModels(request)
+      : reply ?? withModels({ ...request, model: 'other' }));
+    try {
+      const response = await post(env.http, 'set', { provider: 'glm', model: 'glm-5.2', excluded: true, expiry: 'day', expected_revision: 4 });
+      assert.equal(response.status, status);
+      assert.equal((await response.json()).error.code, code);
+    } finally { await env.close(); }
+  }
+});
+
 test('without the priority capability the routes are unsupported', async () => {
   const http = createHttp(observer, { localHost: 'localhost', publicOrigin: ORIGIN, release: 'test', webRoot: '/does-not-exist' });
   try {

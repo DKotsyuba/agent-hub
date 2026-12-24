@@ -9,7 +9,7 @@ Browser, terminal client, HTTP client
             -> Agent Run, Agent Pool, Agent Quota, Bridge observer sockets
             -> local process, disk and Docker collectors
        -> Agent Memory socket (read methods plus the guarded start, settings and task priority calls)
-       -> Agent Quota socket (guarded reset-credit, priority and plan calls)
+       -> Agent Quota socket (guarded reset-credit, priority, plan and account name calls)
 ```
 
 | Part | Location | Responsibility |

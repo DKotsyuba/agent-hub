@@ -177,14 +177,21 @@ function PaceLegend() {
   </ul>;
 }
 
-/** Optional per-provider additions to an order row: a chip next to the name, an action after it and content below the models. */
-export interface QuotaOrderRow { chip?: ReactNode; action?: ReactNode; below?: ReactNode }
+/** Optional per-provider additions to an order row: a chip next to the name, an action after it and content below the models.
+ * With `model` every model gets its own line carrying the returned switch: `off` replaces the producer's "excluded by owner"
+ * text, `below` opens under the line. `extraModels` are configured models the order does not rank. */
+export interface QuotaOrderRow {
+  chip?: ReactNode; action?: ReactNode; below?: ReactNode; extraModels?: string[];
+  model?: (model: string) => { control: ReactNode; off: boolean; below?: ReactNode };
+}
 
 /** The quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
  * and a badge with its binding window while the evidence holds. Scores are technical details and stay out of the primary view.
  * `row` adds the owner priority chip and editor; the badge column keeps its fixed place. */
-export function QuotaOrder({ order, row, notice, extra }: {
+export function QuotaOrder({ order, row, notice, extra, name }: {
   order: PaceOrderProviderView[]; row?: (provider: string) => QuotaOrderRow; notice?: ReactNode; extra?: ReactNode;
+  /** The owner's custom name of a provider's only account, shown instead of the provider title. */
+  name?: (provider: string) => string | null;
 }) {
   const { label } = useWebText();
   const badged = (state: PaceState) => state !== 'steady' && state !== 'unknown';
@@ -197,13 +204,20 @@ export function QuotaOrder({ order, row, notice, extra }: {
       return <li key={provider.provider} data-usable={usable || undefined}>
         <span className="web-quota-order-rank" aria-hidden="true">{index + 1}</span>
         <div>
-          <div className="web-quota-order-head"><strong>{label(accountTitle(provider.provider, [provider.provider]))}</strong>
+          <div className="web-quota-order-head"><strong>{name?.(provider.provider) ?? label(accountTitle(provider.provider, [provider.provider]))}</strong>
             {extra?.chip}{!usable && <span className="web-quota-order-excluded">{label('Provider unavailable')}</span>}{extra?.action}</div>
-          <ul className="web-quota-order-models">{modelGroups(models).map(group => {
-            const excluded = paceExclusion(group.model, label);
-            return <li key={group.key}>{group.models.map(modelTitle).join(' · ')}
-              {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
-          })}</ul>
+          <ul className="web-quota-order-models">{extra?.model ? [...models.map(({ model }) => model), ...(extra.extraModels ?? [])
+            .filter(id => !models.some(({ model }) => model.model === id)).map(id => ({ model: id, eligibility: 'eligible', reason: '', paceState: 'unknown' }))]
+            .map(model => {
+              const item = extra.model!(model.model);
+              const excluded = item.off && model.reason === 'owner_excluded' ? undefined : paceExclusion(model, label);
+              return <li key={model.model} data-off={item.off || undefined}>{modelTitle(model.model)}
+                {excluded && <span className="web-quota-order-excluded">{excluded}</span>}{item.control}{item.below}</li>;
+            }) : modelGroups(models).map(group => {
+              const excluded = paceExclusion(group.model, label);
+              return <li key={group.key}>{group.models.map(modelTitle).join(' · ')}
+                {excluded && <span className="web-quota-order-excluded">{excluded}</span>}</li>;
+            })}</ul>
           {extra?.below}
         </div>
         <span className="web-quota-order-state">{usable && badged(state) && <><PaceBadge state={state} />

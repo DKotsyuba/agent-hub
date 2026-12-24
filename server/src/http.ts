@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import type { RunStatusRequest } from '../../terminal/src/run-status.ts';
-import { API_RESPONSES, API_VERSION, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH, PLAN_HEADER, PLAN_HEADER_VALUE, PLAN_PATH, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
-  SECRETS_FRAME_LIMIT, SECRETS_PATH, SECRETS_TOKEN_HEADER, duplicateCheckStartRequest, duplicateCheckStarted, parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest, secretsRequest } from '@agent-hub/domain';
+import { API_RESPONSES, API_VERSION, DUPLICATE_CHECK_START_HEADER, DUPLICATE_CHECK_START_HEADER_VALUE, DUPLICATE_CHECK_START_PATH, LABEL_HEADER, LABEL_HEADER_VALUE, LABEL_PATH, PLAN_HEADER, PLAN_HEADER_VALUE, PLAN_PATH, PRIORITY_HEADER, PRIORITY_HEADER_VALUE, PRIORITY_PATH, REDEEM_HEADER, REDEEM_HEADER_VALUE, REDEEM_PATH, REQUEST_ID,
+  SECRETS_FRAME_LIMIT, SECRETS_PATH, SECRETS_TOKEN_HEADER, duplicateCheckStartRequest, duplicateCheckStarted, labelWriteRequest, parseApiRequest, planWriteRequest, priorityWriteRequest, redeemRecord, redeemRequest, secretsRequest } from '@agent-hub/domain';
 import { readTranscripts } from './transcripts.ts';
 import { Cursors } from './cursor.ts';
 import { HubError, errorResponse, logSourceFailure } from './errors.ts';
@@ -25,6 +25,7 @@ import { createDocker, dockerAction } from './docker.ts';
 import { system, systemCache } from './system.ts';
 import type { RedeemService } from './redeem.ts';
 import { PriorityError, priorityErrorResponse, type PriorityOutcome, type PriorityService } from './priority.ts';
+import { LabelError, labelErrorResponse, type LabelOutcome, type LabelService } from './label.ts';
 import { PlanError, planErrorResponse, type PlanOutcome, type PlanService } from './plan.ts';
 import { readMemory, type MemoryService } from './memory.ts';
 import { DuplicateStartError, duplicateStartErrorResponse } from './memory-duplicates.ts';
@@ -99,6 +100,8 @@ export interface HttpOptions {
   priority?: PriorityService;
   /** Enables the owner plan price reads and writes, proxied to Agent Quota under the same checks as redeem. */
   plan?: PlanService;
+  /** Enables the owner account name reads and writes, proxied to Agent Quota under the same checks as redeem. */
+  label?: LabelService;
   /** Enables the Agent Memory page and its guarded owner actions. */
   memory?: MemoryService;
   /** Enables the guarded Agent Secrets vault and owner operations. */
@@ -191,7 +194,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   /** Handles a revisioned Quota write with the route's own header, decoder and policy. */
   async function quotaWrite<Input>(
     request: Request, url: URL, action: 'set' | 'clear', header: string, value: string,
-    service: { write(input: Input): Promise<PlanOutcome | PriorityOutcome> } | undefined,
+    service: { write(input: Input): Promise<PlanOutcome | PriorityOutcome | LabelOutcome> } | undefined,
     decode: (action: 'set' | 'clear', body: unknown) => Input,
   ): Promise<Response> {
     const body = await mutationBody(request, url, header, value, !!service);
@@ -284,7 +287,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
   }
 
   /** Reads a Quota control or one audit page, accepting only a single decimal `before` cursor. */
-  async function quotaRead(url: URL, path: string, service: PlanService | PriorityService | undefined): Promise<Response> {
+  async function quotaRead(url: URL, path: string, service: PlanService | PriorityService | LabelService | undefined): Promise<Response> {
     if (!service) throw new HubError('unsupported_capability');
     if (url.pathname === path) {
       if (url.search) throw new HubError('invalid_request');
@@ -348,6 +351,10 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
         const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
         return await redeemAdmitted(() => quotaWrite(request, url, action, PLAN_HEADER, PLAN_HEADER_VALUE, options.plan, planWriteRequest));
       }
+      if (request.method === 'POST' && (url.pathname === LABEL_PATH + '/set' || url.pathname === LABEL_PATH + '/clear')) {
+        const action = url.pathname.endsWith('/set') ? 'set' : 'clear';
+        return await redeemAdmitted(() => quotaWrite(request, url, action, LABEL_HEADER, LABEL_HEADER_VALUE, options.label, labelWriteRequest));
+      }
       if (memoryManagement) {
         if (request.method !== 'POST') {
           const response = errorResponse(new HubError('method_not_allowed'), requestId);
@@ -408,6 +415,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       }
       if (url.pathname.startsWith(REDEEM_PATH + '/')) return await redeemAdmitted(() => redeemStatus(url));
       if (url.pathname === PLAN_PATH || url.pathname.startsWith(PLAN_PATH + '/')) return await redeemAdmitted(() => quotaRead(url, PLAN_PATH, options.plan));
+      if (url.pathname === LABEL_PATH || url.pathname.startsWith(LABEL_PATH + '/')) return await redeemAdmitted(() => quotaRead(url, LABEL_PATH, options.label));
       if (url.pathname === PRIORITY_PATH || url.pathname.startsWith(PRIORITY_PATH + '/')) return await redeemAdmitted(() => quotaRead(url, PRIORITY_PATH, options.priority));
       if (!url.pathname.startsWith('/api/') && url.pathname !== '/api') return await staticAsset(url, request, options.webRoot);
       const query = parseInput(() => parseApiRequest(url));
@@ -469,7 +477,7 @@ export function createHttp(native: ObservationClient, options: HttpOptions) {
       if (Buffer.byteLength(body) > RESPONSE_LIMIT) throw new HubError('invalid_projection');
       return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     } catch (error) {
-      return error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId)
+      return error instanceof LabelError ? labelErrorResponse(error, requestId) : error instanceof PlanError ? planErrorResponse(error, requestId) : error instanceof PriorityError ? priorityErrorResponse(error, requestId)
         : error instanceof DuplicateStartError ? duplicateStartErrorResponse(error, requestId)
           : error instanceof NotePriorityError ? notePriorityErrorResponse(error, requestId)
           : error instanceof SettingsError ? settingsErrorResponse(error, requestId) : errorResponse(error, requestId);

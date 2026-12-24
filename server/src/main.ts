@@ -12,6 +12,7 @@ import { createNativeClient } from './observer.ts';
 import { createQuotaRedeemClient, createRedeemService } from './redeem.ts';
 import { createPriorityService } from './priority.ts';
 import { createPlanService } from './plan.ts';
+import { createLabelService } from './label.ts';
 import { createMemoryService } from './memory.ts';
 import { secretsConfig } from './secrets.ts';
 import project from '../../package.json';
@@ -136,6 +137,7 @@ async function main(): Promise<void> {
     redeem: createRedeemService(createQuotaRedeemClient()),
     priority: createPriorityService(),
     plan: createPlanService(),
+    label: createLabelService(),
     memory: createMemoryService(),
     secrets: secretsConfig(),
     diskTree,

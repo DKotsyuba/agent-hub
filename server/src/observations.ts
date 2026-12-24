@@ -24,6 +24,7 @@ function snapshot(value: unknown): NonNullable<Quota['snapshot']> {
       account: account.account, advice: account.advice, resetCredits: account.resetCredits, creditBalance: account.creditBalance,
       ...(account.observeOnly ? { observeOnly: true } : {}),
       ...(account.identity ? { identity: account.identity } : {}),
+      ...(account.label === undefined ? {} : { label: account.label }),
       ...(account.probeFailures?.length ? { probeFailures: failuresDto(account.probeFailures) } : {}),
       ...(account.plan == null ? {} : { plan: { priceUsd: account.plan.priceUsd, period: account.plan.period, setAtMs: ms(account.plan.setAt), revision: account.plan.revision } }),
       models: account.models.map(({ validity, resetAt, newestObservedAt, exhaustedUntil, ...model }) => ({

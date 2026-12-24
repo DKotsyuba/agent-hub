@@ -3,8 +3,8 @@
  * Unknown stays Unknown (dim, empty bar) and is never converted to zero capacity.
  * Where the producer's pace view judges a window, its state replaces the legacy risk reading; without one the
  * snapshot keeps the balance forecast of an older service. */
-import { accountTitle, failingAccounts, failureClause, failureHeadline, failureView, leadFailure, paceAccount, paceAccountFocus, paceBinding, paceForView, paceOrderView, paceWindow, paceWindowView, quotaModelRemaining, quotaResetCredits,
-  quotaWindowForecast, windowSeconds, type PaceAccount, type PaceBinding, type ProbeFailure, type StatusProbeFailure, type PaceOrderProviderView, type PaceState, type PaceWindowView, type QuotaPace } from '../../packages/view-model/src/index.ts';
+import { accountTitle, failingAccounts, failureClause, failureHeadline, failureView, leadFailure, paceAccount, paceAccountFocus, paceBinding, paceForView, paceOrderView, paceWindow, paceWindowView, quotaModelRemaining, quotaNames, quotaResetCredits,
+  quotaWindowForecast, windowSeconds, type PaceAccount, type PaceBinding, type ProbeFailure, type StatusProbeFailure, type PaceOrderProviderView, type QuotaNames, type PaceState, type PaceWindowView, type QuotaPace } from '../../packages/view-model/src/index.ts';
 import stringWidth from 'string-width';
 import { span } from './quota.ts';
 import { PACE_BADGE, exclusion, paceForecast, paceTextTone, reserveLine, windowBadge, type PaceBadge, type PaceText } from './pace-view.ts';
@@ -300,15 +300,16 @@ const PAD = 2;
 const MAX_BAR = 240;
 
 /** Builds the rows of one account card at `width` cells (including its padding). */
-function accountRows(view: AccountView, width: number, now: number): Row[] {
+function accountRows(view: AccountView, width: number, now: number, name: string | null): Row[] {
   const pad = width >= 12 ? PAD : 0, inner = Math.max(1, width - pad * 2), rows: Row[] = [];
   const card = (spans: Span[]) => rows.push({ spans: [...pad ? [{ text: ' '.repeat(pad), tone: 'text' as Tone }] : [], ...fitSpans(spans, inner)], card: true });
   const blank = () => rows.push({ spans: [], card: true });
   const tidy = (list: Span[][]) => { for (const spans of list) card(spans); };
   const updated = view.updatedAt === null ? 'not observed yet' : `updated ${span(Math.max(0, now - view.updatedAt))} ago${view.stale ? ' · stale' : ''}`;
   blank();
+  const title = name ?? accountTitle(view.account, view.provider.split(', '));
   tidy(leftRight(
-    [{ text: accountTitle(view.account, view.provider.split(', ')), tone: 'accent', bold: true }, { text: `  ${accountTitle(view.account, view.provider.split(', ')) === view.account ? view.provider : view.account}`, tone: 'muted' }],
+    [{ text: title, tone: 'accent', bold: true }, { text: `  ${title === view.account ? view.provider : view.account}`, tone: 'muted' }],
     // Aged evidence is a neutral state under pace; only the legacy reading reports it as a fault.
     [{ text: updated, tone: view.stale && !view.paced ? 'error' : 'muted' }, { text: '  ', tone: 'text' }, { text: `[${view.badge}]`, tone: view.badgeTone, bold: true }], inner));
   const { count, soonestExpiryMs } = view.resets;
@@ -356,7 +357,7 @@ export function unobservedLabel(entry: string): string {
 }
 /** Rows of the quota-only order as it stands at the page clock: usable models first in the producer's order, every exclusion named in text,
  * and a badge only where its evidence has not expired. Scores are technical details and stay out of the primary view. */
-function orderRows(order: PaceOrderProviderView[] | undefined, width: number): Row[] {
+function orderRows(order: PaceOrderProviderView[] | undefined, width: number, names: QuotaNames): Row[] {
   if (!order?.length) return [];
   const line = (spans: Span[]): Row => ({ spans: fitSpans(spans, width), card: false });
   // Even pace and unknown need no badge: the text below already says nothing is asked of the account.
@@ -365,7 +366,7 @@ function orderRows(order: PaceOrderProviderView[] | undefined, width: number): R
   const rows: Row[] = [line([{ text: 'Quota-only order', tone: 'text', bold: true }, { text: '   usable models first', tone: 'muted' }])];
   order.forEach(({ provider, state, models }, index) => {
     const usable = models.some(({ model }) => model.eligibility === 'eligible');
-    const head: Span[] = [{ text: ` ${index + 1}. `, tone: 'muted' }, { text: accountTitle(provider.provider, [provider.provider]), tone: 'text', bold: true }];
+    const head: Span[] = [{ text: ` ${index + 1}. `, tone: 'muted' }, { text: names.provider(provider.provider) ?? accountTitle(provider.provider, [provider.provider]), tone: 'text', bold: true }];
     if (usable && badged(state)) head.push(...badge(state));
     if (!usable) head.push({ text: '  all models excluded', tone: 'muted' });
     rows.push(line(head));
@@ -385,8 +386,9 @@ function orderRows(order: PaceOrderProviderView[] | undefined, width: number): R
 export function quotaRows(snapshot: QuotaSnapshot | null, now: number, width: number, pace: QuotaPace | null | undefined = null): Row[] {
   const plain = (text: string, tone: Tone): Row => ({ spans: fitSpans([{ text, tone }], width), card: false });
   const view = paceForView(pace, snapshot);
-  if (!snapshot) return [...orderRows(paceOrderView(view, now), width), plain('No Quota snapshot yet. Every value stays Unknown until the service answers.', 'muted')];
-  const rows: Row[] = orderRows(paceOrderView(view, now), width);
+  const names = quotaNames(snapshot);
+  if (!snapshot) return [...orderRows(paceOrderView(view, now), width, names), plain('No Quota snapshot yet. Every value stays Unknown until the service answers.', 'muted')];
+  const rows: Row[] = orderRows(paceOrderView(view, now), width, names);
   rows.push(plain(`${BAR_FILLED} left   ${BAR_EMPTY} used   ${BAR_PACE} where an even burn would be now`, 'muted'));
   if (snapshot.coverage.state !== 'complete' || snapshot.coverage.unobserved.length) {
     const missing = snapshot.coverage.unobserved.map(unobservedLabel);
@@ -395,7 +397,7 @@ export function quotaRows(snapshot: QuotaSnapshot | null, now: number, width: nu
   if (!snapshot.accounts.length) { rows.push(plain('', 'muted'), plain('No accounts reported by Quota.', 'muted')); return rows; }
   for (const account of snapshot.accounts) {
     rows.push(plain('', 'muted'));
-    rows.push(...accountRows(accountView(account, snapshot.coverage.sources, now, paceAccount(view, account.account)), width, now));
+    rows.push(...accountRows(accountView(account, snapshot.coverage.sources, now, paceAccount(view, account.account)), width, now, names.account(account.account)));
   }
   rows.push(plain('', 'muted'), plain('Read-only observations. Unknown means no usable sample, never zero; re-read before any decision.', 'muted'));
   return rows;
@@ -410,7 +412,7 @@ export function overviewRows(snapshot: QuotaSnapshot | null, now: number, barWid
   const view = paceForView(pace, snapshot);
   const rows = snapshot.accounts.map((account): OverviewRow & { rank: number; urgency: number } => {
     const state = accountView(account, snapshot.coverage.sources, now, paceAccount(view, account.account)), window = state.constraining;
-    const head = { account: accountTitle(state.account, state.provider.split(', ')), badge: state.badge, badgeTone: state.badgeTone, rank: state.rank, urgency: state.urgency };
+    const head = { account: account.label ?? accountTitle(state.account, state.provider.split(', ')), badge: state.badge, badgeTone: state.badgeTone, rank: state.rank, urgency: state.urgency };
     if (!window) return { ...head, bar: barLayout(barWidth, null, null), tone: 'muted', text: 'Unknown', window: null };
     const ahead = window.resetAt !== null && window.resetAt > now;
     const reset = window.resetAt === null ? 'no reset clock' : ahead ? `resets in ${span(window.resetAt - now)}` : `reset passed ${span(now - window.resetAt)} ago`;
@@ -427,5 +429,5 @@ export function attentionLine(snapshot: QuotaSnapshot | null, status: { probeFai
   const failing = failingAccounts(snapshot?.accounts ?? [], status);
   if (!failing.length) return null;
   const providers = (account: string) => unique((snapshot?.accounts.find(item => item.account === account)?.models ?? []).map(model => model.provider).filter(value => value !== 'Unknown'));
-  return `Needs attention: ${failing.map(item => `${accountTitle(item.account, item.provider ? [item.provider] : providers(item.account))} — ${failureClause(item.lead, now)}`).join('; ')}`;
+  return `Needs attention: ${failing.map(item => `${quotaNames(snapshot).account(item.account) ?? accountTitle(item.account, item.provider ? [item.provider] : providers(item.account))} — ${failureClause(item.lead, now)}`).join('; ')}`;
 }

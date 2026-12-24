@@ -35,7 +35,7 @@ Before using a Unix socket the server checks that the configured UID owns the so
 
 ## Split redeem endpoint
 
-Quota reads (snapshots, reset-credit balances, priority and plan) always use `quota.socket`. When Agent Quota
+Quota reads (snapshots, reset-credit balances, priority, plan and account names) always use `quota.socket`. When Agent Quota
 runs as separate read and write services, add a `redeem` block so that the Hub's only Quota write, redeeming one
 banked reset credit, and its status read reach the write service alone:
 

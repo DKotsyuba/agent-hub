@@ -3,6 +3,7 @@ import { evidenceCount, resourceId } from './common.ts';
 import { session } from './sessions.ts';
 import { PLAN_PERIODS } from './plan.ts';
 import { type Decoded, type Decoder, array, bool, count, invalid, nullable, number, object, oneOf, optional, tagged, text } from './schema.ts';
+import { accountLabel } from './label.ts';
 
 /** Overview uses client-selected epoch millisecond bounds and independent source metrics. */
 export const overview = object({
@@ -193,6 +194,8 @@ const quotaAccount = object({
   plan: optionalAccountPlan,
   /** Which subscription the account is (Agent Quota 0.5.x); absent when unknown. */
   identity: accountIdentity,
+  /** The owner's custom name of the account; null when none is set and absent from an older service. */
+  label: accountLabel,
   /** Failed credential probes of the account (Agent Quota 0.5.2); absent when nothing failed or the service is older. */
   probeFailures: accountProbeFailures,
 });
@@ -271,7 +274,7 @@ const paceBinding = object({
  */
 export const quotaPace = object({
   evaluatedAtMs: count, reevaluateAtMs: count, coverageState: text,
-  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding), observeOnly: optional(bool), identity: accountIdentity })),
+  accounts: array(object({ account: text, windows: array(paceWindow), bindings: array(paceBinding), observeOnly: optional(bool), identity: accountIdentity, label: accountLabel })),
   order: array(object({
     provider: text, score: nullable(number), paceState, eligibility,
     models: array(object({ model: text, paceState, eligibility, reason: text, effectiveScore: nullable(number), validUntilMs: nullable(count) })),
