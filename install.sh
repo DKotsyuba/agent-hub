@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.4.60"
+VERSION="0.4.61"
 ASSET="agent-hub-${VERSION}-linux-x86_64.tar.gz"
-SHA256="d52efe97ca95894fa6b5ef5af8f378dcde92095db38b30aafde580bb72e33333"
+SHA256="76408692b9e5e8a76bd6d18f442b95a244494c067c35d4f2bb9b20635dac4469"
 MEMBER="agent-hub-${VERSION}-linux-x86_64/bin/agent-hub"
 URL="https://github.com/DKotsyuba/agent-hub/releases/download/v${VERSION}/${ASSET}"
 
