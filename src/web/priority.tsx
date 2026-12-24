@@ -112,9 +112,9 @@ export function ModelList({ models, now, working, status, onChange }: {
   return <div className="web-model-list">
     {providerRule && <p className="web-warning text-sm">{label('Model provider wins').replace('{expiry}', () => priorityExpiryText(providerRule, now, text))}</p>}
     {onChange && <div className="web-model-expiry"><span className="web-muted">{label('Model switch off')}</span>
-      <div className="web-priority-options" role="radiogroup" aria-label={label('Priority expiry')}>
+      <div className="web-model-segments" role="radiogroup" aria-label={label('Model switch off')}>
         {(['day', 'forever'] as const).map(value => <button key={value} type="button" role="radio" aria-checked={expiry === value}
-          className="web-priority-option" onClick={() => setExpiry(value)}>{label('Model expiry ' + value)}</button>)}</div></div>}
+          onClick={() => setExpiry(value)}>{label('Model expiry ' + value)}</button>)}</div></div>}
     <ul>{models.map(({ model, state: { rule } }) => <li key={model}>
       <button type="button" className="web-model-switch" role="switch" aria-checked={!rule} disabled={!onChange}
         aria-disabled={working !== null || undefined} aria-busy={working === model || undefined}

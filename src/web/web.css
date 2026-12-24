@@ -250,7 +250,11 @@ ul.web-quota-legend i { width: 8px; height: 8px; border-radius: 50%; background:
 .web-model-dialog > button { justify-self: end; }
 .web-model-list { min-width: 0; overflow: auto; overscroll-behavior: contain; }
 .web-model-list > p { margin: 0 0 10px; }
-.web-model-expiry { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; font-size: .875rem; }
+.web-model-expiry { display: grid; gap: 6px; margin-bottom: 10px; font-size: .8125rem; }
+.web-model-segments { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 9px; background: var(--secondary); }
+.web-model-segments > button { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 36px; padding: 4px 8px; border-radius: 7px;
+  color: var(--muted); font-size: .875rem; line-height: 1.2; text-align: center; }
+.web-model-segments > button[aria-checked=true] { background: var(--background); color: var(--foreground); font-weight: 600; }
 .web-model-list ul { margin: 0; padding: 0; list-style: none; }
 .web-model-list li + li { border-top: 1px solid var(--border); }
 .web-model-switch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 4px; font-size: .9375rem; text-align: start; }
