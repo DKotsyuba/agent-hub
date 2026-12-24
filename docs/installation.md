@@ -23,10 +23,10 @@ bash install.sh
 
 `install.sh` is pinned to the official `DKotsyuba/agent-hub` release:
 
-- Release: `v0.4.61`
-- Asset: `agent-hub-0.4.61-linux-x86_64.tar.gz`
-- SHA-256: `76408692b9e5e8a76bd6d18f442b95a244494c067c35d4f2bb9b20635dac4469`
-- Extracted member: `agent-hub-0.4.61-linux-x86_64/bin/agent-hub`
+- Release: `v0.4.62`
+- Asset: `agent-hub-0.4.62-linux-x86_64.tar.gz`
+- SHA-256: `a44b794ad3ab2e736f73102b507f8a784fdc5115c0ae2e948b687153059fb63a`
+- Extracted member: `agent-hub-0.4.62-linux-x86_64/bin/agent-hub`
 - Destination: `~/.local/bin/agent-hub`
 
 ### Safety guarantees
@@ -34,7 +34,7 @@ bash install.sh
 - Checks that the host is Linux x86-64, `HOME` is an existing absolute directory, and `~/.local`, `~/.local/bin` and `~/.local/bin/agent-hub` are not symlinks or incompatible file types.
 - Uses one private (`0700`) staging directory created under `~/.local/bin` (same filesystem as the target) and deletes it on exit or signal.
 - Downloads with `curl --disable -fsSL --proto '=https' --tlsv1.2`, ignoring `~/.curlrc` and disallowing non-HTTPS protocols.
-- Verifies the pinned SHA-256 checksum before extracting only `agent-hub-0.4.61-linux-x86_64/bin/agent-hub` via `tar -xOzf` and setting mode `0755`.
+- Verifies the pinned SHA-256 checksum before extracting only `agent-hub-0.4.62-linux-x86_64/bin/agent-hub` via `tar -xOzf` and setting mode `0755`.
 - Publishes with `ln -T` so existing files and symlinks are never overwritten. Re-running `install.sh` when `~/.local/bin/agent-hub` already contains the identical executable binary succeeds; a symlink, non-regular file, non-executable file or different binary is refused without modifying it.
 - Never uses `sudo` and never writes to running services, credentials, configuration files or shell profiles (`~/.bashrc`, `~/.profile`, `~/.zshrc`).
 
@@ -46,7 +46,7 @@ Check the installed binary first:
 ~/.local/bin/agent-hub --version
 ```
 
-Expected output: `agent-hub 0.4.61`.
+Expected output: `agent-hub 0.4.62`.
 
 Then launch demonstration mode separately in an interactive terminal:
 
@@ -65,28 +65,28 @@ Then launch demonstration mode separately in an interactive terminal:
 If you prefer not to run `install.sh`, verify and extract the terminal client directly in a new directory:
 
 ```sh
-url=https://github.com/DKotsyuba/agent-hub/releases/download/v0.4.61
+url=https://github.com/DKotsyuba/agent-hub/releases/download/v0.4.62
 curl -fsSLO "$url/SHA256SUMS"
-curl -fsSLO "$url/agent-hub-0.4.61-linux-x86_64.tar.gz"
+curl -fsSLO "$url/agent-hub-0.4.62-linux-x86_64.tar.gz"
 sha256sum --check SHA256SUMS
-tar -xzf agent-hub-0.4.61-linux-x86_64.tar.gz \
-  agent-hub-0.4.61-linux-x86_64/bin/agent-hub
-./agent-hub-0.4.61-linux-x86_64/bin/agent-hub --version
-./agent-hub-0.4.61-linux-x86_64/bin/agent-hub --demo
+tar -xzf agent-hub-0.4.62-linux-x86_64.tar.gz \
+  agent-hub-0.4.62-linux-x86_64/bin/agent-hub
+./agent-hub-0.4.62-linux-x86_64/bin/agent-hub --version
+./agent-hub-0.4.62-linux-x86_64/bin/agent-hub --demo
 ```
 
 To install it to `~/.local/bin/agent-hub` without overwriting an existing file, copy it after confirming the path is free:
 
 ```sh
 mkdir -p ~/.local/bin
-cp -n ./agent-hub-0.4.61-linux-x86_64/bin/agent-hub ~/.local/bin/agent-hub
+cp -n ./agent-hub-0.4.62-linux-x86_64/bin/agent-hub ~/.local/bin/agent-hub
 chmod 0755 ~/.local/bin/agent-hub
 ```
 
 With GitHub CLI installed, you can also verify build provenance before extracting:
 
 ```sh
-gh attestation verify agent-hub-0.4.61-linux-x86_64.tar.gz --repo DKotsyuba/agent-hub
+gh attestation verify agent-hub-0.4.62-linux-x86_64.tar.gz --repo DKotsyuba/agent-hub
 ```
 
 ## Full release and system service
@@ -98,6 +98,6 @@ gh attestation verify agent-hub-0.4.61-linux-x86_64.tar.gz --repo DKotsyuba/agen
 
 ## Retry, upgrade and remove
 
-- **Identical retry:** re-running `install.sh` when `~/.local/bin/agent-hub` is already the identical executable `v0.4.61` binary succeeds without overwriting it.
+- **Identical retry:** re-running `install.sh` when `~/.local/bin/agent-hub` is already the identical executable `v0.4.62` binary succeeds without overwriting it.
 - **Upgrade or replace:** because `install.sh` refuses to overwrite a different existing binary, remove `~/.local/bin/agent-hub` before installing another release.
 - **Remove:** delete `~/.local/bin/agent-hub`. No service units, credentials or shell profile entries are created by `install.sh`.
