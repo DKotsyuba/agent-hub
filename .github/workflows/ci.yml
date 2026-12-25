@@ -73,9 +73,9 @@ jobs:
         run: |
           test "$(node --version)" = v26.13.0
           test "$(bun --version)" = 1.4.4
-          rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy --no-self-update
+          rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy --no-self-update
           rustup show active-toolchain
-          test "$(rustc --version | awk '{print $2}')" = 1.98.1
+          test "$(rustc --version | awk '{print $2}')" = 1.101.0
 
       - name: Install locked workspace dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
