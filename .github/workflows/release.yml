@@ -73,8 +73,8 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: |
           test "$(bun --version)" = 1.4.4
-          rustup toolchain install 1.98.1 --profile minimal --no-self-update
-          test "$(rustc --version | awk '{print $2}')" = 1.98.1
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          test "$(rustc --version | awk '{print $2}')" = 1.101.0
 
       - name: Install locked workspace dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund

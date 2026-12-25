@@ -33,7 +33,7 @@ Hub owns no execution database and no scheduler. Every value carries its source,
 
 ## Local setup
 
-Prerequisites: Node 26.13 (root manifest requires 24 or newer), Bun 1.4.4, Rust 1.98.1 from `rust-toolchain.toml`, an offline npm and Cargo cache prepared by the repository owner.
+Prerequisites: Node 26.13 (root manifest requires 24 or newer), Bun 1.4.4, Rust 1.101.0 from `rust-toolchain.toml`, an offline npm and Cargo cache prepared by the repository owner.
 
 ```sh
 npm ci --ignore-scripts

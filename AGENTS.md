@@ -40,7 +40,7 @@ Agent Hub is an observation server with a web interface and a terminal client. I
 
 ## Checks
 
-With Node 26.13, Bun 1.4.4 and Rust 1.98.1 pinned (`rust-toolchain.toml`), after `npm ci --ignore-scripts` and `cargo fetch --locked --manifest-path server/observer/Cargo.toml`:
+With Node 26.13, Bun 1.4.4 and Rust 1.101.0 pinned (`rust-toolchain.toml`), after `npm ci --ignore-scripts` and `cargo fetch --locked --manifest-path server/observer/Cargo.toml`:
 
 ```sh
 sh scripts/check-bridge-only.sh

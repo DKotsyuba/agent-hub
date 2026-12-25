@@ -4,6 +4,11 @@ All notable changes to Agent Hub are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- Rust 1.101.0 builds and checks the project. Release
+  binaries no longer contain build machine paths.
+
 ## [0.4.62] - 2026-12-24
 
 ### Changed
